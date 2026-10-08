@@ -41,3 +41,8 @@ texas/.env.dev.local
 .vite/
 coverage.lcov
 src/airs_lean/.lake/
+
+# design prototypes
+/design/proofplay-table/node_modules/
+/design/proofplay-table/dist/
+node_modules

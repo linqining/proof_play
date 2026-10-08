@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>ProofPlay 设计链路面板</title>
+<style>
+  body { font-family: "PingFang SC", -apple-system, sans-serif; background: #F8FAFC; color: #0F172A; padding: 48px; }
+  .card { background: #fff; border: 1px solid #E2E8F0; border-radius: 12px; padding: 20px 24px; max-width: 720px; margin-bottom: 16px; }
+  h1 { font-size: 20px; margin-bottom: 4px; }
+  .sub { color: #64748B; font-size: 13px; margin-bottom: 20px; }
+  .done { color: #0E7A4E; font-weight: 600; }
+  .next { color: #1D4ED8; font-weight: 600; }
+  ul { margin: 8px 0 0 18px; color: #334155; font-size: 13px; line-height: 1.9; }
+  code { background: #F1F5F9; padding: 1px 6px; border-radius: 4px; font-size: 12px; }
+</style>
+</head>
+<body>
+<h1>ProofPlay · 设计链路面板</h1>
+<div class="sub">product-design skill chain · 更新于 2026-10-06</div>
+
+<div class="card">
+  <div class="done">✔✔ Board（视觉锚点）+ Flow Web（牌桌页）</div>
+  <ul>
+    <li>选定方案：<b>C 玻璃实验室</b>（通透 / 理性 / 轻盈 / 证据可见）</li>
+    <li>primary <code>#3B82F6</code> · secondary <code>#64748B</code> · 验证语义绿 <code>#18A66A</code>（保留）</li>
+    <li>tokens: <code>spark-output/context/board.json</code> · 方向板: <code>spark-output/board/proofplay-moodboard.html</code></li>
+    <li>牌桌原型（shadcn/ui + Tailwind v4）：<code>design/proofplay-table/</code>，13 屏 / 3 Flow 全部生成并浏览器实测</li>
+    <li>Flow ① 对局主循环 5 屏 · ② 入座买入 4 屏（Monad L1Bridge）· ③ 证明核验 4 屏</li>
+    <li>flow tokens: <code>design/proofplay-table/spark-output/context/flow-web.json</code></li>
+  </ul>
+</div>
+
+<div class="card">
+  <div class="next">→ 下游（待启动）</div>
+  <ul>
+    <li>/check：对 13 屏做路由可达性 / token 消费 / Brief 一致性走查</li>
+    <li>/edge：异常态补全（断线、超时、证明失败全态矩阵）</li>
+    <li>/动效规划：证明到货、翻牌、筹码飞行、全绿印章的编排</li>
+    <li>Three.js 落地：flow-1 ChipStack 挂载点替换为真 3D 筹码</li>
+  </ul>
+</div>
+
+<div class="card">
+  <b>工程现状（背景）</b>
+  <ul>
+    <li>当前 UI：账本风格（Ledger 70 / Felt 30，待按 Board 重做）</li>
+    <li>本地全链路已通：texas :9001 · vite :5173 · anvil :8545（Monad 买入）</li>
+  </ul>
+</div>
+</body>
+</html>

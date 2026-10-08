@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ProofPlay · 娱乐向德州 — Design System Mood Board</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  font-family: "PingFang SC", -apple-system, sans-serif;
+  background: #FFFFFF;
+  color: #1F2937;
+  padding: 48px 40px;
+  min-height: 100vh;
+}
+.container { max-width: 100%; margin: 0 auto; }
+.scheme-nav {
+  display: flex;
+  gap: 0;
+  margin-bottom: 48px;
+  border-bottom: 1px solid #D1D5DB;
+}
+.scheme-tab {
+  padding: 10px 24px;
+  font-size: 13px;
+  font-weight: 400;
+  color: #6B7280;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  transition: all 0.2s;
+}
+.scheme-tab:hover { color: #1F2937; }
+.scheme-tab.active {
+  color: #1F2937;
+  font-weight: 600;
+  border-bottom-color: #1F2937;
+}
+.scheme-panel { display: none; }
+.scheme-panel.active { display: block; }
+.mood-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-bottom: 40px;
+}
+.mood-img {
+  height: 100px;
+  display: flex;
+  align-items: flex-end;
+  padding: 8px;
+}
+.mood-img span {
+  font-size: 9px;
+  color: #fff;
+  background: rgba(0,0,0,0.4);
+  padding: 2px 6px;
+}
+.row-type {
+  display: flex;
+  align-items: center;
+}
+.type-display {
+  flex: 0 0 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.type-display .aa {
+  font-size: 120px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -2px;
+}
+.type-display .font-name {
+  font-size: 11px;
+  color: #6B7280;
+  margin-top: 10px;
+}
+.intro {
+  flex: 1;
+  padding-left: 40px;
+}
+.intro h2 {
+  font-size: 15px;
+  font-weight: 600;
+  color: #1F2937;
+  margin-bottom: 10px;
+}
+.intro p {
+  font-size: 13px;
+  color: #6B7280;
+  line-height: 1.7;
+  margin-bottom: 2px;
+}
+.intro .keywords {
+  display: flex;
+  gap: 6px;
+  margin-top: 12px;
+}
+.intro .kw {
+  font-size: 10px;
+  padding: 2px 8px;
+  border: 1px solid #D1D5DB;
+  color: #4B5563;
+}
+.divider {
+  height: 1px;
+  background: #D1D5DB;
+  margin: 40px 0;
+}
+.row-colors {
+  display: flex;
+  gap: 40px;
+}
+.row-colors > div {
+  flex: 1;
+  min-width: 25%;
+}
+.color-group {
+  display: flex;
+  gap: 0;
+  height: 160px;
+  width: 100%;
+}
+.color-strip {
+  height: 100%;
+}
+.color-module-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: #6B7280;
+  margin-bottom: 10px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+.row-comps {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0;
+}
+.comp-col {
+  padding: 0 15px;
+  border-right: 1px solid #D1D5DB;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.comp-col:first-child { padding-left: 0; }
+.comp-col:last-child { border-right: none; padding-right: 0; }
+.comp-col-title {
+  font-size: 10px;
+  color: #6B7280;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  margin-bottom: 4px;
+}
+.btn {
+  display: inline-block;
+  padding: 6px 16px;
+  font-size: 11px;
+  font-weight: 600;
+  border: none;
+  cursor: pointer;
+  text-align: center;
+  white-space: nowrap;
+}
+.input-demo {
+  padding: 6px 10px;
+  border: 1px solid #D1D5DB;
+  font-size: 11px;
+  background: #F9FAFB;
+  width: 120px;
+  color: #6B7280;
+}
+.card-demo {
+  border: 1px solid #D1D5DB;
+  padding: 10px;
+  max-width: 140px;
+}
+.card-demo .card-title {
+  font-size: 11px;
+  font-weight: 600;
+  margin-bottom: 3px;
+}
+.card-demo .card-desc {
+  font-size: 10px;
+  color: #6B7280;
+}
+.tag {
+  display: inline-block;
+  padding: 2px 6px;
+  font-size: 9px;
+  font-weight: 500;
+}
+.toggle {
+  width: 30px; height: 16px;
+  border-radius: 8px;
+  position: relative;
+}
+.toggle::after {
+  content: '';
+  position: absolute;
+  width: 12px; height: 12px;
+  background: #fff;
+  border-radius: 50%;
+  top: 2px; right: 2px;
+}
+.header {
+  margin-bottom: 32px;
+}
+.header h1 {
+  font-size: 18px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.header p {
+  font-size: 12px;
+  color: #6B7280;
+}
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="header">
+    <h1>ProofPlay · 娱乐向德州 &mdash; Design System Mood Board</h1>
+    <p>Persona: 娱乐向休闲玩家 · 和朋友来一局公平的德州 &middot; JTBD: 打一局德州时，我要亲眼看见牌局没被操纵，才能安心玩下去</p>
+  </div>
+  <div class="scheme-nav"><div class="scheme-tab active" onclick="switchTab('a')">A 霓虹竞技场</div><div class="scheme-tab" onclick="switchTab('b')">B 香槟夜</div><div class="scheme-tab" onclick="switchTab('c')">C 玻璃实验室</div><div class="scheme-tab" onclick="switchTab('d')">D 街机嘉年华</div></div>
+  <div class="scheme-panel active" id="panel-a">
+  <div class="mood-row"><div class="mood-img" style="background:linear-gradient(135deg, #7C5CFF, #22D3EE);"><span>牌桌氛围</span></div>
+<div class="mood-img" style="background:linear-gradient(45deg, #B3A1FF, #7DE9F7);"><span>证明时刻</span></div>
+<div class="mood-img" style="background:linear-gradient(160deg, #5B3FD6, #0E9CB5);"><span>胜利瞬间</span></div>
+<div class="mood-img" style="background:linear-gradient(135deg, #7C5CFF, #22D3EE);"><span>色彩延伸</span></div>
+</div>
+  <div class="row-type">
+    <div class="type-display">
+      <div class="aa" style="font-family:'Space Grotesk',sans-serif;">Aa</div>
+      <div class="font-name">Space Grotesk</div>
+    </div>
+    <div class="intro">
+      <h2>A 霓虹竞技场</h2>
+      <p>深海军蓝底上的电光紫与霓虹青，把牌桌做成电竞主场——高能、锐利、年轻；验证绿只留给证明时刻点亮。</p>
+      <div class="keywords"><span class="kw">夜场竞技</span><span class="kw">电竞感</span><span class="kw">锐利</span><span class="kw">高能</span></div>
+    </div>
+  </div>
+  <div class="divider"></div>
+  <div class="row-colors">
+    <div><div class="color-module-title">Primary</div><div class="color-group"><div class="color-strip" style="flex:8;background:#7C5CFF;"></div><div class="color-strip" style="flex:4;background:#B3A1FF;"></div><div class="color-strip" style="flex:3;background:#5B3FD6;"></div><div class="color-strip" style="flex:2;background:#F0EBFF;"></div><div class="color-strip" style="flex:2;background:#2A1B66;"></div></div></div>
+    <div><div class="color-module-title">Secondary</div><div class="color-group"><div class="color-strip" style="flex:8;background:#22D3EE;"></div><div class="color-strip" style="flex:4;background:#7DE9F7;"></div><div class="color-strip" style="flex:3;background:#0E9CB5;"></div><div class="color-strip" style="flex:2;background:#DFF9FD;"></div><div class="color-strip" style="flex:2;background:#0B4F5C;"></div></div></div>
+  </div>
+  <div class="divider"></div>
+  <div class="row-comps">
+    <div class="comp-col">
+      <div class="comp-col-title">Buttons</div>
+      <button class="btn" style="background:#7C5CFF;color:#fff;">快速开局</button>
+      <button class="btn" style="background:transparent;color:#7C5CFF;border:1px solid #7C5CFF;">创建牌桌</button>
+    </div>
+    <div class="comp-col">
+      <div class="comp-col-title">Input</div>
+      <input class="input-demo" style="border-color:#B3A1FF;" value="输入房间号" readonly>
+    </div>
+    <div class="comp-col">
+      <div class="comp-col-title">Card</div>
+      <div class="card-demo" style="border-color:#2A1B66;">
+        <div class="card-title">第 128 手 · 已验证</div>
+        <div class="card-desc">σ 证明全部通过 · 3.2s 出证</div>
+      </div>
+    </div>
+    <div class="comp-col">
+      <div class="comp-col-title">Tags</div>
+      <span class="tag" style="background:#F0EBFF;color:#5B3FD6;">已验证</span>
+      <span class="tag" style="background:#F0EBFF;color:#5B3FD6;">Play 筹码</span>
+      <div class="toggle" style="background:#7C5CFF;"></div>
+    </div>
+  </div>
+</div><div class="scheme-panel" id="panel-b">
+  <div class="mood-row"><div class="mood-img" style="background:linear-gradient(135deg, #C9A227, #4B5563);"><span>牌桌氛围</span></div>
+<div class="mood-img" style="background:linear-gradient(45deg, #E3C566, #9CA3AF);"><span>证明时刻</span></div>
+<div class="mood-img" style="background:linear-gradient(160deg, #8F6E14, #374151);"><span>胜利瞬间</span></div>
+<div class="mood-img" style="background:linear-gradient(135deg, #C9A227, #4B5563);"><span>色彩延伸</span></div>
+</div>
+  <div class="row-type">
+    <div class="type-display">
+      <div class="aa" style="font-family:'Playfair Display',sans-serif;">Aa</div>
+      <div class="font-name">Playfair Display</div>
+    </div>
+    <div class="intro">
+      <h2>B 香槟夜</h2>
+      <p>炭黑与香槟金的私人俱乐部气质——沉稳、典雅、有礼遇感；金色只讲资金与结算语义，验证时刻仍由绿点睛。</p>
+      <div class="keywords"><span class="kw">高级感</span><span class="kw">沉稳</span><span class="kw">典雅</span><span class="kw">夜场礼遇</span></div>
+    </div>
+  </div>
+  <div class="divider"></div>
+  <div class="row-colors">
+    <div><div class="color-module-title">Primary</div><div class="color-group"><div class="color-strip" style="flex:8;background:#C9A227;"></div><div class="color-strip" style="flex:4;background:#E3C566;"></div><div class="color-strip" style="flex:3;background:#8F6E14;"></div><div class="color-strip" style="flex:2;background:#FBF3DC;"></div><div class="color-strip" style="flex:2;background:#4A3A08;"></div></div></div>
+    <div><div class="color-module-title">Secondary</div><div class="color-group"><div class="color-strip" style="flex:8;background:#4B5563;"></div><div class="color-strip" style="flex:4;background:#9CA3AF;"></div><div class="color-strip" style="flex:3;background:#374151;"></div><div class="color-strip" style="flex:2;background:#F9FAFB;"></div><div class="color-strip" style="flex:2;background:#111827;"></div></div></div>
+  </div>
+  <div class="divider"></div>
+  <div class="row-comps">
+    <div class="comp-col">
+      <div class="comp-col-title">Buttons</div>
+      <button class="btn" style="background:#C9A227;color:#111827;">快速开局</button>
+      <button class="btn" style="background:transparent;color:#C9A227;border:1px solid #C9A227;">创建牌桌</button>
+    </div>
+    <div class="comp-col">
+      <div class="comp-col-title">Input</div>
+      <input class="input-demo" style="border-color:#E3C566;" value="输入房间号" readonly>
+    </div>
+    <div class="comp-col">
+      <div class="comp-col-title">Card</div>
+      <div class="card-demo" style="border-color:#4B5563;">
+        <div class="card-title">第 128 手 · 已验证</div>
+        <div class="card-desc">σ 证明全部通过 · 3.2s 出证</div>
+      </div>
+    </div>
+    <div class="comp-col">
+      <div class="comp-col-title">Tags</div>
+      <span class="tag" style="background:#FBF3DC;color:#8F6E14;">已验证</span>
+      <span class="tag" style="background:#FBF3DC;color:#8F6E14;">Play 筹码</span>
+      <div class="toggle" style="background:#C9A227;"></div>
+    </div>
+  </div>
+</div><div class="scheme-panel" id="panel-c">
+  <div class="mood-row"><div class="mood-img" style="background:linear-gradient(135deg, #3B82F6, #64748B);"><span>牌桌氛围</span></div>
+<div class="mood-img" style="background:linear-gradient(45deg, #93C5FD, #CBD5E1);"><span>证明时刻</span></div>
+<div class="mood-img" style="background:linear-gradient(160deg, #1D4ED8, #475569);"><span>胜利瞬间</span></div>
+<div class="mood-img" style="background:linear-gradient(135deg, #3B82F6, #64748B);"><span>色彩延伸</span></div>
+</div>
+  <div class="row-type">
+    <div class="type-display">
+      <div class="aa" style="font-family:'Sora',sans-serif;">Aa</div>
+      <div class="font-name">Sora</div>
+    </div>
+    <div class="intro">
+      <h2>C 玻璃实验室</h2>
+      <p>冰蓝玻璃拟态加大量留白，把「证明看得见」做成产品主角——通透、轻盈、像一间公平实验室；绿色只出现在验证结论上。</p>
+      <div class="keywords"><span class="kw">通透</span><span class="kw">理性</span><span class="kw">轻盈</span><span class="kw">证据可见</span></div>
+    </div>
+  </div>
+  <div class="divider"></div>
+  <div class="row-colors">
+    <div><div class="color-module-title">Primary</div><div class="color-group"><div class="color-strip" style="flex:8;background:#3B82F6;"></div><div class="color-strip" style="flex:4;background:#93C5FD;"></div><div class="color-strip" style="flex:3;background:#1D4ED8;"></div><div class="color-strip" style="flex:2;background:#DBEAFE;"></div><div class="color-strip" style="flex:2;background:#1E3A8A;"></div></div></div>
+    <div><div class="color-module-title">Secondary</div><div class="color-group"><div class="color-strip" style="flex:8;background:#64748B;"></div><div class="color-strip" style="flex:4;background:#CBD5E1;"></div><div class="color-strip" style="flex:3;background:#475569;"></div><div class="color-strip" style="flex:2;background:#F1F5F9;"></div><div class="color-strip" style="flex:2;background:#0F172A;"></div></div></div>
+  </div>
+  <div class="divider"></div>
+  <div class="row-comps">
+    <div class="comp-col">
+      <div class="comp-col-title">Buttons</div>
+      <button class="btn" style="background:#3B82F6;color:#fff;">快速开局</button>
+      <button class="btn" style="background:transparent;color:#3B82F6;border:1px solid #3B82F6;">创建牌桌</button>
+    </div>
+    <div class="comp-col">
+      <div class="comp-col-title">Input</div>
+      <input class="input-demo" style="border-color:#93C5FD;" value="输入房间号" readonly>
+    </div>
+    <div class="comp-col">
+      <div class="comp-col-title">Card</div>
+      <div class="card-demo" style="border-color:#CBD5E1;">
+        <div class="card-title">第 128 手 · 已验证</div>
+        <div class="card-desc">σ 证明全部通过 · 3.2s 出证</div>
+      </div>
+    </div>
+    <div class="comp-col">
+      <div class="comp-col-title">Tags</div>
+      <span class="tag" style="background:#DBEAFE;color:#1D4ED8;">已验证</span>
+      <span class="tag" style="background:#DBEAFE;color:#1D4ED8;">Play 筹码</span>
+      <div class="toggle" style="background:#3B82F6;"></div>
+    </div>
+  </div>
+</div><div class="scheme-panel" id="panel-d">
+  <div class="mood-row"><div class="mood-img" style="background:linear-gradient(135deg, #FF6B35, #EC4899);"><span>牌桌氛围</span></div>
+<div class="mood-img" style="background:linear-gradient(45deg, #FFA580, #F9A8D4);"><span>证明时刻</span></div>
+<div class="mood-img" style="background:linear-gradient(160deg, #D14A0F, #BE185D);"><span>胜利瞬间</span></div>
+<div class="mood-img" style="background:linear-gradient(135deg, #FF6B35, #EC4899);"><span>色彩延伸</span></div>
+</div>
+  <div class="row-type">
+    <div class="type-display">
+      <div class="aa" style="font-family:'Baloo 2',sans-serif;">Aa</div>
+      <div class="font-name">Baloo 2</div>
+    </div>
+    <div class="intro">
+      <h2>D 街机嘉年华</h2>
+      <p>日落橙与洋红的饱和碰撞、圆角大形状与彩带时刻——把德州做成朋友局派对游戏，赌场联想最低、社交感最强。</p>
+      <div class="keywords"><span class="kw">欢乐</span><span class="kw">社交</span><span class="kw">活泼</span><span class="kw">零门槛</span></div>
+    </div>
+  </div>
+  <div class="divider"></div>
+  <div class="row-colors">
+    <div><div class="color-module-title">Primary</div><div class="color-group"><div class="color-strip" style="flex:8;background:#FF6B35;"></div><div class="color-strip" style="flex:4;background:#FFA580;"></div><div class="color-strip" style="flex:3;background:#D14A0F;"></div><div class="color-strip" style="flex:2;background:#FFE8DC;"></div><div class="color-strip" style="flex:2;background:#7A2E08;"></div></div></div>
+    <div><div class="color-module-title">Secondary</div><div class="color-group"><div class="color-strip" style="flex:8;background:#EC4899;"></div><div class="color-strip" style="flex:4;background:#F9A8D4;"></div><div class="color-strip" style="flex:3;background:#BE185D;"></div><div class="color-strip" style="flex:2;background:#FCE7F3;"></div><div class="color-strip" style="flex:2;background:#831843;"></div></div></div>
+  </div>
+  <div class="divider"></div>
+  <div class="row-comps">
+    <div class="comp-col">
+      <div class="comp-col-title">Buttons</div>
+      <button class="btn" style="background:#FF6B35;color:#fff;">快速开局</button>
+      <button class="btn" style="background:transparent;color:#FF6B35;border:1px solid #FF6B35;">创建牌桌</button>
+    </div>
+    <div class="comp-col">
+      <div class="comp-col-title">Input</div>
+      <input class="input-demo" style="border-color:#FFA580;" value="输入房间号" readonly>
+    </div>
+    <div class="comp-col">
+      <div class="comp-col-title">Card</div>
+      <div class="card-demo" style="border-color:#FFE8DC;">
+        <div class="card-title">第 128 手 · 已验证</div>
+        <div class="card-desc">σ 证明全部通过 · 3.2s 出证</div>
+      </div>
+    </div>
+    <div class="comp-col">
+      <div class="comp-col-title">Tags</div>
+      <span class="tag" style="background:#FFE8DC;color:#D14A0F;">已验证</span>
+      <span class="tag" style="background:#FFE8DC;color:#D14A0F;">Play 筹码</span>
+      <div class="toggle" style="background:#FF6B35;"></div>
+    </div>
+  </div>
+</div>
+</div>
+<script>
+function switchTab(id) {
+  document.querySelectorAll('.scheme-tab').forEach(function(t) { t.classList.remove('active'); });
+  document.querySelectorAll('.scheme-panel').forEach(function(p) { p.classList.remove('active'); });
+  event.currentTarget.classList.add('active');
+  document.getElementById('panel-' + id).classList.add('active');
+}
+</script>
+</body>
+</html>
