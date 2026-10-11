@@ -7,18 +7,22 @@
 //!    增量拉取链上充值事件 → 校验 (source_chain, vault, tx_hash,
 //!    event_index) 四元组幂等（`deposit_id = blake2s(...)`，sequencer
 //!    `deposit_ids` 集合 + `CustodyLedger::confirm_deposit` 双层去重）→
-//!    sequencer `Operation::Deposit` 铸 REAL note（面额 = STRK wei 1:1，
-//!    与 note 账本口径一致）→ 记录处理游标。
+//!    sequencer `Operation::Deposit` 铸 note（面额 = STRK wei 1:1，资产类
+//!    跟随桌面配置：REAL 桌面铸 REAL、PLAY 桌面铸 PLAY——见
+//!    [`process_deposits_once`]）→ 记录处理游标。
 //! 2. **提现执行**（[`run_withdrawal_executor`]）：`CustodyLedger` 队列中
 //!    finalized 的提现（§5.4 finality 门在 enqueue 时已强制）→
 //!    `VaultProvider::pay_withdrawal` → 成功 `mark_paid`；失败重试有界
 //!    （[`MAX_PAY_ATTEMPTS`]，超限告警计数，留待人工处置）。
 //! 3. **自动对账**（[`run_reconciliation`]）：周期生成
-//!    [`ReconciliationSnapshot`]——Σ已发 REAL note 面额（存续 + 已销毁）
-//!    vs 储备（链上余额快照）+ 打款回冲；差异 → `tracing::error` +
-//!    `reconciliation_mismatch_total` 计数 + metrics 告警规则
-//!    `reconciliation_delta`（M7-ACC-4 形态）；报表结构 serde 可导出
-//!    （note 集可导出，预对齐 v2 STARK 储备证明的输入）。
+//!    [`ReconciliationSnapshot`]——Σ已发 **REAL** note 面额（存续 + 已销毁，
+//!    销毁侧按资产类逐笔归位，见 [`reconcile_once`] 的口径纪律）vs 储备
+//!    （链上余额快照）+ 打款回冲；`delta < 0`（托管覆盖不了已发 REAL）→
+//!    `tracing::error` + `reconciliation_mismatch_total` 计数；`delta > 0`
+//!    → 按桌面资产类记 INFO/WARN 说明（PLAY 桌面属结构性常态），数额一律
+//!    照登不归零；两者都再走 metrics 告警规则 `reconciliation_delta`
+//!    （M7-ACC-4 形态）；报表结构 serde 可导出（note 集可导出，预对齐
+//!    v2 STARK 储备证明的输入）。
 //!
 //! REAL note 面额单位 = STRK wei（`poker_appchain::note::Note` 文档口径），
 //! 与 vault 托管 1:1；游戏层 chips（1 chip = `WEI_PER_CHIP` wei）在结算
@@ -96,6 +100,34 @@ pub trait VaultProvider: Send + Sync {
     /// # Errors
     /// 链不可达 → 文本错误（对账任务跳过本轮并告警）。
     fn reserve_snapshot(&self) -> Result<u128, String>;
+    /// 该打款回执是否代表**一笔模拟**（账本状态机照常推进到 Paid，但外部
+    /// 链上没有任何资金移动）。默认 false = 真实外部交易。
+    ///
+    /// 打款执行器把它记进
+    /// [`BridgeState::paid_payouts`](super::runtime::BridgeState::paid_payouts)，
+    /// 出金 REST（`crate::withdrawal`）与日志据此逐笔标注 `simulated`——
+    /// 纪律：允许 mock 出金腿，绝不允许把假交易静默说成真交易。
+    fn payout_is_simulated(&self, _tx_hash: &[u8; 32]) -> bool {
+        false
+    }
+
+    /// 本 provider 的打款腿**是否可能移动真钱**。
+    ///
+    /// 只有一个消费方：启动时的负债重放门
+    /// [`payout_journal::rehydrate_unpaid`]。「已受理（note 已烧）但未打款」的
+    /// 提现要自动重新入队，就必须回答"这一笔重付会不会付两次"。答案取决于
+    /// 打款腿的性质：
+    ///
+    /// - 模拟 / mock 腿：账本推进、外部资金不动 → 重付无资损，允许自动重放；
+    /// - 真实腿（`L1Bridge.payoutNative`）：**没有 request_id 幂等键**
+    ///   （`contracts/monad/src/L1Bridge.sol:153` 只有 `onlyOutbox` +
+    ///   `call{value}`），一笔已上链但流水尚未落盘的款被重付就是双花。
+    ///
+    /// 所以缺省 `true` = 保守侧：provider 不显式声明"我只记账"，就一律只告警、
+    /// 交人工，绝不自动重付。
+    fn payout_moves_real_funds(&self) -> bool {
+        true
+    }
 }
 
 /// 打款执行的最大尝试次数（有界；超限告警计数并停止自动重试）。
@@ -197,6 +229,16 @@ impl VaultProvider for MockVaultProvider {
 
     fn reserve_snapshot(&self) -> Result<u128, String> {
         Ok(self.inner.lock().expect("mock lock").reserve)
+    }
+
+    /// 进程内 mock 的打款从不出链——诚实标注为模拟（0xDD 前缀是伪造回执）。
+    fn payout_is_simulated(&self, _tx_hash: &[u8; 32]) -> bool {
+        true
+    }
+
+    /// 账本腿：重付不会移动真钱，所以启动负债重放允许自动重新入队。
+    fn payout_moves_real_funds(&self) -> bool {
+        false
     }
 }
 
@@ -460,12 +502,17 @@ pub fn process_deposits_once(rt: &AppchainRuntime) -> Result<usize, String> {
         // 绝不越过在途未证结算 op——§5.4 finality 不弱化）。
         rt.with_seq(|seq| seq.mark_proven(frame.frame.index));
         rt.metrics.inc("bridge_deposits_total");
+        // 逐笔如实标注铸出的资产类：Play 桌面（缺省）铸的是 Play，日志曾
+        // 恒报 "REAL deposit minted"，与 [`reconcile_once`] 只计 REAL 发行
+        // 的口径叠加后，读起来像"存款没进对账账"（2026-10-08 冒烟：issued 0
+        // vs reserved 5.1e18 的 ERROR 每 5 分钟一条，实为资产类口径错配）。
         tracing::info!(
-            "[appchain-bridge] REAL deposit minted: {} wei (tx {}#{}, note op {})",
+            "[appchain-bridge] {} deposit minted: {} wei (tx {}#{}, note op {})",
+            asset_label(asset_class),
             event.amount,
             hex_encode(&event.tx_hash),
             event.event_index,
-            frame.frame.index
+            frame.frame.index,
         );
         rt.bridge.lock().expect("bridge lock").deposit_cursor = event.seq + 1;
         processed += 1;
@@ -518,13 +565,53 @@ pub fn process_withdrawals_once(rt: &AppchainRuntime) -> usize {
                     continue;
                 }
                 rt.bridge.lock().expect("bridge lock").paid_total += u128::from(request.amount);
+                // 形态台账（出金 REST 读侧的 tx/simulated 渲染源）：谁付的、
+                // 付成什么形态、何时付——模拟腿绝不伪装成链上回执。
+                let simulated = rt.provider.payout_is_simulated(&tx_hash);
+                rt.bridge
+                    .lock()
+                    .expect("bridge lock")
+                    .paid_payouts
+                    .insert(
+                        request.request_id,
+                        super::runtime::PaidPayout {
+                            tx_hash,
+                            simulated,
+                            paid_at_ms: now_ms(),
+                            amount: request.amount,
+                        },
+                    );
                 rt.metrics.inc("bridge_withdrawals_paid_total");
-                tracing::info!(
-                    "[appchain-bridge] withdrawal paid: {} wei → {} (tx {})",
-                    request.amount,
-                    hex_encode(&request.payout_address),
-                    hex_encode(&tx_hash)
+                // 打款流水落盘（durable "已打款"证据）：托管队列只在内存里，
+                // 没有这行日志外的持久记录，一次重启就会把"note 已烧 / 钱未付"
+                // 的中间态连证据一起抹掉（见 payout_journal 模块头）。
+                super::payout_journal::record_paid(
+                    rt,
+                    &request.request_id,
+                    &super::payout_journal::PaidEntry {
+                        request_id: super::payout_journal::hex32(&request.request_id),
+                        tx_hash: super::payout_journal::hex32(&tx_hash),
+                        amount: request.amount,
+                        simulated,
+                        paid_at_ms: now_ms(),
+                    },
                 );
+                if simulated {
+                    rt.metrics.inc("bridge_withdrawals_simulated_total");
+                    tracing::warn!(
+                        "[appchain-bridge] withdrawal paid SIMULATED (ledger only, no on-chain tx): {} wei → {} (marker {})",
+                        request.amount,
+                        hex_encode(&request.payout_address),
+                        hex_encode(&tx_hash)
+                    );
+                } else {
+                    tracing::info!(
+                        "[appchain-bridge] withdrawal paid: {} wei → {} (tx {})",
+                        request.amount,
+                        hex_encode(&request.payout_address),
+                        hex_encode(&tx_hash)
+                    );
+                }
                 paid += 1;
             }
             Err(e) => {
@@ -543,10 +630,20 @@ pub fn process_withdrawals_once(rt: &AppchainRuntime) -> usize {
 pub struct ReconciliationSnapshot {
     /// 存续 REAL note 面额合计（wei）。
     pub live_real_total: u128,
-    /// 已销毁（提现中/已提现）REAL 面额合计（wei）。
+    /// 已销毁（提现中/已提现）**REAL** 面额合计（wei）——按资产类逐笔归位，
+    /// 口径见 [`reconcile_once`]（账本 `burned` 表本身不带资产类）。
     pub burned_real_total: u128,
-    /// 已发行 REAL 总额 = live + burned（对账分子）。
+    /// 已发行 REAL 总额 = live_real + burned_real（对账分子；只含 REAL）。
     pub issued_real_total: u128,
+    /// 存续 PLAY note 面额合计（wei，观测项——不参与 REAL 托管恒等式）。
+    pub live_play_total: u128,
+    /// 已销毁 PLAY 面额合计（wei，同上）。
+    pub burned_play_total: u128,
+    /// 帧链累计铸出的 REAL 毛额（wei，`Operation::Deposit` 分类求和）。
+    pub minted_real_total: u128,
+    /// 帧链累计铸出的 PLAY 毛额（wei；含存款桥 + 缺额即铸 + dev faucet，
+    /// 后两者**无托管锚**——见 [`reconcile_once`] 的 unbacked 口径）。
+    pub minted_play_total: u128,
     /// 链上储备快照（wei）。
     pub reserved_on_chain: u128,
     /// 已打款累计（回冲项：钱已离托管但 note 已销毁，两侧对消）。
@@ -555,8 +652,16 @@ pub struct ReconciliationSnapshot {
     pub reserved_effective: u128,
     /// 浮存：排队未打款提现合计（wei）。
     pub pending_withdrawal_total: u128,
-    /// 差异 = reserved_effective − issued。0 = 平。
+    /// 差异 = reserved_effective − issued_real_total。0 = 平；**< 0 = 托管
+    /// 不足覆盖已发行 REAL note**（资金完整性背离，ERROR）；> 0 = 储备多于
+    /// REAL 发行（PLAY 桌面的结构性常态：存款桥按桌面配置铸 PLAY，REAL
+    /// 口径发行恒为 0——见 [`reconcile_once`]）。
     pub delta: i128,
+    /// 存续可赎回负债**未被储备覆盖**的部分（wei，`max(0, live_real +
+    /// live_play − reserved_effective)`）。PLAY 桌面上这一项由 dev 铸出
+    /// （缺额即铸 / dev faucet，无托管锚）产生——如实标注数额，绝不静默
+    /// 归零，也不并入 REAL 的 `delta`。
+    pub unbacked_live_total: u128,
     /// 存续 REAL note 清单（owner_hex, amount）——储备证明输入形态。
     pub live_real_notes: Vec<(String, u64)>,
     /// 生成时刻（RFC3339 秒精度；时钟不可用时为 unix 秒字符串）。
@@ -564,6 +669,35 @@ pub struct ReconciliationSnapshot {
 }
 
 /// 自动对账单轮：生成快照 + 差异告警（M7-ACC-4 形态）。
+///
+/// # 口径纪律：发行侧只看 REAL，且资产类必须**逐笔归位**
+///
+/// 托管恒等式（v1，`poker_appchain::vault::CustodyLedger::reconciliation`
+/// 文档口径）是 `reserved == Σ已发 REAL note 面额（存续 + 已销毁）`。两侧
+/// 必须同域：
+///
+/// * 存续侧按 `note.asset_class == Real` 筛（一直是这样）；
+/// * 销毁侧**不能**直接 sum `state.burned`——账本 v1 的 `burned` 是
+///   `(request_id, 面额)` 二元组，`poker_appchain::sequencer` 的
+///   `apply_withdraw` 落账时不带资产类（PLAY 提现烧 PLAY note 也进同一张
+///   表）。旧实现整表加进 `issued`，与筛选 REAL 的存续侧口径不对称，于是
+///   PLAY 桌面的提现烧毁被误计成 REAL 发行：2026-10-09 dev 实录
+///   `issued 3000 chips vs reserved 2100 chips → delta -900 chips` 的
+///   ERROR，账上其实**一张 REAL note 都没有**（WAL 121 帧逐帧核过：31 笔
+///   Deposit 全为 PLAY，3 笔 WithdrawRequest 烧的是 3×1000 chips 的 PLAY
+///   note；储备 2.1 MON 是 L1Bridge 真实余额 = 5.9 MON 充值 − 3.8 MON 打款）。
+///
+/// 所以销毁毛额改由**帧链**（`Sequencer::chain()`，持久且携带 note 全文）
+/// 按类归位；若账本烧毁毛额大于帧链可归类毛额（存在我们看不懂的烧毁来源），
+/// 差额一律回落 REAL 负债侧——fail-closed：宁可多计负债，绝不漏计。
+///
+/// 差异分级：`delta < 0`（已发行 REAL 多于托管 = 无储备负债）→ ERROR +
+/// `reconciliation_mismatch_total`，这条**绝不降级**；`delta > 0`（托管多于
+/// REAL 发行）在 PLAY 桌面是结构性常态（存款桥跟随桌面配置铸 PLAY，见
+/// [`process_deposits_once`]），记 INFO/WARN 说明并保留真实数额，**不静默
+/// 归零**；PLAY 桌面上"存续 note 超储备"的那部分就是无托管锚的 dev 铸出
+/// 供给（缺额即铸 / dev faucet），单列 `unbacked_live_total` 标注到 INFO。
+///
 /// 返回 Some(快照)（provider 失败时 None 并告警）。
 pub fn reconcile_once(rt: &AppchainRuntime) -> Option<ReconciliationSnapshot> {
     let snapshot = match rt.provider.reserve_snapshot() {
@@ -574,19 +708,57 @@ pub fn reconcile_once(rt: &AppchainRuntime) -> Option<ReconciliationSnapshot> {
             return None;
         }
     };
-    let (live, issued, notes, burned) = rt.with_seq(|seq| {
-        let mut live = 0u128;
-        let mut notes = Vec::new();
-        for e in seq.state().notes.values() {
-            if e.note.asset_class == AssetClass::Real {
-                live += u128::from(e.note.amount);
-                notes.push((hex_encode(&e.note.owner), e.note.amount));
+    let (live_real, live_play, burned_real, burned_play, minted_real, minted_play, notes) =
+        rt.with_seq(|seq| {
+            let mut live_real = 0u128;
+            let mut live_play = 0u128;
+            let mut notes = Vec::new();
+            for e in seq.state().notes.values() {
+                match e.note.asset_class {
+                    AssetClass::Real => {
+                        live_real += u128::from(e.note.amount);
+                        notes.push((hex_encode(&e.note.owner), e.note.amount));
+                    }
+                    AssetClass::Play => live_play += u128::from(e.note.amount),
+                }
             }
-        }
-        let burned: u128 = seq.state().burned.iter().map(|(_, a)| u128::from(*a)).sum();
-        notes.sort();
-        (live, live + burned, notes, burned)
-    });
+            // 帧链逐笔归类：Deposit = 发行毛额，WithdrawRequest = 销毁毛额。
+            let mut burned_real = 0u128;
+            let mut burned_play = 0u128;
+            let mut minted_real = 0u128;
+            let mut minted_play = 0u128;
+            for frame in seq.chain() {
+                match &frame.frame.op {
+                    Operation::Deposit { asset_class, amount, .. } => match asset_class {
+                        AssetClass::Real => minted_real += u128::from(*amount),
+                        AssetClass::Play => minted_play += u128::from(*amount),
+                    },
+                    Operation::WithdrawRequest { note, .. } => match note.asset_class {
+                        AssetClass::Real => burned_real += u128::from(note.amount),
+                        AssetClass::Play => burned_play += u128::from(note.amount),
+                    },
+                    _ => {}
+                }
+            }
+            // fail-closed：账本烧毁毛额里归不了类的差额一律计入 REAL 负债。
+            let ledger_burned: u128 =
+                seq.state().burned.iter().map(|(_, a)| u128::from(*a)).sum();
+            let classified = burned_real + burned_play;
+            if ledger_burned > classified {
+                burned_real = burned_real.saturating_add(ledger_burned - classified);
+            }
+            notes.sort();
+            (
+                live_real,
+                live_play,
+                burned_real,
+                burned_play,
+                minted_real,
+                minted_play,
+                notes,
+            )
+        });
+    let issued = live_real + burned_real;
     let paid_total = rt.bridge.lock().expect("bridge lock").paid_total;
     let reserved_effective = snapshot.saturating_add(paid_total);
     let mut custody = rt.custody.lock().expect("custody lock");
@@ -599,34 +771,90 @@ pub fn reconcile_once(rt: &AppchainRuntime) -> Option<ReconciliationSnapshot> {
             return None;
         }
     };
+    // 存续可赎回负债 vs 有效储备：烧毁的 note 已离账、已打款的已离托管，所以
+    // 这一项不依赖任何内存态累计量，重启后可比（PLAY 无锚铸出的敞口在这里显形）。
+    let unbacked_live = (live_real + live_play).saturating_sub(reserved_effective);
     let snap = ReconciliationSnapshot {
-        live_real_total: live,
-        burned_real_total: burned,
+        live_real_total: live_real,
+        burned_real_total: burned_real,
         issued_real_total: issued,
+        live_play_total: live_play,
+        burned_play_total: burned_play,
+        minted_real_total: minted_real,
+        minted_play_total: minted_play,
         reserved_on_chain: snapshot,
         paid_out_total: paid_total,
         reserved_effective,
         pending_withdrawal_total: report.pending_withdrawal_total,
         delta: report.delta,
+        unbacked_live_total: unbacked_live,
         live_real_notes: notes,
         generated_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
     };
-    if snap.delta != 0 {
+    if snap.delta < 0 {
+        // 真·账实背离：已发行 REAL note 多于托管储备——无储备负债，资金完整性
+        // 事故，ERROR 级别不因资产类/口径说明而降级。
         rt.metrics.inc("reconciliation_mismatch_total");
         tracing::error!(
-            "[appchain-bridge] RECONCILIATION MISMATCH: issued {} vs reserved(snapshot {} + paid-back {}); delta {:+} wei (pending {})",
+            "[appchain-bridge] RECONCILIATION MISMATCH: issued {} vs reserved(snapshot {} + paid-back {}); delta {:+} wei (pending {}) — 桌面资产类 {}",
             snap.issued_real_total,
             snap.reserved_on_chain,
             snap.paid_out_total,
             snap.delta,
             snap.pending_withdrawal_total,
+            asset_label(rt.config.asset_class),
         );
+    } else if snap.delta > 0 {
+        // 托管多于 REAL 发行：不是无储备负债，但也不是"平"——数额照登。
+        rt.metrics.inc("reconciliation_surplus_total");
+        if rt.config.asset_class == AssetClass::Real {
+            tracing::warn!(
+                "[appchain-bridge] RECONCILIATION SURPLUS: reserved {} (snapshot {} + paid-back {}) exceeds issued {} by {:+} wei (pending {}) — REAL 桌面存在未铸币的托管资金，请核对存款桥",
+                snap.reserved_effective,
+                snap.reserved_on_chain,
+                snap.paid_out_total,
+                snap.issued_real_total,
+                snap.delta,
+                snap.pending_withdrawal_total,
+            );
+        } else {
+            // PLAY 桌面（dev/娱乐向）：存款桥按桌面配置铸 PLAY
+            // （[`process_deposits_once`]），储备对应的负债落在 PLAY 侧，
+            // REAL 口径发行通常恒为 0——超额是结构性常态，不是背离。
+            tracing::info!(
+                "[appchain-bridge] reconciliation: REAL 口径发行 {}（存续 {} + 已烧 {}）vs 有效储备 {}（快照 {} + 打款回冲 {}），超额 +{} wei（浮存 {}）— 桌面资产类 PLAY，储备对应的负债在 PLAY 侧：存续 {} / 已烧 {} / 累计铸出 {}（含缺额即铸·dev faucet，无托管锚，不进 REAL 恒等式）",
+                snap.issued_real_total,
+                snap.live_real_total,
+                snap.burned_real_total,
+                snap.reserved_effective,
+                snap.reserved_on_chain,
+                snap.paid_out_total,
+                snap.delta,
+                snap.pending_withdrawal_total,
+                snap.live_play_total,
+                snap.burned_play_total,
+                snap.minted_play_total,
+            );
+        }
     } else {
         tracing::info!(
             "[appchain-bridge] reconciliation balanced: issued {} == reserved {} (浮存 {})",
             snap.issued_real_total,
             snap.reserved_effective,
             snap.pending_withdrawal_total,
+        );
+    }
+    // 无托管锚的存续供给（PLAY 桌面 dev 铸出的敞口）：标注数额，不并入上面
+    // 的 REAL 差异、也不把 REAL 差异抹平。
+    if snap.unbacked_live_total > 0 {
+        rt.metrics.inc("custody_unbacked_live_reports_total");
+        tracing::info!(
+            "[appchain-bridge] 存续可赎回 note 未被储备覆盖: {} wei（存续 REAL {} + PLAY {} vs 有效储备 {}）— PLAY 桌面 dev 铸出（缺额即铸/faucet）无托管锚，桌面资产类 {}",
+            snap.unbacked_live_total,
+            snap.live_real_total,
+            snap.live_play_total,
+            snap.reserved_effective,
+            asset_label(rt.config.asset_class),
         );
     }
     // 告警规则评估（与 poker_appchain::metrics 同一规则集）
@@ -639,6 +867,15 @@ pub fn reconcile_once(rt: &AppchainRuntime) -> Option<ReconciliationSnapshot> {
         .last_report = serde_json::to_value(&snap).ok();
     Some(snap)
 }
+
+/// 批次驱动循环的心跳周期：证明完成 → 出批 → 推水位。
+/// 与 `PipelineConfig.batch_interval_ms`（嵌入式运行时设的 1_000）同量级；
+/// 出批不能只靠结算方 `await_proven` 内联触发，否则买入被拒的自锁无法解开
+/// （见 [`spawn_bridge_tasks`] 内注释）。
+const BATCH_DRIVE_MS: u64 = 1_000;
+
+/// 每多少个批次心跳做一次"水位落后于链头"的自愈回灌（≈30 秒）。
+const BATCH_HEAL_EVERY_TICKS: u32 = 30;
 
 /// 后台任务装配：存款桥 / 提现执行 / 自动对账三循环（可配置开关与周期）。
 /// 由 `appchain::init` 在服务器启动流程中调用。
@@ -672,6 +909,54 @@ pub fn spawn_bridge_tasks(rt: Arc<AppchainRuntime>) {
             }
         });
     }
+    // 批次驱动循环（补上一条一直缺失的心跳）。
+    // `AppchainRuntime::drive_pipeline_once` 的文档写着"驱动点：后台循环 +
+    // 出证等待内联"，但后台循环从来没装过——出批只在有人 `await_proven` 时
+    // 发生。于是这里有一个自锁：一旦所有买入被 `note not proven` 挡回 legacy
+    // 路径，就没有人再提交 Settle、也没有人再 await_proven，批次永不产出、
+    // 水位永不推进，且不会自愈（2026-10-09 实测：重启后一次出金都没发生，
+    // 33 手连续被拒、批证类日志 0 条，而 sequencer 仍在往 WAL 追加 op）。
+    {
+        let rt = Arc::clone(&rt);
+        tokio::spawn(async move {
+            let mut ticker = tokio::time::interval(std::time::Duration::from_millis(BATCH_DRIVE_MS));
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            let mut ticks = 0u32;
+            loop {
+                ticker.tick().await;
+                if let Some(batch) = rt.drive_pipeline_once() {
+                    tracing::info!(
+                        "[appchain] batch sealed through op {} (root {}), watermark={}",
+                        batch.through_op,
+                        hex_encode(&batch.root),
+                        rt.with_seq(|seq| seq.proven_watermark())
+                    );
+                }
+                ticks += 1;
+                if ticks < BATCH_HEAL_EVERY_TICKS {
+                    continue;
+                }
+                ticks = 0;
+                let (watermark, head) =
+                    rt.with_seq(|seq| (seq.proven_watermark(), seq.chain().len() as u64));
+                if head > watermark {
+                    // 水位落后于链头：先按事实源（chain 里的 Settle 记录）回灌
+                    // 证明任务，再把**没有结算证明义务**的 Play op 纳入连续前缀
+                    // （否则"没有 Settle 就没有批次、没有批次水位就不动、水位不动
+                    // 就没人能买入产生 Settle"的死结解不开，见
+                    // `AppchainRuntime::cover_non_settlement_ops`），最后把计数打出来
+                    // 便于区分"任务丢了"与"根本没得可证"。
+                    rt.resubmit_unproven_settle_ops(false);
+                    rt.cover_non_settlement_ops();
+                    tracing::debug!(
+                        "[appchain] batch drive: watermark={watermark} head={head} inflight={} pending_completion={}",
+                        rt.pipeline.inflight_count(),
+                        rt.pipeline.pending_completion_count()
+                    );
+                }
+            }
+        });
+    }
 }
 
 fn hex_encode(bytes: &[u8]) -> String {
@@ -681,6 +966,23 @@ fn hex_encode(bytes: &[u8]) -> String {
         out.push_str(&format!("{b:02x}"));
     }
     out
+}
+
+/// 逐笔日志的资产类标签（诚实标注：Play 桌面铸的注记不是 REAL 托管发行，
+/// 对账口径只看 REAL——见 [`reconcile_once`]）。
+fn asset_label(asset: AssetClass) -> &'static str {
+    match asset {
+        AssetClass::Real => "REAL",
+        AssetClass::Play => "PLAY",
+    }
+}
+
+/// 生产墙钟（毫秒；形态台账的 paid_at 时间戳）。
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+        .unwrap_or(0)
 }
 
 #[cfg(test)]

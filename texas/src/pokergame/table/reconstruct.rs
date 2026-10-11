@@ -25,7 +25,10 @@ impl Table {
         self.reconstruct_state.context_digest = ctx.context_digest;
         self.reconstruct_state.vm_aggregate_pk = ctx.aggregate_pk.clone();
         self.reconstruct_state.timeout_start = Some(std::time::Instant::now());
-        self.reconstruct_state.timeout_seconds = 10;
+        // 10s 对真实客户端太苛刻（要产出 52 张的重建 statement + proof），
+        // 一律撞超时 → 整手作废；30s 给得起，且超时现在有确定收口（中止退款），
+        // 不再拖成牌桌死锁。
+        self.reconstruct_state.timeout_seconds = 30;
         self.reconstruct_state.completed_players.clear();
         self.reconstruct_state.pending_players = ctx
             .pending_pks
@@ -267,47 +270,29 @@ impl Table {
         });
     }
 
-    /// 镜像 Move on_reconstruct_timeout：处理 reconstruct 超时
+    /// 镜像 Move on_reconstruct_timeout：处理 reconstruct 超时。
+    ///
+    /// 旧实现把"没交齐的重建"当成功用：踢掉未交者后拿**残缺** contributions
+    /// 调 `on_complete_reconstruct` 重建牌组继续打。牌组自此缺一份密钥层，
+    /// 之后每张牌解出的都是非规范明文（"decrypted plaintext is not a
+    /// canonical Texas Poker card"），最终在结算处被镜像/游戏层对拍拒绝——
+    /// 而注已经打出去了，牌桌也永久冻住（2026-10-09 线上 no-deal 死循环的
+    /// 上游）。fail-closed 的正解是：重建不齐 = 本手不可证明 = 整手作废退款。
     pub fn on_reconstruct_timeout(&mut self) {
         if !self.reconstruct_state.is_active {
             return;
         }
         let pending_pks = self.reconstruct_state.pending_players.clone();
-        tracing::warn!("[RECONSTRUCT] Timeout for players: {:?}", pending_pks);
-
-        // 对齐 Move：kick all pending players（kick_player_internal 会处理退款/pot/状态清理）
-        for pk in &pending_pks {
-            self.remove_player_by_pk(pk);
-        }
-
-        let active_count = self.active_players().len();
-
-        // 对齐 Move：没有活跃玩家 → refund + reset
-        if active_count == 0 {
-            self.refund_all_bets();
-            self.reset_for_next_hand();
-            return;
-        }
-
-        // 对齐 Move：只剩一人 → end_without_showdown
-        if active_count == 1 {
-            self.end_without_showdown();
-            return;
-        }
-
-        // 对齐 Move：kick 可能已触发 reset_for_next_hand（活跃玩家不足）
-        if self.round_state() == RoundState::Waiting {
-            return;
-        }
-
-        // 对齐 Move：不清空 reconstruct_state，保留已提交的 player_decks 供 on_complete_reconstruct 重建牌组
-        // 重置 pending_players（已全部 kick），保留 completed_players 和 player_deck
-        self.reconstruct_state.is_active = false;
-        self.reconstruct_state.timeout_start = None;
-        self.reconstruct_state.pending_players.clear();
-
-        // 调用 on_complete_reconstruct 用已提交的 deck 重建牌组
-        self.on_complete_reconstruct();
+        tracing::warn!(
+            "[RECONSTRUCT] Timeout for players: {:?} — hand cannot be reconstructed",
+            pending_pks
+        );
+        self.abort_hand_unprovable(&format!(
+            "deck reconstruction timed out, {} of {} player(s) never submitted their \
+             reconstruction statements",
+            pending_pks.len(),
+            pending_pks.len() + self.reconstruct_state.completed_players.len()
+        ));
     }
 
     pub fn get_reconstruct_public_state(&self) -> Option<ReconstructPublicState> {

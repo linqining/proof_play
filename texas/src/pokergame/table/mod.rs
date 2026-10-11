@@ -139,6 +139,9 @@ pub struct ClientTable {
     pub big_blind: Option<u32>,
     pub hand_over: bool,
     pub win_messages: Vec<String>,
+    /// `win_messages` 的结构化版本（客户端本地化渲染用，见 `WinEvent`）
+    #[serde(default)]
+    pub win_events: Vec<crate::pokergame::table_summary::WinEvent>,
     pub went_to_showdown: bool,
     pub side_pots: Vec<SidePot>,
     /// 本手已收台费（摊牌结算时按链上口径收取）
@@ -209,6 +212,18 @@ pub struct Table {
     pub mental_poker_game: MentalPokerGame,
     #[serde(skip)]
     pub waiting_players: HashMap<GamePkHex, PlayerWithProof>,
+    /// 在座玩家的**持久**牌局密钥档案（pk 点 + PKOwnershipProof）。
+    ///
+    /// `waiting_players` 是"下一手待登记"的一次性队列，`register_waiting_players`
+    /// 每手都把它 clear 掉；而 `remove_inactive_players` / 超时踢人 / 局中离桌
+    /// 会把同一批人从 `mental_poker_game` 里删掉。两条路一走，座位还在、密钥
+    /// 档案却没了 → 下一手 `init_pending_players` 洗不到他 → 永远"seated but
+    /// not registered in this hand's shuffle"，全桌 no-deal 死循环
+    /// （2026-10-09 线上 hand 1791500246 之后 234 次 no-deal、桌 1 永久停摆）。
+    /// 这份档案随座位存活（离桌才清），登记只看"在座且缺注册"，与 waiting 队列
+    /// 无关。
+    #[serde(skip)]
+    pub player_credentials: HashMap<GamePkHex, PlayerWithProof>,
     #[serde(skip)]
     pub pk_to_seat: HashMap<GamePkHex, u32>,
     /// 链上 Table 对象的 Object ID（hex 字符串）。
@@ -314,6 +329,10 @@ impl Table {
     pub fn set_turn(&mut self, v: Option<u32>) {
         self.summary.meta.current_turn = v.map(|x| x as u64);
     }
+    /// SB **座位号**（`meta.small_blind` 在 set_blinds 之后是座位号而非金额）。
+    /// 金额口径请走 [`Table::blind_amounts`]（下发客户端 / 大厅都用它）。
+    /// 保留给座位语义的对照与测试断言（holdem_scenario_tests / rules_tests）。
+    #[allow(dead_code)]
     pub fn small_blind(&self) -> Option<u32> {
         if self.summary.meta.small_blind == 0 {
             None
@@ -324,6 +343,9 @@ impl Table {
     pub fn set_small_blind(&mut self, v: Option<u32>) {
         self.summary.meta.small_blind = v.map(|x| x as u64).unwrap_or(0);
     }
+    /// BB **座位号**（同 [`Table::small_blind`]：字段在 set_blinds 之后是座位号，
+    /// 游戏逻辑按座位消费，见 reveal.rs 的首行动作推导）。金额口径走
+    /// [`Table::blind_amounts`]。
     pub fn big_blind(&self) -> Option<u32> {
         if self.summary.meta.big_blind == 0 {
             None
@@ -333,6 +355,36 @@ impl Table {
     }
     pub fn set_big_blind(&mut self, v: Option<u32>) {
         self.summary.meta.big_blind = v.map(|x| x as u64).unwrap_or(0);
+    }
+
+    // ===== 盲注「金额」的唯一口径（下发客户端用）=====
+    //
+    // 坑：`summary.meta.small_blind / big_blind` 是**复用语义**的字段——
+    // `Table::new` 建桌时按金额初始化（limit/200、limit/100），而每手
+    // `set_blinds`（phases.rs:261-262）把它们改写为**交盲的座位号**。于是
+    // 「开局前读金额、开局后读座位号」，同一字段两种量纲：曾导致
+    // RECEIVE_LOBBY_INFO 报 50/100 而 GET /api/tables/1 报 smallBlind:1 /
+    // bigBlind:3（=座位号）。这两个 getter 仍被游戏逻辑按座位号消费
+    // （见 reveal.rs:467），不能改语义；下发客户端一律走本方法。
+    pub fn blind_amounts(&self) -> (u64, u64) {
+        (
+            self.summary.min_bet,
+            self.summary.min_bet.saturating_mul(2),
+        )
+    }
+
+    /// 最小买入（= max(min_bet × 20, 1000)，与客户端历史校验规则同源）。
+    pub fn min_buy_in(&self) -> u64 {
+        self.summary.min_bet.saturating_mul(20).max(1000)
+    }
+
+    /// 最大买入（limit > 0 ? limit : 大盲 × 100）。
+    pub fn max_buy_in(&self) -> u64 {
+        if self.summary.limit > 0 {
+            self.summary.limit
+        } else {
+            self.blind_amounts().1.saturating_mul(100)
+        }
     }
     pub fn max_players(&self) -> u32 {
         self.summary.meta.max_players as u32
@@ -432,6 +484,16 @@ impl Table {
 
     /// #16/#17 记账：seq 单调推进 + 本手动作日志。auto = 服务器超时代打
     ///（seq 服务器分配 = accepted + 1）。
+    ///
+    /// street 取**记录当下**的 `round_state`：只在动作不会终结牌局时等于动作
+    /// 发生的那条街。终结全场的 fold（超时代打 / 离桌承诺弃牌）在记账前已经
+    /// `end_without_showdown` → Waiting，于是审计流水把翻前弃牌写成
+    /// `"street":"Waiting"`（2026-10-09 实测 handSeq 2/4/6/8/10/12/15 全中）。
+    /// 这类调用方请用 [`Table::record_action_at`] 显式传入动作发生时的街。
+    ///
+    /// 保留给「街就是当下」的调用方（测试与任何新到的按时动作入口）；bin 构建
+    /// 当前只有 `record_action_at` 被调用，故允许 dead_code。
+    #[allow(dead_code)]
     pub fn record_action(
         &mut self,
         seat: u32,
@@ -441,6 +503,24 @@ impl Table {
         auto: bool,
         sig_ok: bool,
         sig: Option<crate::pokergame::actions::ActionSig>,
+    ) {
+        let street = self.round_state();
+        self.record_action_at(seat, seq, action, amount, auto, sig_ok, sig, street);
+    }
+
+    /// [`Table::record_action`] 的显式街版本：调用方在**施加动作之前**捕获
+    /// `round_state`，之后状态机怎么跳都不影响这条流水的街标签。
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_action_at(
+        &mut self,
+        seat: u32,
+        seq: u64,
+        action: &str,
+        amount: u64,
+        auto: bool,
+        sig_ok: bool,
+        sig: Option<crate::pokergame::actions::ActionSig>,
+        street: RoundState,
     ) {
         // #18 Phase C 切片 2：记录时刻的下注语境（与 handle_auto_fold 的
         // 推导逐字段同源：owed = summary.call_amount、my_bet = seat.bet、
@@ -463,7 +543,8 @@ impl Table {
                 sig,
             });
         // 展示流水（设计稿 T6 ACTION LOG）：与 #18 审计链并行，只做下发，
-        // 不参与摘要。street 取当下 round_state，玩家名便于前端直读。
+        // 不参与摘要。street 由调用方给定（= 动作发生时那条街），玩家名便于
+        // 前端直读。
         let player = self
             .local_seats
             .get(&seat)
@@ -473,7 +554,7 @@ impl Table {
             "player": player,
             "action": action,
             "amount": amount,
-            "street": format!("{:?}", self.round_state()),
+            "street": format!("{:?}", street),
             "ts": now_ms(),
             "auto": auto,
         }));
@@ -503,6 +584,9 @@ impl Table {
             .iter()
             .map(|c| Card::from_playing_card(c))
             .collect::<Vec<_>>();
+        // 盲注金额（下发口径唯一源）；`meta.small_blind/big_blind` 在 set_blinds
+        // 之后存的是座位号，不能直接用。
+        let (sb_amount, bb_amount) = self.blind_amounts();
         ClientTable {
             id: self.summary.id,
             name: self.name().to_string(),
@@ -519,10 +603,14 @@ impl Table {
             call_amount: self.summary.call_amount,
             min_bet: self.summary.min_bet,
             min_raise: self.min_raise(),
-            small_blind: self.small_blind(),
-            big_blind: self.big_blind(),
+            // 盲注按**金额**下发（口径见 [`Table::blind_amounts`]）——meta 里的
+            // 同名字段在 set_blinds 之后是交盲的**座位号**，直接把座位号发给
+            // 客户端会让大厅（RECEIVE_LOBBY_INFO）与牌桌快照两头对不上。
+            small_blind: (sb_amount > 0).then_some(sb_amount as u32),
+            big_blind: (bb_amount > 0).then_some(bb_amount as u32),
             hand_over: self.summary.hand_over,
             win_messages: self.summary.win_messages.clone(),
+            win_events: self.summary.win_events.clone(),
             went_to_showdown: self.summary.went_to_showdown,
             side_pots: self.summary.side_pots.clone(),
             rake_collected: self.summary.rake_collected,
@@ -541,12 +629,8 @@ impl Table {
             history: self.summary.history.clone(),
             round_state: self.round_state(),
             hand_id: self.current_hand_id,
-            min_buy_in: self.summary.min_bet.saturating_mul(20).max(1000),
-            max_buy_in: if self.summary.limit > 0 {
-                self.summary.limit
-            } else {
-                self.summary.meta.big_blind.saturating_mul(100)
-            },
+            min_buy_in: self.min_buy_in(),
+            max_buy_in: self.max_buy_in(),
             rake_bps: crate::pokergame::rake::rake_params().rake_bps,
             rake_cap: crate::pokergame::rake::rake_params().rake_cap,
             betting_started_at: self.betting_started_at(),
@@ -636,6 +720,7 @@ impl Table {
         summary.min_bet = limit / 200;
         summary.hand_over = true;
         summary.win_messages = vec![];
+        summary.win_events = vec![];
         summary.went_to_showdown = false;
         summary.side_pots = vec![];
         summary.history = vec![];
@@ -653,6 +738,7 @@ impl Table {
                 community_cards: 5,
             }),
             waiting_players: HashMap::new(),
+            player_credentials: HashMap::new(),
             pk_to_seat: HashMap::new(),
             chain_table_id: Some(chain_table_id),
             event_tx: None,
@@ -864,6 +950,7 @@ impl Table {
             "button": self.button(),
             "turn": self.turn(),
             "winMessages": self.summary.win_messages,
+            "winEvents": self.summary.win_events,
         }));
     }
 
@@ -910,6 +997,7 @@ impl Table {
             board,
             hole_cards,
             win_messages: self.summary.win_messages.clone(),
+            win_events: self.summary.win_events.clone(),
             seats: self.clean_seats_for_history(),
             streets: self.summary.history.clone(),
             // 凭证数据（设计稿 T6）：开局时间 / 摊牌牌型 / 每家净结果 / 行动流水

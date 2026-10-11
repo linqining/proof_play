@@ -348,10 +348,12 @@ pub fn verify_flock_archive(inner: &ArchivedFlockHashesProof) -> TexasAirResult<
     // reproduce the archived chain/merkle layout exactly.  Each sub-proof
     // verifies against its own Fiat–Shamir challenger seeded from the
     // domain plus its statement bytes, so the sub-proofs are mutually
-    // independent and verify in parallel (each pays a fixed Ligerito
-    // channel/FRI cost; see prove_statements_on_stack).  The result is
-    // fail-closed in segment order regardless of scheduling: the first
-    // failing segment by index is the reported error.
+    // independent.  They are verified **serially**: the fixed per-instance
+    // Ligerito cost is paid once per sub-proof either way, and flock's own
+    // verifier pool is single-threaded, so fanning out here bought nothing
+    // while creating the re-entrant livelock documented on
+    // [`flock_verify_gate`].  Serial iteration also makes the reported error
+    // exactly the first failing segment by index.
     // 交叉池死锁自检（只报警不 panic）：flock 池 worker 重入本函数意味着
     // flock 上下文调用了根 crate 证明路径，与"全局 worker 阻塞等 flock 池"
     // 互等即成 AB-BA 死锁（见 flock_pool() 约束注释）。
@@ -360,6 +362,11 @@ pub fn verify_flock_archive(inner: &ArchivedFlockHashesProof) -> TexasAirResult<
             "[flock-pool] worker re-entered verify_flock_archive — cross-pool AB-BA deadlock risk (see flock_pool() docs)"
         );
     }
+    // 闸门在调用线程上拿，拿不到就排队：全进程同一时刻只放一份验证明文进
+    // flock 的 1 线程验证池（见 flock_verify_gate 的死锁说明）。
+    let _verify_gate = flock_verify_gate()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     flock_pool().install(|| {
         let segments = segment_statements(&inner.statements)?;
         let mut chains = inner.chains.iter();
@@ -424,16 +431,15 @@ pub fn verify_flock_archive(inner: &ArchivedFlockHashesProof) -> TexasAirResult<
                 "flock proof carries sub-proofs beyond the covered statements".into(),
             ));
         }
-        let results: Vec<TexasAirResult<()>> = jobs
-            .into_par_iter()
-            .map(|job| match job {
-                Job::Chain(statement, archived) => verify_chain_statement(statement, archived),
+        for job in jobs {
+            match job {
+                Job::Chain(statement, archived) => verify_chain_statement(statement, archived)?,
                 Job::Merkle(statements, run, archived) => {
-                    verify_merkle_run(statements, run, archived)
+                    verify_merkle_run(statements, run, archived)?
                 }
-            })
-            .collect();
-        results.into_iter().find(|r| r.is_err()).unwrap_or(Ok(()))
+            }
+        }
+        Ok(())
     })
 }
 
@@ -507,6 +513,32 @@ pub fn on_flock_pool() -> bool {
     std::thread::current()
         .name()
         .is_some_and(|n| n.starts_with("texas-flock-"))
+}
+
+/// flock 验证明文的全局单飞闸门。
+///
+/// vendored flock 的 `verify_core` 体本身跑在它自己的 **1 线程** rayon 池
+/// （线程名 `flock-verify`，见 `third_party/flock/crates/flock-core/src/
+/// verifier.rs`），而验证明文的热路径里 `lincheck::fold_alpha_batched_pooled`
+/// 又 **同步阻塞** 地 `all_core_pool().install(..)` 等多线程池。也就是说：
+/// 只要同时有 ≥2 份 verify_core 在飞，`flock-verify` 那唯一的 worker 在等
+/// `all_core_pool` 时会被 rayon 拉去执行**下一份** verify_core（cross-pool
+/// helping），后者再嵌套等 `all_core_pool`……实测表现为 `sample` 栈里
+/// `install<verify_core> → verify_core_inner → lincheck::verify →
+/// fold_alpha_batched_pooled → install` 一层层无限加深、64MB 栈一路吃满。
+///
+/// 这不是"慢"，是永不收敛：2026-10-09 07:33 一次真实出金之后，appchain 的
+/// 打包循环就卡在这条路径上——batch/seal/frame 日志从每分钟 2~3 条变成 0 条，
+/// proven 水位冻结，之后每一手买入都被 `admission rejected: note not proven`
+/// 挡回 legacy 路径，连续 87 手以上、CPU 打满、进程不退出也不出块。
+///
+/// 库内改不动（第三方），所以在**我们这一侧**把不变量钉死：同一时刻全进程
+/// 只允许一份 flock 验证明文在飞。闸门在调用线程上拿（不在池内拿），后来的
+/// 调用方排队等待，而不是把第二份 job 塞进那条 1 线程池的队列——1 线程池
+/// 队列里永远只有一份 job 时，上面那个环就闭不起来。
+fn flock_verify_gate() -> &'static std::sync::Mutex<()> {
+    static GATE: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+    GATE.get_or_init(|| std::sync::Mutex::new(()))
 }
 
 /// The segmentation of an ordered statement list into sub-proof units: one
@@ -721,6 +753,61 @@ mod tests {
             blake3_chain_digest(&[7u8; 65]),
             blake3_chain_digest(&[7u8; 65])
         );
+    }
+
+    /// 回归：并发验证明文不得将 flock 的 1 线程验证池拖进交叉池活锁。
+    ///
+    /// 复现的是 2026-10-09 07:33 之后把 appchain 打包循环卡死的那个形态：
+    /// 多份 `verify_flock_archive` 同时在飞，每份又把自己的子证明扇出成多个
+    /// `verify_core` job 塞进 flock-verify 那条 1 线程池，于是唯一 worker 在
+    /// 等 `all_core_pool` 时被 rayon 拉去执行下一份 `verify_core`，无限嵌套、
+    /// 永不收敛（现场表现为 CPU 打满、proven 水位冻结、进程不崩也不出块）。
+    /// 修法是把验证改成串行 + 全进程单飞闸门。这里用超时收集而不是直接 join，
+    /// 死锁复发时测试失败而不是把测试进程一起挂住。
+    #[test]
+    fn concurrent_archive_verify_does_not_livelock() {
+        use std::sync::{mpsc, Arc};
+
+        let statements = Arc::new(vec![
+            HashStatement::new(
+                b"zchain.texas.rules.v2".to_vec(),
+                blake3_chain_digest(b"zchain.texas.rules.v2"),
+            ),
+            HashStatement::new(vec![9u8; 200], blake3_chain_digest(&[9u8; 200])),
+            HashStatement::new(vec![3u8; 137], blake3_chain_digest(&[3u8; 137])),
+        ]);
+        let proof = Arc::new(
+            FlockProvider
+                .prove_statements(&statements)
+                .expect("multi-segment proof"),
+        );
+
+        // 6 路并发（> 子证明数），保证旧形态下至少 18 个 verify_core job 入队。
+        let (tx, rx) = mpsc::channel::<bool>();
+        for _ in 0..6 {
+            let (statements, proof, tx) = (Arc::clone(&statements), Arc::clone(&proof), tx.clone());
+            std::thread::Builder::new()
+                .stack_size(64 * 1024 * 1024)
+                .spawn(move || {
+                    let ok = FlockProvider
+                        .verify_statements(&proof, &statements)
+                        .is_ok();
+                    let _ = tx.send(ok);
+                })
+                .expect("spawn verifier thread");
+        }
+        drop(tx);
+
+        for i in 0..6 {
+            match rx.recv_timeout(std::time::Duration::from_secs(240)) {
+                Ok(true) => {}
+                Ok(false) => panic!("archive verify #{i} rejected a proof it should accept"),
+                Err(e) => panic!(
+                    "archive verify #{i} never returned ({e}) — flock 交叉池活锁复发，\
+                     检查 verify_flock_archive 是否又被改成并行/闸门是否失效"
+                ),
+            }
+        }
     }
 
     #[test]

@@ -5,6 +5,124 @@ use crate::pokergame::actions::action_sig_required;
 use crate::pokergame::game_state::PlayerResidualCarriersJson;
 use crate::pokergame::table::now_ms;
 
+// ---------------------------------------------------------------------------
+// 行动回合时钟 —— 自动行动闸门的锚点
+// ---------------------------------------------------------------------------
+//
+// 客户端（PlayLedger/SeatEntry）把倒计时绑在 `bettingStartedAt +
+// bettingTimeoutMs`（bettingTimeoutMs 由 config.betting_timeout_secs 注入，
+// 默认 30s）。服务端代打闸门必须钉在**同一个**数上，且锚点语义是「当前行动者
+// 自己这一回合的起点」，而不是「本街开街时刻」——否则第一个人被代打后，第二位
+// 人接手时锚点已经跑完，真人只剩 0～5 秒（2026-10-08 浏览器端到端实测：每座
+// 5s 被代打，myActions 为空仍被扣大盲）。
+
+/// 当前行动者身份：`(本手 id, 街, 座位号)`。三元组任一变化 = 换人或新开一街，
+/// 即一个回合结束、另一个回合开始，时钟重启。
+type TurnActor = (u64, u8, u32);
+
+/// 一桌的回合锚点：当前行动者这一回合的起点（epoch ms）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct TurnClock {
+    actor: TurnActor,
+    started_at_ms: u64,
+}
+
+/// 逐桌回合锚点（tick 之间的记忆）。键 = table_id，桌数有界且条目只覆盖不增长；
+/// 只在 game_loop tick 内读写，不参与证明/账本语义（与 Move 的
+/// `summary.state.betting_started_at` 同族字段，仅计时锚点）。
+static TURN_CLOCKS: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<u32, TurnClock>>,
+> = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+
+/// 「服务端锚点就等于本回合起点」的新鲜窗口（ms）。每次被接受的动作都会把
+/// `betting_started_at` 写成当下（pokergame/table/betting.rs 各 handle_*），
+/// tick 周期 500ms，落在窗口内的锚点即当前行动者的回合起点，直接沿用 →
+/// 服务端闸门与客户端倒计时逐 ms 同源。窗口外说明锚点属于上一回合/上一街
+/// （陈旧），必须以本 tick 为新回合起点并把纠正值写回锚点。
+const TURN_ANCHOR_FRESH_MS: u64 = 2_000;
+
+/// 硬超时（`check_betting_timeout` → 对齐 Move 一律 fold）在软闸门之后额外
+/// 等待的秒数：让 `legal_auto_action` 的 check > call ≤ BB > fold 先执行，
+/// 只有代打本身失败（VM 拒绝等）才由硬超时强制弃牌保住牌局推进
+///（betting.rs:308 的 2026-09-18 PreFlop 死锁防线不能删）。
+const HARD_TIMEOUT_GRACE_SECS: u64 = 5;
+
+/// 由「当前行动者 + 服务端锚点」推导本回合起点（纯函数，便于单测）。
+fn derive_turn_clock(
+    now_ms: u64,
+    prev: Option<TurnClock>,
+    actor: TurnActor,
+    betting_started_at: u64,
+) -> TurnClock {
+    let started_at_ms = match prev {
+        // 同一行动者：沿用他自己的回合起点；锚点更晚（视图滞后导致同座位
+        // 被重新指为行动者、或 handle_turn_advance 重写了锚点）时取较晚者。
+        Some(c) if c.actor == actor => c.started_at_ms.max(betting_started_at),
+        // 换人（或本桌首次观测）：锚点是刚刚写入的 → 采用，闸门=客户端倒计时。
+        _ if betting_started_at != 0
+            && now_ms.saturating_sub(betting_started_at) <= TURN_ANCHOR_FRESH_MS =>
+        {
+            betting_started_at
+        }
+        // 锚点陈旧（旧的每街一次语义 / 上一回合的残留）或未设置 → 本 tick
+        // 起算新回合，调用方把纠正后的锚点写回 summary。
+        _ => now_ms,
+    };
+    TurnClock { actor, started_at_ms }
+}
+
+/// 回合超时（ms）：优先用桌台下发给客户端的 `betting_timeout_ms`
+/// （`Table::turn_timeout_ms`，main.rs 由 `config.betting_timeout_secs`
+/// = 环境变量 `BETTING_TIMEOUT_SECS`（默认 30）注入），未注入时退回同源配置值。
+fn turn_timeout_ms(table: &Table, config_secs: u64) -> u64 {
+    if table.turn_timeout_ms > 0 {
+        table.turn_timeout_ms
+    } else {
+        config_secs.saturating_mul(1_000)
+    }
+}
+
+/// 自动行动截止时刻 = 回合锚点 + 回合超时；锚点 0 = 下注轮还没打开，无截止。
+fn auto_act_deadline_ms(started_at_ms: u64, timeout_ms: u64) -> Option<u64> {
+    (started_at_ms != 0).then(|| started_at_ms.saturating_add(timeout_ms))
+}
+
+/// tick 内维护回合锚点：把 `summary.state.betting_started_at` 钉在「当前行动者
+/// 的回合起点」上，客户端倒计时与服务端代打闸门因此读的是同一个数。
+/// 返回 `Some((本回合锚点, 是否纠正了下发锚点))`；None = 当前没有行动者
+/// （街间/揭牌仪式期，闸门本来就不动作）。纠正过锚点必须广播一次，否则客户端
+/// 的倒计时还停在旧锚点上，看着"还剩 25s"却被服务端代打。
+fn sync_turn_anchor(table: &mut Table, table_id: u32, now: u64) -> Option<(u64, bool)> {
+    let actor = table
+        .turn()
+        .map(|seat| (table.current_hand_id as u64, table.round_state().to_u8(), seat))?;
+    let clock = {
+        let mut store = TURN_CLOCKS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let prev = store.get(&table_id).copied();
+        let clock = derive_turn_clock(now, prev, actor, table.betting_started_at());
+        store.insert(table_id, clock);
+        clock
+    };
+    let corrected = table.betting_started_at() != clock.started_at_ms;
+    if corrected {
+        tracing::debug!(
+            "[TURN-CLOCK] table {table_id} actor {actor:?}: 锚点 {} → {}（换人 / 陈旧锚点纠正）",
+            table.betting_started_at(),
+            clock.started_at_ms
+        );
+        table.set_betting_started_at(clock.started_at_ms);
+    }
+    Some((clock.started_at_ms, corrected))
+}
+
+/// 离开下注阶段（摊牌/等待/换牌）时丢掉回合锚点：下一手的第一个回合必然重建。
+fn clear_turn_clock(table_id: u32) {
+    let mut store = TURN_CLOCKS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if store.remove(&table_id).is_some() {
+        tracing::trace!("[TURN-CLOCK] table {table_id} 离开下注阶段，清除回合锚点");
+    }
+}
+
 pub(crate) async fn game_loop_task(io: SocketIo, state: Arc<SocketState>, table_id: u32, mut action_rx: tokio::sync::mpsc::Receiver<ActionRequest>, mut stop_rx: tokio::sync::watch::Receiver<bool>) {
     tracing::info!("[GAME-LOOP] Started for table {}", table_id);
     let mut ticker = tokio::time::interval(tokio::time::Duration::from_millis(500));
@@ -184,6 +302,15 @@ pub(crate) async fn process_tick(io: &SocketIo, state: &Arc<SocketState>, table_
     // 玩家重连回来后牌桌永久冻结（2026-09-01 线上复现）。
     if seated_count == 0 {
         return false;
+    }
+
+    // 非下注阶段（换牌/摊牌/等待）：清掉本桌回合锚点，避免带着上一手的锚点
+    // 进入下一手的第一个回合。
+    if !matches!(
+        round_state,
+        RoundState::PreFlop | RoundState::Flop | RoundState::Turn | RoundState::River
+    ) {
+        clear_turn_clock(table_id);
     }
 
     // #20 Phase 2：VM 派奖推进在实时镜像（shadow.rs）收尾时完成，tick 不
@@ -444,20 +571,37 @@ pub(crate) async fn process_tick(io: &SocketIo, state: &Arc<SocketState>, table_
         }
 
         // 3b. 检查 reveal 超时（手动检查，不调用 check_reveal_timeout 以免它 reset 状态）
+        // 除了 45s 到期，还有一种"必然收不了口"的形态：pending 里只剩交不出
+        // 份额的座位（弃牌后离桌 / 被踢 / 坐出）。这类窗口等满 45s 也不会有
+        // 人来，还白白把牌桌冻 45s——直接同批驱动超时收口（镜像 AdvanceDeadline
+        // + 本地踢同批座位 + reconstruct/中止）。
         let (is_timed_out, timed_out_pks) = {
             let gs = state.state.read().await;
             if let Some(table) = gs.tables.get(&table_id) {
                 if !table.reveal_token_state.is_active() {
                     (false, Vec::new())
-                } else if let Some(timeout_start) = table.reveal_token_state.timeout_start {
-                    if timeout_start.elapsed().as_secs() >= table.reveal_token_state.timeout_seconds
-                        && !table.reveal_token_state.pending_players.is_empty() {
+                } else {
+                    let expired = table
+                        .reveal_token_state
+                        .timeout_start
+                        .map(|t| t.elapsed().as_secs() >= table.reveal_token_state.timeout_seconds)
+                        .unwrap_or(false);
+                    let blocked = table.reveal_window_deadlocked();
+                    if (expired || blocked) && !table.reveal_token_state.pending_players.is_empty()
+                    {
+                        if blocked && !expired {
+                            tracing::error!(
+                                "[TICK] Table {} {} window cannot complete (blocked={:?}) — \
+                                 escalating deadline immediately",
+                                table_id,
+                                table.reveal_token_state.phase,
+                                table.reveal_blocked_pks()
+                            );
+                        }
                         (true, table.reveal_token_state.pending_players.clone())
                     } else {
                         (false, Vec::new())
                     }
-                } else {
-                    (false, Vec::new())
                 }
             } else {
                 (false, Vec::new())
@@ -542,68 +686,50 @@ pub(crate) async fn process_tick(io: &SocketIo, state: &Arc<SocketState>, table_
                         return true;
                     }
                     let cleanup = {
-                        // First pass: collect wallet->player_id mappings with read lock
-                        let wallet_to_player_id: std::collections::HashMap<String, String> = {
-                            let gs = state.state.read().await;
-                            let mut map = std::collections::HashMap::new();
-                            if let Some(table) = gs.tables.get(&table_id) {
-                                for seat in table.seats().values() {
-                                    let is_broke = seat.stack == 0;
-                                    let is_sitting_out = seat.sitting_out;
-                                    if is_broke || is_sitting_out {
-                                        if let Some(player) = &seat.player {
-                                            if let Some(p) = gs.players.values().find(|p| p.wallet_address.0 == player.wallet_address.0) {
-                                                map.insert(player.wallet_address.to_string(), p.id.clone());
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            map
-                        };
-
                         let mut gs = state.state.write().await;
                         if let Some(table) = gs.tables.get_mut(&table_id) {
                             // #33 离桌快解锁要绑定"该玩家最后一手"：在
                             // reset_for_next_hand 可能清零前先取 current_hand_id。
                             let hand_at_removal = table.current_hand_id;
-                            let mut to_remove = Vec::new();
-                            for seat in table.local_seats.values_mut() {
+                            // (钱包, 该座位买入锁, 余 stack)：买入锁才是待释放额，
+                            // 余 stack 只是 buyin 缺失时的兜底。
+                            let mut to_remove: Vec<(String, i64, i64)> = Vec::new();
+                            for seat in table.local_seats.values() {
                                 let is_broke = seat.stack == 0;
                                 let is_sitting_out = seat.sitting_out;
                                 if is_broke || is_sitting_out {
                                     if let Some(player) = &seat.player {
-                                        let stack = if is_sitting_out { seat.stack } else { 0 };
-                                        to_remove.push((player.wallet_address.to_string(), stack));
+                                        let stack = if is_sitting_out { seat.stack as i64 } else { 0 };
+                                        to_remove.push((
+                                            player.wallet_address.to_string(),
+                                            seat.buyin as i64,
+                                            stack,
+                                        ));
                                     }
                                 }
                             }
-                            // Return chips to sitting_out players（锁内仅收集额度，
-                            // DB await 统一移到写锁块外执行）
-                            let chips_to_unlock: Vec<(String, i64)> = to_remove
-                                .iter()
-                                .filter(|(_, stack)| *stack > 0)
-                                .filter_map(|(address, stack)| {
-                                    wallet_to_player_id.get(address).map(|pid| (pid.clone(), *stack as i64))
-                                })
-                                .collect();
                             // Remove players from table
-                            for (wallet_addr,_) in to_remove.iter() {
+                            for (wallet_addr, _, _) in to_remove.iter() {
                                 tracing::info!("remove_player_by_pk: {}", wallet_addr);
                                 if let Some(pk_hex) = table.get_pk_hex_by_wallet_address(wallet_addr) {
                                     table.remove_player_by_pk(&pk_hex);
                                 }
                             }
                             table.reset_for_next_hand();
-                            (table.active_players().len(), to_remove, chips_to_unlock, hand_at_removal)
-                        } else { (0, Vec::new(), Vec::new(), 0) }
+                            (table.active_players().len(), to_remove, hand_at_removal)
+                        } else { (0, Vec::new(), 0) }
                     };
-                    let (active, removed_players, chips_to_unlock, hand_at_removal) = cleanup;
+                    let (active, removed_players, hand_at_removal) = cleanup;
 
-                    // DB 退还筹码必须在写锁外执行：state 是覆盖所有桌的全局单锁，
+                    // 买入锁必须在写锁外释放：state 是覆盖所有桌的全局单锁，
                     // 跨 await 会冻结全服的 tick 与 socket handler。
-                    for (pid, stack) in chips_to_unlock {
-                        let _ = state.db.unlock_chips(&pid, stack).await;
+                    // 旧实现在这里用 `players[socket_id]` 反查 user_id，玩家已经
+                    // 导航离开/断线时查不到 → filter_map 静默丢条目 → 座位移除了
+                    // 钱没回来；且只退余 stack，输掉的那截永久压在 locked_chips。
+                    for (wallet_address, buyin, stack) in removed_players.iter() {
+                        state
+                            .release_leave_locks(table_id, wallet_address, None, *buyin, *stack)
+                            .await;
                     }
 
                     let tables_info = state.get_current_tables().await;
@@ -612,7 +738,7 @@ pub(crate) async fn process_tick(io: &SocketIo, state: &Arc<SocketState>, table_
                     let _ = io.emit(actions::PLAYERS_UPDATED, &players_info).await;
 
 
-                    for (wallet_address, _) in removed_players.iter() {
+                    for (wallet_address, _, _) in removed_players.iter() {
                         let gs = state.state.read().await;
                         let socket_id = gs.players.values().find(|p| p.wallet_address.0 == *wallet_address).map(|p| p.socket_id.clone());
                         drop(gs);
@@ -625,20 +751,27 @@ pub(crate) async fn process_tick(io: &SocketIo, state: &Arc<SocketState>, table_
                         }
                     }
 
-                    for (wallet_address, _) in removed_players.iter() {
+                    for (wallet_address, _, _) in removed_players.iter() {
                         let player_name = {
                             let gs = state.state.read().await;
                             gs.players.values().find(|p| p.wallet_address.0 == *wallet_address).map(|p| p.name.clone())
                         };
                         if let Some(name) = player_name {
-                            broadcast::broadcast_to_table(&io, &state, table_id, Some(&format!("{} left the table.", name))).await;
+                            broadcast::broadcast_to_table_with_event(
+                                &io,
+                                &state,
+                                table_id,
+                                Some(&format!("{} left the table.", name)),
+                                Some(crate::socket::table_event("left", Some(name.clone()))),
+                            )
+                            .await;
                         }
                     }
 
                     // #33 离桌快解锁：手尾清理移除的玩家（破产/坐观离桌）。
                     // 手刚结束、settle 大概率还在飞——挂起等该手结算成功后
                     // flush 释放；链上操作 spawn 出去不阻塞 tick。
-                    for (wallet_address, _) in removed_players.iter() {
+                    for (wallet_address, _, _) in removed_players.iter() {
                         let seated_elsewhere = {
                             let gs = state.state.read().await;
                             gs.tables.values().any(|t| t.find_player_by_wallet(wallet_address).is_some())
@@ -731,17 +864,37 @@ pub(crate) async fn process_tick(io: &SocketIo, state: &Arc<SocketState>, table_
         }
         RoundState::PreFlop | RoundState::Flop | RoundState::Turn | RoundState::River => {
             // Priority 5: betting round
-            let timeout_result = {
+            let betting_timeout_secs = state.config.betting_timeout_secs;
+            let (timeout_result, anchor_corrected) = {
                 let mut gs = state.state.write().await;
                 if let Some(table) = gs.tables.get_mut(&table_id) {
-                    table.check_betting_timeout(state.config.betting_timeout_secs)
-                } else { None }
+                    // 回合锚点维护必须在超时检查之前：软闸门（handle_auto_fold）
+                    // 与 check_betting_timeout 共用 betting_started_at，锚点必须
+                    // 是「当前行动者自己的回合起点」，否则换人的第一 tick 就会被
+                    // 硬超时直接 fold（0 秒）。
+                    let anchor_corrected =
+                        sync_turn_anchor(table, table_id, now_ms()).is_some_and(|(_, c)| c);
+                    // 硬超时给软闸门留 HARD_TIMEOUT_GRACE_SECS 宽限：先让
+                    // legal_auto_action 的 check > call ≤ BB > fold 到期执行，
+                    // 只有代打本身失败时才由「超时一律 fold」兜底推进牌局。
+                    (
+                        table.check_betting_timeout(
+                            betting_timeout_secs.saturating_add(HARD_TIMEOUT_GRACE_SECS),
+                        ),
+                        anchor_corrected,
+                    )
+                } else { (None, false) }
             };
             if let Some(res) = timeout_result {
                 tracing::info!("[TICK] Table {} {:?}: betting timeout → {}", table_id, round_state, res.message);
                 broadcast::broadcast_to_table(io, state, table_id, Some(&res.message)).await;
                 handle_turn_advance(io, state, table_id).await;
                 return true;
+            }
+            // 回合起点被纠正（换人 / 陈旧每街锚点）→ 立刻下发一次，客户端倒计时
+            // 与服务端闸门同步重启；否则 UI 会显示旧回合的剩余时间。
+            if anchor_corrected {
+                broadcast::broadcast_to_table(io, state, table_id, None).await;
             }
 
             let auto_folded = handle_auto_fold(io, state, table_id).await;
@@ -800,18 +953,34 @@ pub(crate) async fn handle_auto_fold(io: &SocketIo, state: &Arc<SocketState>, ta
     // 超时自动行动按游戏规则：可 check（无需跟注）→ Check；
     // 面对 raise/all-in 无法 check → Fold。不按 socket 连接状态判断
     // （网络抖动下"断连"误判会把在线玩家连弃带踢出局）。
-    enum AutoAction { Fold(String), Check(String), Call(String) }
+    // 每个变体带着**决策时刻的街**下来：代打落地时状态机可能已被终局动作推到
+    // Waiting，审计流水的 street 不能因此写错（见 `Table::record_action_at`）。
+    enum AutoAction {
+        Fold(String, RoundState),
+        Check(String, RoundState),
+        Call(String, RoundState),
+    }
     let action = {
         let gs = state.state.read().await;
         if let Some(table) = gs.tables.get(&table_id) {
-            // 自动行动闸门：下注轮开始后至少等待 AUTO_ACT_DELAY_SECS 秒才
-            // 替当前行动者行动，给真实玩家（与 mirror/客户端的相位同步）
-            // 留出操作窗口；否则 500ms tick 会把整手牌在数秒内推完。
-            const AUTO_ACT_DELAY_MS: u64 = 5_000;
+            // 自动行动闸门（软闸门）：截止 = 当前行动者**自己这一回合的起点**
+            // + 服务端下发给客户端的回合超时 bettingTimeoutMs。
+            // process_tick 每个 tick 先跑 sync_turn_anchor()，把
+            // summary.state.betting_started_at 钉成该回合起点，因此这里读的锚点
+            // 与客户端倒计时（PlayLedger/SeatEntry 的
+            // `bettingStartedAt + bettingTimeoutMs`）是同一个数：倒计时归零 =
+            // 服务端代打，不再出现「UI 说 30s、服务端 5s 就把人打了」的错配
+            //（旧 `AUTO_ACT_DELAY_MS = 5_000` 相对**开街**锚点计时，实测每座只有
+            //  5 秒、换人接力时甚至接近 0 秒，真人根本无法落子）。
+            // 机器人不受影响：dev bot 按 dev_bot.rs 的 700ms 驱动循环自己落子，
+            // 从不触碰这道闸门；要整体加快无人值守冒烟，用既有配置
+            // `BETTING_TIMEOUT_SECS`（客户端倒计时同步跟随）。
             let started = table.betting_started_at();
-            if started == 0
-                || now_ms().saturating_sub(started) < AUTO_ACT_DELAY_MS
-            {
+            let timeout_ms = turn_timeout_ms(table, state.config.betting_timeout_secs);
+            let Some(deadline) = auto_act_deadline_ms(started, timeout_ms) else {
+                return false;
+            };
+            if now_ms() < deadline {
                 return false;
             }
             if let Some(turn_id) = table.turn() {
@@ -822,16 +991,24 @@ pub(crate) async fn handle_auto_fold(io: &SocketIo, state: &Arc<SocketState>, ta
                     let pk_hex = seat.player.as_ref().map(|p| p.pk_hex.clone())?;
                     let call_amount = table.summary.call_amount.unwrap_or(0);
                     let my_bet = seat.bet;
-                    // 大盲 = 2×min_bet（summary.meta.big_blind 是陈旧值 2，会把盲注
-                    // 跟注误判为 raise 而自动弃牌）
+                    // 大盲 = 2×min_bet。**不要**改读
+                    // summary.meta.big_blind：那是被复用的座位号字段
+                    // （set_blinds 写入 BB 座位，mod.rs:347 的坑注释 +
+                    // view_semantics_tests.rs:185 钉板），值是 1/2/3 之类的
+                    // 座位号，会把盲注跟注误判为 raise 而自动弃牌。写入点在
+                    // pokergame/table/phases.rs:264（非本文件权限），故此处只
+                    // 保证读的是金额口径。
                     let big_blind = table.summary.min_bet.saturating_mul(2);
+                    // 决策时刻的街：代打落地后状态机可能已被终局动作推到 Waiting，
+                    // 审计流水必须记这一条，而不是记账那一刻的 round_state。
+                    let street = table.round_state();
                     // 规则源：legal_auto_action（#18 纯函数，与未来 §8.2 电路
                     // 合法性表达式共用同一规则——改规则先改这里与测试）。
                     use crate::pokergame::actions::{legal_auto_action, AutoActionKind};
                     match legal_auto_action(call_amount, my_bet, big_blind)? {
-                        AutoActionKind::Check => Some(AutoAction::Check(pk_hex.to_string())),
-                        AutoActionKind::Call => Some(AutoAction::Call(pk_hex.to_string())),
-                        AutoActionKind::Fold => Some(AutoAction::Fold(pk_hex.to_string())),
+                        AutoActionKind::Check => Some(AutoAction::Check(pk_hex.to_string(), street)),
+                        AutoActionKind::Call => Some(AutoAction::Call(pk_hex.to_string(), street)),
+                        AutoActionKind::Fold => Some(AutoAction::Fold(pk_hex.to_string(), street)),
                     }
                 })
             } else {
@@ -842,7 +1019,7 @@ pub(crate) async fn handle_auto_fold(io: &SocketIo, state: &Arc<SocketState>, ta
         }
     };
     match action {
-        Some(AutoAction::Fold(pk_hex)) => {
+        Some(AutoAction::Fold(pk_hex, street)) => {
             let fold_result = {
                 let mut gs = state.state.write().await;
                 if let Some(table) = gs.tables.get_mut(&table_id) {
@@ -859,7 +1036,7 @@ pub(crate) async fn handle_auto_fold(io: &SocketIo, state: &Arc<SocketState>, ta
                     if let Some(table) = gs.tables.get_mut(&table_id) {
                         if let Some(seat) = table.find_player_by_pk(&GamePkHex(pk_hex.clone())).map(|x| x.id) {
                             let seq = table.accepted_seq_of(seat) + 1;
-                            table.record_action(seat, seq, "fold", 0, true, false, None);
+                            table.record_action_at(seat, seq, "fold", 0, true, false, None, street);
                             Some(build_action_receipt_payload(table_id, &GamePkHex(pk_hex.clone()), seq, "fold", 0, "autoAccepted", ""))
                         } else {
                             None
@@ -879,7 +1056,7 @@ pub(crate) async fn handle_auto_fold(io: &SocketIo, state: &Arc<SocketState>, ta
             }
             false
         }
-        Some(AutoAction::Check(pk_hex)) => {
+        Some(AutoAction::Check(pk_hex, street)) => {
             let check_result = {
                 let mut gs = state.state.write().await;
                 if let Some(table) = gs.tables.get_mut(&table_id) {
@@ -896,7 +1073,7 @@ pub(crate) async fn handle_auto_fold(io: &SocketIo, state: &Arc<SocketState>, ta
                     if let Some(table) = gs.tables.get_mut(&table_id) {
                         if let Some(seat) = table.find_player_by_pk(&GamePkHex(pk_hex.clone())).map(|x| x.id) {
                             let seq = table.accepted_seq_of(seat) + 1;
-                            table.record_action(seat, seq, "check", 0, true, false, None);
+                            table.record_action_at(seat, seq, "check", 0, true, false, None, street);
                             Some(build_action_receipt_payload(table_id, &GamePkHex(pk_hex.clone()), seq, "check", 0, "autoAccepted", ""))
                         } else {
                             None
@@ -915,7 +1092,7 @@ pub(crate) async fn handle_auto_fold(io: &SocketIo, state: &Arc<SocketState>, ta
             }
             false
         }
-        Some(AutoAction::Call(pk_hex)) => {
+        Some(AutoAction::Call(pk_hex, street)) => {
             let call_result = {
                 let mut gs = state.state.write().await;
                 if let Some(table) = gs.tables.get_mut(&table_id) {
@@ -932,7 +1109,7 @@ pub(crate) async fn handle_auto_fold(io: &SocketIo, state: &Arc<SocketState>, ta
                     if let Some(table) = gs.tables.get_mut(&table_id) {
                         if let Some(seat) = table.find_player_by_pk(&GamePkHex(pk_hex.clone())).map(|x| x.id) {
                             let seq = table.accepted_seq_of(seat) + 1;
-                            table.record_action(seat, seq, "call", 0, true, false, None);
+                            table.record_action_at(seat, seq, "call", 0, true, false, None, street);
                             Some(build_action_receipt_payload(table_id, &GamePkHex(pk_hex.clone()), seq, "call", 0, "autoAccepted", ""))
                         } else {
                             None
@@ -1092,6 +1269,23 @@ pub(crate) async fn process_action(io: &SocketIo, state: &Arc<SocketState>, tabl
                 None
             } else {
                 gate_passed = true;
+                // 审计行的两个上下文必须在**施加动作之前**取：
+                //  1. `street`——终局动作（fold 赢 / 全下跟注）会在 handle_* 内把
+                //     状态机推到 Waiting，事后 `round_state()` 读到的街是错的
+                //     （2026-10-09 线上实测：所有超时弃牌行都写成 "street":"Waiting"）；
+                //  2. `past_auto_deadline`——与软闸门（`handle_auto_fold`）同源的
+                //     截止时刻。到达该时刻后座位的落子权已经没了：客户端在自己的
+                //     倒计时归零时补发的 fold/check 走的是这条入口，它必须记成
+                //     `auto:true`（代打语义），否则审计流水里全是"玩家自己在
+                //     30.0s 整点精确弃牌"的假象（实测 handSeq 2/4/6/8/10/12/15）。
+                let street = table.round_state();
+                let turn_anchor = table.betting_started_at();
+                let past_auto_deadline = turn_anchor != 0
+                    && now_ms()
+                        >= turn_anchor.saturating_add(turn_timeout_ms(
+                            table,
+                            state.config.betting_timeout_secs,
+                        ));
                 // F9 fix: only clear sitting_out after turn validation passes.
                 // (A valid turn implies the player is not sitting_out, but we
                 // keep this for safety in case of race conditions.)
@@ -1160,7 +1354,18 @@ pub(crate) async fn process_action(io: &SocketIo, state: &Arc<SocketState>, tabl
                             } else {
                                 None
                             };
-                            table.record_action(seat, seq, &req.action, amount_for_sig, false, sig_ok, kept_sig);
+                            table.record_action_at(
+                                seat,
+                                seq,
+                                &req.action,
+                                amount_for_sig,
+                                // 真人按时落子 → auto:false；代打截止后才进来的
+                                // 补发动作 → auto:true（与 handle_auto_fold 同语义）。
+                                past_auto_deadline,
+                                sig_ok,
+                                kept_sig,
+                                street,
+                            );
                             // C2：接受点标记，入口查重据此拦截同 (table, pk, seq) 重放
                             state.mark_action_processed(table_id, &req.pk_hex.0, seq);
                             pending_receipts.push(build_action_receipt_payload(table_id, &req.pk_hex, seq, &req.action, amount_for_sig, "accepted", ""));
@@ -1211,4 +1416,181 @@ pub(crate) async fn clear_for_one_player(io: &SocketIo, state: Arc<SocketState>,
 
         broadcast::broadcast_to_table(&io_c, &state_c, table_id, Some("Waiting for more players")).await;
     });
+}
+
+// ---------------------------------------------------------------------------
+// 回合时钟单测：自动行动闸门必须跟着「换人」重启，而不是跟着「开街」
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod turn_clock_tests {
+    use super::*;
+
+    /// 与 config.betting_timeout_secs 默认值（30s）同源，即客户端拿到的
+    /// bettingTimeoutMs。
+    const TIMEOUT_MS: u64 = 30_000;
+    const T0: u64 = 1_789_000_000_000;
+
+    const SEAT_A: TurnActor = (7, 2, 3);
+    const SEAT_B: TurnActor = (7, 2, 1);
+
+    fn clock(actor: TurnActor, started_at_ms: u64) -> TurnClock {
+        TurnClock { actor, started_at_ms }
+    }
+
+    fn gate_open(c: &TurnClock, now: u64) -> bool {
+        auto_act_deadline_ms(c.started_at_ms, TIMEOUT_MS).is_some_and(|d| now >= d)
+    }
+
+    /// 换人时锚点是「刚刚写的」（每次被接受的动作都会重置锚点）→ 直接沿用，
+    /// 服务端闸门与客户端倒计时逐 ms 同源。
+    #[test]
+    fn actor_change_with_fresh_anchor_adopts_server_anchor() {
+        let acted_at = T0 + 5_000;
+        let c = derive_turn_clock(acted_at + 400, Some(clock(SEAT_A, T0)), SEAT_B, acted_at);
+        assert_eq!(c.started_at_ms, acted_at, "换人后锚点沿用刚写的回合起点");
+        assert_eq!(
+            auto_act_deadline_ms(c.started_at_ms, TIMEOUT_MS),
+            Some(acted_at + TIMEOUT_MS),
+            "截止 = 本回合起点 + bettingTimeoutMs（客户端倒计时同一个数）"
+        );
+    }
+
+    /// 原缺陷主线：锚点停留在开街时刻（陈旧），上一位被代打/揭牌仪式拖时间后，
+    /// 新行动者接手时闸门早已到期 → 真人只剩 ~0 秒。现在换人即重启时钟。
+    #[test]
+    fn actor_change_with_stale_street_anchor_restarts_the_clock() {
+        let street_open = T0;
+        let handoff = street_open + 40_000;
+        let c = derive_turn_clock(handoff, Some(clock(SEAT_A, street_open)), SEAT_B, street_open);
+        assert_eq!(c.started_at_ms, handoff, "陈旧锚点必须以本 tick 为新回合起点");
+        assert!(
+            !gate_open(&c, handoff),
+            "新回合刚开始就代打 = 原来的 0 秒缺陷"
+        );
+        assert!(gate_open(&c, handoff + TIMEOUT_MS));
+    }
+
+    /// 同一行动者：沿用他自己的回合起点，不被无关的锚点重写往回拉。
+    #[test]
+    fn same_actor_keeps_its_own_turn_start() {
+        let prev = clock(SEAT_A, T0);
+        // 锚点更老（残留的开街锚点）→ 仍以本回合起点计
+        let c = derive_turn_clock(T0 + 12_000, Some(prev), SEAT_A, T0 - 1_000);
+        assert_eq!(c.started_at_ms, T0);
+        assert!(
+            !gate_open(&c, T0 + 5_000),
+            "5 秒就代打是旧 AUTO_ACT_DELAY_MS 的行为，真人 30s 窗口必须保住"
+        );
+        assert!(gate_open(&c, T0 + TIMEOUT_MS), "满 30s 才允许代打");
+    }
+
+    /// 同一行动者但锚点被合法推后（同座位重新成为行动者）→ 取较晚者。
+    #[test]
+    fn same_actor_follows_forward_anchor() {
+        let c = derive_turn_clock(
+            T0 + 10_000,
+            Some(clock(SEAT_A, T0)),
+            SEAT_A,
+            T0 + 9_000,
+        );
+        assert_eq!(c.started_at_ms, T0 + 9_000);
+    }
+
+    /// 新开一街（key 含街）即使座位号相同也是新回合。
+    #[test]
+    fn new_street_is_a_new_turn() {
+        let flop_actor: TurnActor = (7, 3, 1);
+        let betting_opened = T0 + 60_000;
+        let c = derive_turn_clock(
+            betting_opened + 300,
+            Some(clock(SEAT_B, T0)),
+            flop_actor,
+            T0,
+        );
+        assert_eq!(c.started_at_ms, betting_opened + 300, "开街即重启回合时钟");
+    }
+
+    /// 新的一手（key 含 hand id）同样重启。
+    #[test]
+    fn new_hand_is_a_new_turn() {
+        let next_hand: TurnActor = (8, 2, 3);
+        let c = derive_turn_clock(T0 + 90_000, Some(clock(SEAT_A, T0)), next_hand, T0);
+        assert_eq!(c.started_at_ms, T0 + 90_000);
+    }
+
+    /// 首次观测（进程刚起来 / 该桌还没记录）：无锚点则从当下起算。
+    #[test]
+    fn first_observation_without_anchor_starts_now() {
+        let c = derive_turn_clock(T0, None, SEAT_A, 0);
+        assert_eq!(c.started_at_ms, T0);
+        assert!(!gate_open(&c, T0 + TIMEOUT_MS - 1));
+        assert!(gate_open(&c, T0 + TIMEOUT_MS));
+    }
+
+    /// 下注轮还没打开（锚点 0）时闸门永不放行。
+    #[test]
+    fn no_anchor_no_deadline() {
+        assert_eq!(auto_act_deadline_ms(0, TIMEOUT_MS), None);
+    }
+
+    /// 超时口径：桌台已注入的 betting_timeout_ms 优先（客户端就是拿它做倒计时），
+    /// 未注入时退回 config 同值。
+    #[test]
+    fn timeout_prefers_the_client_visible_value() {
+        let mut table = crate::pokergame::table::Table::new(
+            1,
+            "t".to_string(),
+            10_000,
+            5,
+            String::new(),
+        );
+        assert_eq!(turn_timeout_ms(&table, 30), 30_000, "未注入时退回配置");
+        table.turn_timeout_ms = 12_345;
+        assert_eq!(turn_timeout_ms(&table, 30), 12_345, "下发口径优先");
+    }
+
+    /// 回合锚点写回：换人且锚点陈旧时，sync_turn_anchor 必须把纠正值写进
+    /// summary.state.betting_started_at（客户端倒计时读的就是它）；同一行动者的
+    /// 后续 tick 沿用起点不续期；换人重启；没有行动者时不动锚点。
+    #[test]
+    fn sync_turn_anchor_writes_corrected_anchor_to_summary() {
+        let mut table = crate::pokergame::table::Table::new(
+            981,
+            "t".to_string(),
+            10_000,
+            5,
+            String::new(),
+        );
+        table.current_hand_id = 42;
+        table.set_turn(Some(3));
+        // 陈旧的每街锚点（40s 前）：旧实现在真人接手的第一个 tick 就代打。
+        table.set_betting_started_at(T0 - 40_000);
+
+        assert_eq!(sync_turn_anchor(&mut table, 981, T0), Some((T0, true)));
+        assert_eq!(
+            table.betting_started_at(),
+            T0,
+            "纠正后的回合起点要写回下发字段"
+        );
+
+        // 同一行动者的后续 tick：沿用起点，不续期、不回退、不再纠正。
+        assert_eq!(sync_turn_anchor(&mut table, 981, T0 + 5_000), Some((T0, false)));
+        assert_eq!(table.betting_started_at(), T0);
+
+        // 换人（3 → 1）：时钟重启并同步到下发字段。
+        table.set_turn(Some(1));
+        assert_eq!(
+            sync_turn_anchor(&mut table, 981, T0 + 30_000),
+            Some((T0 + 30_000, true))
+        );
+        assert_eq!(table.betting_started_at(), T0 + 30_000);
+
+        clear_turn_clock(981);
+        // 没有行动者（街间/仪式期）：闸门不动，锚点也不被改写。
+        table.set_turn(None);
+        assert_eq!(sync_turn_anchor(&mut table, 981, T0 + 60_000), None);
+        assert_eq!(table.betting_started_at(), T0 + 30_000);
+        clear_turn_clock(981);
+    }
 }

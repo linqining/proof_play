@@ -1,7 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
 import styled from 'styled-components';
+import contentContext from '../../../context/content/contentContext';
 import { api, type HandHistoryRecord, type HandProofResponse } from '../../../api/secretPokerClient';
 import { StreetRailLite } from './StreetRailLite';
+import {
+  actionLabel,
+  showdownRankLabel,
+  streetLabel,
+  settlementStatusLabel,
+} from '../../../helpers/actionLabels';
 import { fontMono } from '../../../styles/theme';
 import { ShieldCheck, CheckCircle2, AlertTriangle } from 'lucide-react';
 
@@ -316,6 +323,7 @@ interface HandReceiptProps {
 }
 
 export const HandReceipt: React.FC<HandReceiptProps> = ({ tableId, handSeq, visible, onClose }) => {
+  const { getLocalizedString: t } = useContext(contentContext)!;
   const [record, setRecord] = useState<HandHistoryRecord | null>(null);
   const [proof, setProof] = useState<HandProofResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -350,11 +358,11 @@ export const HandReceipt: React.FC<HandReceiptProps> = ({ tableId, handSeq, visi
   const ranks = record?.showdownHandRanks ?? [];
 
   return (
-    <Overlay role="dialog" aria-label="本手凭证" onClick={onClose}>
+    <Overlay role="dialog" aria-label={t('game_rc_title')} onClick={onClose}>
       <Doc onClick={(e) => e.stopPropagation()}>
         <button
           onClick={onClose}
-          aria-label='Close'
+          aria-label={t('game_rc_close-aria')}
           style={{
             position: 'absolute',
             top: 10,
@@ -374,35 +382,40 @@ export const HandReceipt: React.FC<HandReceiptProps> = ({ tableId, handSeq, visi
         </button>
         <Head>
           <Title>
-            牌桌 {tableId} · 第 {handSeq} 手
+            {t('game_rc_table-lbl')} {tableId} · {t('game_rc_hand-lbl')}{' '}
+            {handSeq}
             <span className="hand">
               {record
                 ? new Date(record.handOverAt).toLocaleString() +
-                  ` · ${Object.keys(seats).length} 家` +
-                  (record.wentToShowdown ? ' · 摊牌' : '')
+                  ` · ${Object.keys(seats).length} ${t('game_rc_players-lbl')}` +
+                  (record.wentToShowdown ? ` · ${t('game_rc_showdown')}` : '')
                 : ''}
             </span>
           </Title>
           <HeadRight>
             <NetChip>
-              凭证号 <b>R-{handSeq}-{tableId}</b>
+              {t('game_rc_number')} <b>R-{handSeq}-{tableId}</b>
             </NetChip>
             {duration != null && (
               <NetChip>
-                用时 <b>{duration}s</b>
+                {t('game_rc_duration')} <b>{duration}s</b>
               </NetChip>
             )}
             <NetChip>
-              总彩池 <b>{fmt(record?.grossPot ?? 0)}</b>
+              {t('game_rc_gross-pot')} <b>{fmt(record?.grossPot ?? 0)}</b>
             </NetChip>
             <Seal $ok={settlement?.status === 'settled'}>
               {settlement?.status === 'settled' ? (
                 <>
-                  <ShieldCheck size={11} strokeWidth={2} /> 已上链结算
+                  <ShieldCheck size={11} strokeWidth={2} />{' '}
+                  {settlement.simulated
+                    ? t('game_rc_settled-sim')
+                    : t('game_rc_settled-onchain')}
                 </>
               ) : (
                 <>
-                  <AlertTriangle size={11} strokeWidth={2} /> 结算 {settlement?.status ?? '—'}
+                  <AlertTriangle size={11} strokeWidth={2} />{' '}
+                  {settlementStatusLabel(settlement?.status, t)}
                 </>
               )}
             </Seal>
@@ -415,7 +428,7 @@ export const HandReceipt: React.FC<HandReceiptProps> = ({ tableId, handSeq, visi
 
         <Body>
           <Col>
-            <SecT>牌局流水 · ACTION LOG</SecT>
+            <SecT>{t('game_rc_action-log')}</SecT>
             {record && (
               <StreetRailLite
                 boardCount={record.board.length}
@@ -433,12 +446,12 @@ export const HandReceipt: React.FC<HandReceiptProps> = ({ tableId, handSeq, visi
                     <div>
                       <div className="n">{name}</div>
                       <div className="s">
-                        {a.street ?? ''}
-                        {a.auto ? ' · 超时代打' : ''}
+                        {streetLabel(a.street, t)}
+                        {a.auto ? ` · ${t('game_rc_auto')}` : ''}
                       </div>
                     </div>
                     <div className="r">
-                      {a.action}
+                      {actionLabel(a.action, t)}
                       {a.amount > 0 ? ` ${fmt(a.amount)}` : ''}
                     </div>
                   </ActionRow>
@@ -447,7 +460,7 @@ export const HandReceipt: React.FC<HandReceiptProps> = ({ tableId, handSeq, visi
               {actions.length === 0 && (
                 <ActionRow>
                   <div className="tk">—</div>
-                  <div className="s">无逐动作流水（升级前旧手）</div>
+                  <div className="s">{t('game_rc_no-actions')}</div>
                   <div />
                 </ActionRow>
               )}
@@ -455,25 +468,30 @@ export const HandReceipt: React.FC<HandReceiptProps> = ({ tableId, handSeq, visi
           </Col>
 
           <Col>
-            <SecT>彩池结算 · SETTLEMENT</SecT>
+            <SecT>{t('game_rc_settlement')}</SecT>
             <LR>
-              <span className="k">总彩池 GROSS POT</span>
+              <span className="k">{t('game_rc_gross-pot')}</span>
               <span className="v">{fmt(record?.grossPot ?? 0)}</span>
             </LR>
             {(record?.sidePots ?? []).map((sp, i) => (
               <LR key={i}>
-                <span className="k">边池 {i + 1}{sp.players?.length ? `（${sp.players.length} 家可争）` : ''}</span>
+                <span className="k">
+                  {t('game_pot_side')} {i + 1}
+                  {sp.players?.length
+                    ? ` (${sp.players.length} ${t('game_pot_side-eligible')})`
+                    : ''}
+                </span>
                 <span className="v">{fmt(sp.amount)}</span>
               </LR>
             ))}
             <LR>
-              <span className="k">台费 RAKE</span>
+              <span className="k">{t('game_pot_rake-lbl')}</span>
               <span className={(record?.rakeCollected ?? 0) > 0 ? 'v bad' : 'v dim'}>
                 {fmt(record?.rakeCollected ?? 0)}
               </span>
             </LR>
             <div style={{ height: 10 }} />
-            <SecT>各家净结果 · NETS</SecT>
+            <SecT>{t('game_rc_net')}</SecT>
             {nets.map(([seat, net]) => {
               const seatKey = String(seat);
               const name = seats[seatKey]?.player?.username || seats[seatKey]?.player?.id || `#${seat}`;
@@ -482,7 +500,7 @@ export const HandReceipt: React.FC<HandReceiptProps> = ({ tableId, handSeq, visi
                 <LR key={seat}>
                   <span className="k">
                     {name}
-                    {rank ? ` · ${rank}` : ''}
+                    {rank ? ` · ${showdownRankLabel(rank, t)}` : ''}
                   </span>
                   <span className={net >= 0 ? 'v pos' : 'v bad'}>
                     {net >= 0 ? '+' : ''}
@@ -494,40 +512,61 @@ export const HandReceipt: React.FC<HandReceiptProps> = ({ tableId, handSeq, visi
             {settlement && (
               <>
                 <div style={{ height: 10 }} />
-                <SecT>链上锚 · BINDING</SecT>
+                <SecT>{t('game_rc_binding')}</SecT>
                 <Raw>
                   hand_binding {settlement.handBinding}
                   <br />
                   batch_root {settlement.batchRoot ?? '—'} · op #{settlement.settleOpIndex ?? '—'} ·{' '}
-                  {settlement.proven ? '已出证' : '未出证'}
+                  {settlement.proven ? t('game_rc_proven') : t('game_rc_unproven')}
                 </Raw>
               </>
             )}
           </Col>
 
           <Col>
-            <SecT>公平性证明 · PROOF</SecT>
+            <SecT>{t('game_rc_proof')}</SecT>
             <LayerList layers={layers} />
             <div style={{ height: 10 }} />
-            <SecT>链上验证 · ONCHAIN</SecT>
+            <SecT>{t('game_rc_onchain')}</SecT>
             <SettleCard>
               <LR>
-                <span className="k">状态</span>
+                <span className="k">{t('game_rc_status')}</span>
                 <span className={settlement?.status === 'settled' ? 'v pos' : 'v bad'}>
-                  {settlement?.status === 'settled' ? '已结算 SETTLED' : settlement?.status ?? '—'}
+                  {settlement?.status === 'settled'
+                    ? settlement.simulated
+                      ? t('game_rc_settled-sim')
+                      : t('game_rc_settled')
+                    : settlementStatusLabel(settlement?.status, t)}
                 </span>
               </LR>
+              {/* 模拟腿必须显式说明：dev 模式只出 calldata，不上链，
+                  txDigests 是 SIMSETT1 前缀的合成标识，不是链上交易。 */}
+              {settlement?.simulated && (
+                <LR>
+                  <span className="k">{t('game_rc_method')}</span>
+                  <span className="v dim">{t('game_rc_method-sim')}</span>
+                </LR>
+              )}
+              {settlement?.txDigests && settlement.txDigests.length > 0 && (
+                <LR>
+                  <span className="k">Digest</span>
+                  <span className="v dim" style={{ fontFamily: fontMono }}>
+                    {settlement.txDigests.length} {t('game_rc_digests-lbl')} ·{' '}
+                    {settlement.txDigests[0].slice(0, 12)}…
+                  </span>
+                </LR>
+              )}
               <LR>
-                <span className="k">结算出口</span>
+                <span className="k">{t('game_rc_exit')}</span>
                 <span className="v">{settlement?.exit ?? chain?.exit ?? '—'}</span>
               </LR>
               <LR>
-                <span className="k">验证者</span>
+                <span className="k">{t('game_rc_verifier')}</span>
                 <span className="v">{settlement?.verifier ?? chain?.verifier ?? '—'}</span>
               </LR>
               {settlement?.contract && (
                 <LR>
-                  <span className="k">合约</span>
+                  <span className="k">{t('game_rc_contract')}</span>
                   <span className="v" style={{ fontFamily: fontMono }}>
                     {settlement.contract.slice(0, 10)}…{settlement.contract.slice(-6)}
                   </span>
@@ -535,7 +574,7 @@ export const HandReceipt: React.FC<HandReceiptProps> = ({ tableId, handSeq, visi
               )}
               {settlement?.blockNumber != null && (
                 <LR>
-                  <span className="k">区块</span>
+                  <span className="k">{t('game_rc_block')}</span>
                   <span className="v">#{fmt(settlement.blockNumber)}</span>
                 </LR>
               )}
@@ -548,13 +587,13 @@ export const HandReceipt: React.FC<HandReceiptProps> = ({ tableId, handSeq, visi
               {chain?.gateway && (
                 <LR>
                   <span className="k">Explorer</span>
-                  <span className="v dim">gateway 已配置</span>
+                  <span className="v dim">{t('game_rc_gateway-config')}</span>
                 </LR>
               )}
             </SettleCard>
             {layers[0]?.globalChallenge && (
               <>
-                <SecT>承诺 · COMMITMENT</SecT>
+                <SecT>{t('game_rc_commitment')}</SecT>
                 <Raw>
                   global_challenge {layers[0].globalChallenge}
                   <br />
@@ -570,6 +609,7 @@ export const HandReceipt: React.FC<HandReceiptProps> = ({ tableId, handSeq, visi
 };
 
 const LayerList: React.FC<{ layers: HandProofResponse['layers'] }> = ({ layers }) => {
+  const { getLocalizedString: t } = useContext(contentContext)!;
   if (layers.length === 0) {
     return (
       <LayerRow>
@@ -577,8 +617,8 @@ const LayerList: React.FC<{ layers: HandProofResponse['layers'] }> = ({ layers }
           <AlertTriangle size={12} strokeWidth={2} />
         </div>
         <div>
-          <b>无证明留存</b>
-          <span>升级前的旧手不留存证明本体</span>
+          <b>{t('game_rc_no-proof-title')}</b>
+          <span>{t('game_rc_no-proof-note')}</span>
         </div>
         <div className="t">—</div>
       </LayerRow>
@@ -593,13 +633,16 @@ const LayerList: React.FC<{ layers: HandProofResponse['layers'] }> = ({ layers }
           </div>
           <div>
             <b>
-              {l.proofVersion === 2 ? 'shuffle·v2' : 'shuffle·v1'} · 层 {l.round}
+              {l.proofVersion === 2 ? 'shuffle·v2' : 'shuffle·v1'} ·{' '}
+              {t('game_rc_layer-lbl')} {l.round}
             </b>
             <span>
               {l.playerName || l.playerPk.slice(0, 10)} · challenge {l.globalChallenge?.slice(0, 12) ?? '—'}…
             </span>
           </div>
-          <div className="t">{l.verified ? '✓ 已验证' : '✗ 失败'}</div>
+          <div className="t">
+            {l.verified ? `✓ ${t('game_rc_verified')}` : `✗ ${t('game_rc_failed')}`}
+          </div>
         </LayerRow>
       ))}
     </>

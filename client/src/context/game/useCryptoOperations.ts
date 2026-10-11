@@ -38,6 +38,9 @@ export interface UseCryptoOperationsParams {
   pkHex: string | null;
   getPlayerKeys: () => WasmClientPlayer | null;
   addMessage: (message: string) => void;
+  /** 事件流文案本地化口（由 GameState 从 contentContext 注入；
+      getLocalizedString 无插值能力，所以带数字的行用 `标签 · N` 拼接）。 */
+  t: (key: string) => string;
   currentTableRef: MutableRefObject<Table | null>;
   setShuffleLoading: (value: boolean) => void;
   setRevealLoading: (value: boolean) => void;
@@ -89,6 +92,7 @@ export const useCryptoOperations = (
     pkHex,
     getPlayerKeys,
     addMessage,
+    t,
     currentTableRef,
     setShuffleLoading,
     setRevealLoading,
@@ -166,7 +170,7 @@ export const useCryptoOperations = (
       const sharePk = (shuffleState as { share_pk?: string }).share_pk;
       if (needsJoinLayer && !sharePk) {
         logger.error('[Shuffle] needs_join_layer=true but no share_pk in notice');
-        addMessage('Shuffle failed: missing share_pk for join layer');
+        addMessage(t('game_zk_shuffle-no-share-pk'));
         return null;
       }
 
@@ -238,13 +242,13 @@ export const useCryptoOperations = (
     } catch (e) {
       const err = e as Error;
       logger.error('[Shuffle] Failed:', e);
-      addMessage(`Shuffle failed: ${err.message || e}`);
+      addMessage(`${t('game_zk_shuffle-error')}: ${err.message || e}`);
       return null;
     } finally {
       shuffleLoadingRef.current = false;
       setShuffleLoading(false);
     }
-  }, [getRequiredKeys, pkHex, addMessage]);
+  }, [getRequiredKeys, pkHex, addMessage, t]);
 
   const handleRevealNotice = useCallback(async (data: RevealNoticeData): Promise<void> => {
     logger.log(REVEAL_NOTICE, data);
@@ -372,11 +376,11 @@ export const useCryptoOperations = (
       revealSubmittedRef.current = { key: dedupKey, ts: Date.now() };
       logger.log('[Reveal] Submitted tokens:', { gameId: table_id, pkHex, tokens });
 
-      addMessage(`Reveal ${phase}: ${tokens.length} tokens submitted`);
+      addMessage(`${t('game_zk_reveal-submitted')} · ${phase} · ${tokens.length}`);
     } catch (e) {
       const err = e as Error;
       logger.error('[Reveal] Failed:', e);
-      addMessage(`Reveal token failed: ${err.message || e}`);
+      addMessage(`${t('game_zk_reveal-error')}: ${err.message || e}`);
     } finally {
       revealLoadingRef.current = false;
       setRevealLoading(false);
@@ -429,12 +433,12 @@ export const useCryptoOperations = (
         decFailedCards.push(card);
         const err = e as Error;
         logger.error('[HandReveal] Decryption failed:', e);
-        addMessage(`Hand reveal decryption failed: ${err.message || e}`);
+        addMessage(`${t('game_zk_decrypt-error')}: ${err.message || e}`);
         continue;
       }
     }
     if (decFailedCards.length > 0) {
-      addMessage(`Hand reveal decryption failed for ${decFailedCards.length} cards`);
+      addMessage(`${t('game_zk_decrypt-failed')} · ${decFailedCards.length}`);
       return { failedCards: decFailedCards, playerPk: currentPkHex };
     } else {
       // P0.1 锚点建立：这些密文确认是自己的手牌，记录 marker 供 reveal
@@ -446,10 +450,10 @@ export const useCryptoOperations = (
       // 离开/弃牌剥层排除集的锚点（c1 不变，见 ownHoleCards.ts）。
       recordOwnHoleCiphertexts(readableCards);
       setDecryptedHandCards(decrypted);
-      addMessage(`Hand revealed: ${decrypted.length} cards decrypted`);
+      addMessage(`${t('game_zk_hand-revealed')} · ${decrypted.length}`);
       return null;
     }
-  }, [getRequiredKeys, pkHex, addMessage]);
+  }, [getRequiredKeys, pkHex, addMessage, t]);
 
   const handleCommunityRevealResult = useCallback((data: CommunityRevealResultData): void => {
     logger.log(COMMUNITY_REVEAL_RESULT, data);
@@ -469,8 +473,8 @@ export const useCryptoOperations = (
     }
 
     setCommunityCards(capped);
-    addMessage(`Community cards revealed: ${capped.length} cards`);
-  }, [addMessage]);
+    addMessage(`${t('game_zk_community-revealed')} · ${capped.length}`);
+  }, [addMessage, t]);
 
   const handleReconstructNotice = useCallback(async (data: ReconstructNoticeData): Promise<ReconstructSubmitPayload | void> => {
     logger.log(RECONSTRUCT_NOTICE, data);
@@ -517,7 +521,7 @@ export const useCryptoOperations = (
 
       logger.log('RECONSTRUCT_NOTICE statement/proof', result);
       logger.log('[Reconstruct] Result:', result);
-      addMessage(`Reconstruct submitted`);
+      addMessage(t('game_zk_reconstruct-submitted'));
       return {
         table_id,
         pk_hex: pkHex,
@@ -527,9 +531,9 @@ export const useCryptoOperations = (
     } catch (e) {
       const err = e as Error;
       logger.error('[Reconstruct] Failed:', e);
-      addMessage(`Reconstruct failed: ${err.message || e}`);
+      addMessage(`${t('game_zk_reconstruct-error')}: ${err.message || e}`);
     }
-  }, [getRequiredKeys, pkHex, addMessage]);
+  }, [getRequiredKeys, pkHex, addMessage, t]);
 
   return {
     handleShuffleNotice,

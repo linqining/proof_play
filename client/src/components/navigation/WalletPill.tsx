@@ -1,6 +1,13 @@
 import React from 'react';
 import styled from 'styled-components';
-import strkLogoSvg from '/strk-logo.svg';
+/**
+ * MON 标记走 public 目录的 URL 直引，**不要** `import x from '/mon-logo.svg'`：
+ * Vite 会把 import 到的静态资源内联成 data URI 并缓存该模块，改过
+ * `public/mon-logo.svg` 之后热更新与整页刷新都仍可能拿到旧字节（实测裂图标）。
+ * URL 直引每次请求现读磁盘，和 Seat.tsx 的买入行同一口径。
+ */
+const MON_LOGO_SRC = '/mon-logo.svg';
+import { nativeCurrencySymbol } from '../../helpers/sessionCurrency';
 
 /**
  * 钱包胶囊：余额段（只读）+ Claim 段（打开领取弹窗），一颗胶囊两段式。
@@ -20,17 +27,18 @@ interface WalletPillProps {
   hasClaimable?: boolean;
 }
 
-// theme 无 info 的 alpha token，余额段蓝色系在组件内用命名常量统一
-// 账簿：余额数字用墨色等宽（原蓝色 play 强调降级）
-const INFO_RGB = '20, 19, 15';
-
+// 玻璃实验室：胶囊整体走 --pp-* 令牌（余额是数字读数，用中性墨色；
+// Claim 是操作，用冰蓝主色——验证绿只留给「已验证」，资金金只标真钱金额）
 const PillWrapper = styled.div`
   display: inline-flex;
   align-items: stretch;
   height: 40px;
-  background: ${({ theme }) => theme.colors.lightestBg};
-  border: 1px solid ${({ theme }) => theme.colors.borderSubtle};
-  border-radius: ${({ theme }) => theme.radius.sm};
+  background: var(--pp-glass);
+  backdrop-filter: blur(16px) saturate(1.15);
+  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+  border: 1px solid var(--pp-glass-border);
+  border-radius: var(--pp-radius-full);
+  box-shadow: var(--pp-shadow-glass);
   overflow: hidden;
 `;
 
@@ -38,9 +46,9 @@ const BalanceSegment = styled.div`
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  padding: 0 0.75rem;
-  color: rgb(${INFO_RGB});
-  font-family: ${({ theme }) => theme.fonts.fontFamilySansSerif};
+  padding: 0 0.85rem;
+  color: var(--pp-ink);
+  font-family: var(--pp-font-heading);
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   font-size: ${({ theme }) => theme.fontSize.sm};
@@ -55,7 +63,7 @@ const BalanceSegment = styled.div`
 
 const Divider = styled.span`
   width: 1px;
-  background: ${({ theme }) => theme.colors.borderSubtle};
+  background: var(--pp-border);
 `;
 
 const ClaimSegment = styled.button`
@@ -63,24 +71,24 @@ const ClaimSegment = styled.button`
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  padding: 0 0.85rem;
+  padding: 0 0.9rem;
   border: none;
-  background: ${({ theme }) => theme.colors.successAlpha12};
-  color: ${({ theme }) => theme.colors.successStrong};
-  font-family: ${({ theme }) => theme.fonts.fontFamilySansSerif};
+  background: rgba(59, 130, 246, 0.1);
+  color: var(--pp-primary-700);
+  font-family: var(--pp-font-heading);
   font-weight: 600;
   font-size: ${({ theme }) => theme.fontSize.sm};
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 0.15s ease;
+  transition: background-color var(--pp-dur-fast) var(--pp-ease);
 
   &:hover {
-    background: ${({ theme }) => theme.colors.successAlpha20};
+    background: rgba(59, 130, 246, 0.18);
   }
 
   &:focus-visible {
     outline: none;
-    box-shadow: inset 0 0 0 2px ${({ theme }) => theme.colors.successAlpha20};
+    box-shadow: inset 0 0 0 2px rgba(59, 130, 246, 0.4);
   }
 `;
 
@@ -91,8 +99,8 @@ const ClaimDot = styled.span`
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: ${({ theme }) => theme.colors.success};
-  box-shadow: 0 0 0 2px ${({ theme }) => theme.colors.lightestBg};
+  background: var(--pp-primary);
+  box-shadow: 0 0 0 2px var(--pp-glass-strong);
 `;
 
 const ClaimIcon = () => (
@@ -125,9 +133,9 @@ const WalletPill: React.FC<WalletPillProps> = ({
 }) => (
   <PillWrapper>
     <BalanceSegment title={balanceTitle} aria-label={balanceTitle}>
-      <img src={strkLogoSvg} alt={logoAlt} />
+      <img src={MON_LOGO_SRC} alt={logoAlt} />
       <span>{balance ?? '—'}</span>
-      <span className="pill-strk-suffix">STRK</span>
+      <span className="pill-strk-suffix">{nativeCurrencySymbol()}</span>
     </BalanceSegment>
     <Divider aria-hidden="true" />
     <ClaimSegment type="button" onClick={onClaim} title={claimTitle} aria-label={claimTitle}>

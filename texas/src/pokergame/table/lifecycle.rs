@@ -54,7 +54,8 @@ impl Table {
             // 与摊牌路径同口径：派奖后 pot 记净额（record_hand_history 的
             // gross = pot + rake_collected 重建毛额）。
             self.set_pot(self.pot().saturating_sub(rake));
-            self.summary.win_messages.push(format!("{} wins ${:.2}", player_name, net_win));
+            // 折叠获胜不经摊牌 → 无牌型名（hand_rank=None、showdown=false）。
+            self.record_win_display(winner_id, &player_name, net_win, None);
         }
         self.end_hand();
         // 终局记录入看板存储（P0-2；fold-win 翻前无台费、翻后按公式）
@@ -65,6 +66,36 @@ impl Table {
         // 摊牌手的交易。镜像侧 pre_settlement 快照已在终局 fold 派发前打好；
         // 镜像未同步成功时 settle 构建失败，走有界重投后自动放弃，不阻塞牌局。
         crate::starknet::hooks::on_hand_complete(self);
+    }
+
+    /// 整手中止（fail-closed 收口）：本手**不可证明**且无法自愈（揭牌窗口
+    /// 收不了口 / reconstruct 起不来或超时 / 镜像无法挂载）。
+    ///
+    /// 语义与 `prove_log::abort_unprovable_hand` 同源，但由牌桌自己拥有，
+    /// reveal/reconstruct 的失败分支也走这里：
+    /// 1. 全员退款（`refund_all_bets` 顺带释放挂在中止手上的离桌锁）；
+    /// 2. 标记该手结算永久失败——此后离桌注册不再往它上面挂释放（否则钱
+    ///    永远锁在一张永不结算的手上，2026-10-09 线上 2000 chips 滞留）；
+    /// 3. 丢弃实时镜像——中止手不进证明轨迹，留着陈旧镜像会让下一手所有
+    ///    动作撞在旧状态机上被拒（"not in betting round" 死循环）；
+    /// 4. `reset_for_next_hand` 回 Waiting，牌桌立刻能开下一手。
+    ///
+    /// 绝不"悄悄打完"：ERROR 级日志 + 广播给客户端，手牌作废但钱一分不少。
+    pub fn abort_hand_unprovable(&mut self, reason: &str) {
+        let hand_id = self.current_hand_id;
+        tracing::error!(
+            "[hand-abort] table {} hand {} VOID (unprovable): {reason} — full refund, \
+             in-hand locks released, live mirror dropped, table back to Waiting",
+            self.summary.id,
+            hand_id
+        );
+        crate::starknet::lock::mark_hand_settlement_failed(hand_id);
+        self.refund_all_bets();
+        self.vm_session = None;
+        self.reset_for_next_hand();
+        self.emit_event(crate::pokergame::table::events::TableEvent::TableUpdated {
+            message: Some(format!("牌局已中止（本手不可证明）：{reason}，注金已全额退还")),
+        });
     }
 
     pub fn reset_empty_table(&mut self) {
@@ -105,6 +136,37 @@ impl Table {
 
     pub fn clear_win_messages(&mut self) {
         self.summary.win_messages = vec![];
+        self.summary.win_events = vec![];
+    }
+
+    /// 记一条赢池展示：**散文与结构化事件成对写入**，调用点不再各自 format。
+    ///
+    /// 两本账同源才不会分叉（`win_messages` 给日志/老客户端兜底，`win_events`
+    /// 给客户端做本地化渲染）。金额为 0 一律不记——摊牌路径本来就有 `> 0` 的
+    /// 门槛，这里把同一口径带到 fold-win：赢家拿到 0 不是一条"赢池"消息，
+    /// 而是一条会让人找钱的噪音。
+    pub fn record_win_display(
+        &mut self,
+        seat: u32,
+        player_name: &str,
+        amount: u64,
+        hand_rank: Option<&str>,
+    ) {
+        if amount == 0 {
+            return;
+        }
+        let message = match hand_rank {
+            Some(rank) => format!("{} wins {} chips with {}", player_name, amount, rank),
+            None => format!("{} wins {} chips", player_name, amount),
+        };
+        self.summary.win_messages.push(message);
+        self.summary.win_events.push(crate::pokergame::table_summary::WinEvent {
+            seat,
+            player_name: player_name.to_string(),
+            amount,
+            hand_rank: hand_rank.map(|r| r.to_string()),
+            showdown: hand_rank.is_some(),
+        });
     }
 
     pub fn reset_bets_and_actions(&mut self) {
@@ -154,6 +216,11 @@ impl Table {
             .collect();
         self.pk_to_seat.retain(|pk, _| active_seat_pks.contains(pk));
         self.local_players.retain(|pk, _| active_seat_pks.contains(pk));
+        // 密钥档案与座位同生命周期：手尾清理（被打空 / 局中被踢 / 主动离桌）
+        // 移除的座位一并摘掉档案，`register_waiting_players` 据此只会登记
+        // 真正还在座的人。
+        self.player_credentials
+            .retain(|pk, _| active_seat_pks.contains(pk));
 
         // 4. 重置牌桌状态
         self.transition_to(RoundState::Waiting);
@@ -210,5 +277,78 @@ impl Table {
         }
         self.set_pot(0);
         self.summary.side_pots.clear();
+    }
+}
+
+#[cfg(test)]
+/// 赢池展示的两本账（散文 `win_messages` + 结构化 `win_events`）钉板：
+/// 客户端本地化只吃结构化字段，界面文案是否成立取决于两者**同源同序**，
+/// 所以这里锁住格式、口径（净额/chips）、牌型缺省与清零四条。
+mod win_display_tests {
+    use crate::pokergame::table::Table;
+
+    fn table() -> Table {
+        Table::new(1, "Table 1".to_string(), 10000, 9, String::new())
+    }
+
+    #[test]
+    fn prose_and_structured_event_are_written_in_lockstep() {
+        let mut t = table();
+        t.record_win_display(3, "bot-3", 190, Some("One Pair"));
+        t.record_win_display(5, "bot-5", 100, None);
+
+        assert_eq!(
+            t.summary.win_messages,
+            vec![
+                "bot-3 wins 190 chips with One Pair".to_string(),
+                "bot-5 wins 100 chips".to_string(),
+            ],
+            "散文口径不变（日志与旧客户端读它），金额单位是 chips 不是 $"
+        );
+        let events = &t.summary.win_events;
+        assert_eq!(events.len(), t.summary.win_messages.len(), "两本账必须同序等长");
+        assert_eq!((events[0].seat, events[0].amount, events[0].showdown), (3, 190, true));
+        assert_eq!(events[0].player_name, "bot-3");
+        assert_eq!(events[0].hand_rank.as_deref(), Some("One Pair"));
+        assert_eq!((events[1].seat, events[1].amount, events[1].showdown), (5, 100, false));
+        assert!(events[1].hand_rank.is_none(), "不经摊牌的获胜不得声称牌型");
+
+        // 下发链路：to_client 必须把结构化事件带给 socket 客户端。
+        let client = t.to_client();
+        assert_eq!(client.win_events.len(), 2);
+        assert_eq!(client.win_events[0].amount, 190);
+    }
+
+    #[test]
+    fn zero_amount_is_not_a_win_message() {
+        let mut t = table();
+        t.record_win_display(2, "bot-2", 0, None);
+        assert!(t.summary.win_messages.is_empty(), "0 额不是赢池消息");
+        assert!(t.summary.win_events.is_empty(), "两本账都不记");
+    }
+
+    #[test]
+    fn clearing_win_messages_clears_both_ledgers() {
+        let mut t = table();
+        t.record_win_display(1, "bot-1", 50, None);
+        t.clear_win_messages();
+        assert!(t.summary.win_messages.is_empty() && t.summary.win_events.is_empty(),
+            "新一手若只清散文，客户端会把上一手的赢家继续显示成这一手的");
+    }
+
+    /// wire 形状：`winEvents` 是 camelCase，`handRank` 缺省时不上线
+    /// （客户端用 `showdown` 选文案，不需要区分 null/缺失）。
+    #[test]
+    fn win_events_serialize_camel_case_for_the_client() {
+        let mut t = table();
+        t.record_win_display(4, "bot-4", 120, Some("Two Pair"));
+        t.record_win_display(6, "bot-6", 60, None);
+        let v = serde_json::to_value(t.to_client()).unwrap();
+        let evs = v.get("winEvents").expect("客户端读 winEvents");
+        assert_eq!(evs[0]["playerName"], serde_json::json!("bot-4"));
+        assert_eq!(evs[0]["handRank"], serde_json::json!("Two Pair"));
+        assert_eq!(evs[0]["showdown"], serde_json::json!(true));
+        assert!(evs[1].get("handRank").is_none(), "折叠获胜不下发 handRank");
+        assert_eq!(evs[1]["amount"], serde_json::json!(60));
     }
 }

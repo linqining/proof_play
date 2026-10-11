@@ -75,7 +75,7 @@ impl Table {
                 self.apply_betting_view(&view);
                 self.set_betting_started_at(now_ms());
                 let msg = match added_to_pot {
-                    Some(a) => format!("{} calls ${:.2}", player_name, a),
+                    Some(a) => format!("{} calls {} chips", player_name, a),
                     None => format!("{} calls", player_name),
                 };
                 Some(ActionResult { seat_id, message: msg })
@@ -138,7 +138,7 @@ impl Table {
             Some(Ok(view)) => {
                 self.apply_betting_view(&view);
                 self.set_betting_started_at(now_ms());
-                Some(ActionResult { seat_id, message: format!("{} raises to ${:.2}", player_name, amount) })
+                Some(ActionResult { seat_id, message: format!("{} raises to {} chips", player_name, amount) })
             }
             Some(Err(e)) => {
                 self.refresh_from_vm();
@@ -282,6 +282,9 @@ impl Table {
             return None;
         }
         let turn_seat_id = self.turn()?;
+        // 代打发生时的街——终局 fold 会把状态机推到 Waiting，审计流水的 street
+        // 必须钉在这里捕获的值上（见 `record_action_at`）。
+        let street = self.round_state();
         // Extract only the needed info to avoid cloning the entire Seat
         let (folded, sitting_out, stack, pk_hex) = {
             let seat = self.local_seats.get(&turn_seat_id)?;
@@ -312,7 +315,10 @@ impl Table {
         // 标记弃牌并推进 turn，牌局继续（fold-win 结算路径不受影响）。
         let pk = pk_hex?;
         match self.handle_fold(&pk) {
-            Some(res) => Some(res),
+            Some(res) => {
+                self.record_timeout_fold(turn_seat_id, street);
+                Some(res)
+            }
             None => {
                 tracing::warn!(
                     "[betting-timeout] table {} seat {turn_seat_id}: fold rejected by VM — degrading to forced fold",
@@ -333,11 +339,88 @@ impl Table {
                         seat.turn = current_turn == Some(i);
                     }
                 }
+                self.record_timeout_fold(turn_seat_id, street);
                 Some(ActionResult {
                     seat_id: turn_seat_id,
                     message: "timeout forced fold (VM degraded path)".to_string(),
                 })
             }
         }
+    }
+
+    /// 超时代打的 fold 进审计流水（此前硬超时路径只广播消息、不记账，服务端
+    /// 代打在动作日志里凭空消失；客户端在自己的倒计时到点时补发的 fold 又会
+    /// 走 `process_action` 被记成 `auto:false` 的真人动作——两条账都错）。
+    /// seq 由服务器分配（= 该座已接受 seq + 1），auto = true。
+    fn record_timeout_fold(&mut self, seat_id: u32, street: RoundState) {
+        let seq = self.accepted_seq_of(seat_id) + 1;
+        self.record_action_at(seat_id, seq, "fold", 0, true, false, None, street);
+    }
+
+    /// 离桌承诺弃牌（服务端权威；2026-10-09 ghost seat 修复）。
+    ///
+    /// 手牌进行中收到 LEAVE_TABLE / STAND_UP 时，旧实现只把座位标成
+    /// `sitting_out`，于是它掉进两条规则的缝里：`process_action` 拒绝 sitting_out
+    /// 座位的行动（玩家自己补发的 fold 也被 "not their turn" 打回），
+    /// `check_betting_timeout` 又跳过 sitting_out 座位不代打——座位既不行动也不
+    /// 弃牌，带着一叠筹码留在本手被摊派底池，直到手尾清理才移除（实测
+    /// stack 900 / folded:false 继续参与结算）。
+    ///
+    /// 承诺离开 = 弃掉这手。`stack == 0`（all-in）与已弃牌不动：all-in 的手不能
+    /// 弃、必须留在摊牌里，那不是本函数能改的状态。
+    ///
+    /// 返回 `Some(seat_id)` = 实际执行了弃牌。审计行记 `auto:false`（玩家主动
+    /// 承诺，不是服务端代打），街取动作之前捕获的值。
+    pub fn fold_for_leave(&mut self, pk: &GamePkHex) -> Option<u32> {
+        if self.reject_during_reveal_ceremony() {
+            return None;
+        }
+        let (seat_id, already_folded, stack) =
+            self.find_player_by_pk(pk).map(|s| (s.id, s.folded, s.stack))?;
+        if already_folded || stack == 0 {
+            return None;
+        }
+        let street = self.round_state();
+        let is_turn = self.turn() == Some(seat_id);
+        let betting_phase = matches!(
+            street,
+            RoundState::PreFlop | RoundState::Flop | RoundState::Turn | RoundState::River
+        );
+        // 当前行动者 + 下注阶段：走正常 fold（VM 镜像按序重放，边池/派奖语义齐全）。
+        let folded_by_vm = if is_turn && betting_phase {
+            self.handle_fold(pk).is_some()
+        } else {
+            false
+        };
+        if !folded_by_vm {
+            // 非当前行动者（或 VM 拒绝）：与超时代打的降级路径同构——镜像侧
+            // force_fold 同步离场，游戏层标记弃牌，座位保留供边池计算。
+            if let Some(wallet) = self.players().get(pk) {
+                let wallet = wallet.0.clone();
+                self.vm_force_fold(&wallet);
+            }
+            if let Some(seat) = self.local_seats.get_mut(&seat_id) {
+                seat.folded = true;
+                seat.has_acted = true;
+            }
+            if is_turn {
+                self.set_turn(self.next_unfolded_player(seat_id, 1));
+                self.set_betting_started_at(now_ms());
+                let current_turn = self.turn();
+                for i in 1..=self.max_players() {
+                    if let Some(seat) = self.local_seats.get_mut(&i) {
+                        seat.turn = current_turn == Some(i);
+                    }
+                }
+            }
+        }
+        let seq = self.accepted_seq_of(seat_id) + 1;
+        self.record_action_at(seat_id, seq, "fold", 0, false, false, None, street);
+        tracing::info!(
+            "[leave-fold] table {} seat {seat_id} folds the live hand on committed leave ({:?})",
+            self.summary.id,
+            street
+        );
+        Some(seat_id)
     }
 }

@@ -43,7 +43,15 @@ fn seat_players(table: &mut Table, n: u64) -> Vec<Player> {
         );
         table
             .mental_poker_game
-            .register_player(pk_hex.clone(), client.pk, proof);
+            .register_player(pk_hex.clone(), client.pk, proof.clone());
+        // 密钥档案入库（生产由 join_player_and_shuffle 写，见 Table::player_credentials）
+        table.player_credentials.insert(
+            GamePkHex::new(pk_hex.clone()),
+            crate::pokergame::player::PlayerWithProof {
+                pk: client.pk,
+                pk_proof: proof,
+            },
+        );
         let player = GamePlayer {
             name: format!("p{idx}"),
             bankroll: 100000,
@@ -1315,6 +1323,160 @@ mod shadow_e2e {
         )
         .expect("delta parity through the production settle path");
     }
+
+    /// 回归（2026-10-08 本地冒烟全量复现）：**dev 模式（未配置 settlement
+    /// 合约）的每一手已结算牌局必须留下可核验的结算回执**——`settled` 状态、
+    /// 非空 `tx_digests`、时间戳，并带 `simulated` 诚实标注。
+    ///
+    /// 旧实现两处断链：
+    /// 1. `hooks.rs` 的 dev 分支只打一行 "queue enqueue skipped" 日志就
+    ///    return，从不落 settle_receipt → REST `settlement` 段为 null，
+    ///    客户端"链上验证 · ONCHAIN"面板空转；
+    /// 2. 游戏层对同一手的终局通知会重复到达（fold-win 同毫秒两次 / 摊牌
+    ///    展示超时后再一次），旧顺序先 `vm_session.take()` 后判重，重复
+    ///    通知全部落到 `no live hand mirror — hand unprovable` 分支，把
+    ///    本手写成 refused 并遮蔽——sweep handSeq 1-16 得到零 settled、
+    ///    零 txDigests。
+    #[test]
+    fn dev_mode_settlement_records_settled_simulated_receipt() {
+        use crate::starknet::settle_receipt::{
+            EXIT_LEGACY_DEV, SettleStatus, is_simulated_settle_tx, record, terminal_failure,
+        };
+
+        let table_id = 424_273u32;
+        // 同步测试上下文（无 tokio runtime）：drive 里的 on_hand_complete 走
+        // test 分支——只做终局比对，不跑链上结算腿，dev 落账由本用例显式触发。
+        let mut table = drive_showdown_hand(table_id);
+        let input = crate::starknet::prove_log::take_settle_input(&table)
+            .expect("hand must have settle input");
+        let hand_id = input.start.hand_id;
+        let mirror = crate::starknet::vm_session::take_last_mirror_for_test(table_id)
+            .expect("live hand mirror");
+
+        let wallet_map: Vec<(poker_l1::Address, starknet_crypto::Felt)> = input
+            .start
+            .participants
+            .iter()
+            .filter_map(|p| {
+                let addr = crate::starknet::vm_session::VmTable::addr_from_starknet(&p.wallet)?;
+                let felt = crate::starknet::chain::parse_felt(&p.wallet)?;
+                Some((addr, felt))
+            })
+            .collect();
+        let treasury: poker_l1::Address = [0x77u8; 20];
+        let settlement = crate::starknet::submit::settle_hand(
+            &mirror,
+            Some(treasury),
+            &wallet_map,
+            starknet_crypto::Felt::from(0xBEEF_u64),
+            &[],
+        )
+        .expect("settlement build (real prove)");
+
+        assert!(
+            crate::starknet::settle_receipt::get(table_id, hand_id).is_none(),
+            "落账前不该有回执"
+        );
+
+        // dev 落账（hooks 的 dev 分支入口，链上提交腿模拟）。
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("test runtime");
+        rt.block_on(crate::starknet::hooks::record_dev_settlement(
+            table_id,
+            &settlement,
+            EXIT_LEGACY_DEV,
+            None,
+        ));
+
+        let receipt = crate::starknet::settle_receipt::get(table_id, hand_id)
+            .expect("dev 结算必须留下终局回执");
+        assert_eq!(
+            receipt.status,
+            SettleStatus::Settled.as_str(),
+            "dev 模式已结算的手必须落 settled（客户端印章绿态）"
+        );
+        assert_eq!(receipt.exit, EXIT_LEGACY_DEV, "出口必须标注 dev 模拟腿");
+        assert_eq!(receipt.simulated, Some(true), "模拟提交必须显式标注");
+        assert!(receipt.reason.is_none());
+        assert!(
+            receipt
+                .simulated_note
+                .as_deref()
+                .is_some_and(|n| n.contains("模拟")),
+            "模拟说明须可读：{:?}",
+            receipt.simulated_note
+        );
+        assert_eq!(
+            receipt.aggregate_digest.as_deref(),
+            Some(format!("0x{}", hex::encode(settlement.aggregate_digest)).as_str()),
+            "聚合摘要是本手结算锚"
+        );
+        assert!(receipt.ts_ms > 0, "回执带时间戳");
+        assert!(
+            receipt.verifier.as_deref().is_some_and(|v| v.contains("dev")),
+            "验证者标签：{:?}",
+            receipt.verifier
+        );
+
+        // tx_digests：两腿各一条合成标识，非空、互异、可判别、确定性。
+        assert_eq!(receipt.tx_digests.len(), 2, "register + settle 两腿");
+        for tx in &receipt.tx_digests {
+            assert!(is_simulated_settle_tx(tx), "{tx} 必须是 SIMSETT1 合成标识");
+            assert_eq!(tx.len(), 66, "0x + 64 hex");
+        }
+        assert_ne!(receipt.tx_digests[0], receipt.tx_digests[1], "两腿标识相异");
+        let first = receipt.tx_digests.clone();
+
+        // 同手重跑恒得同一标识（关联号语义：锚由本手 calldata 承诺派生）。
+        rt.block_on(crate::starknet::hooks::record_dev_settlement(
+            table_id,
+            &settlement,
+            EXIT_LEGACY_DEV,
+            None,
+        ));
+        assert_eq!(
+            crate::starknet::settle_receipt::get(table_id, hand_id)
+                .expect("重复落账")
+                .tx_digests,
+            first,
+            "同一手重算恒得同一标识"
+        );
+
+        // 读侧形状：REST `settlement` 段序列化出的键 = 客户端读的 camelCase。
+        let v = serde_json::to_value(&receipt).expect("serializable");
+        assert_eq!(v["status"].as_str(), Some("settled"));
+        assert_eq!(v["exit"].as_str(), Some("legacy(dev)"));
+        assert_eq!(v["simulated"].as_bool(), Some(true));
+        assert_eq!(v["txDigests"].as_array().map(|a| a.len()), Some(2));
+        assert!(v["aggregateDigest"].as_str().is_some_and(|s| s.starts_with("0x")));
+        assert!(v["verifier"].as_str().is_some_and(|s| s.contains("dev")));
+        assert!(v["tsMs"].as_u64().is_some_and(|t| t > 0));
+
+        // 根因守卫（1）：游戏层对同一手的重复终局通知必须被幂等门忽略，
+        // 绝不写 "no live hand mirror" 的 refused（镜像早被首次通知取走）。
+        crate::starknet::hooks::on_hand_complete(&mut table);
+        assert_eq!(
+            crate::starknet::settle_receipt::get(table_id, hand_id)
+                .expect("重复通知后仍在册")
+                .status,
+            SettleStatus::Settled.as_str(),
+            "重复终局通知不得把已结算的手改成 refused"
+        );
+
+        // 根因守卫（2）：迟到的 refused 回执同样不能遮蔽 settled 终态。
+        record(terminal_failure(
+            table_id,
+            hand_id,
+            SettleStatus::Refused,
+            EXIT_LEGACY_DEV,
+            "no live hand mirror — hand unprovable".to_string(),
+        ));
+        let kept = crate::starknet::settle_receipt::get(table_id, hand_id).expect("终态保留");
+        assert_eq!(kept.status, SettleStatus::Settled.as_str());
+        assert_eq!(kept.tx_digests, first, "txDigests 不被迟到的拒绝清空");
+    }
 }
 
 // ============================================================
@@ -2079,4 +2241,284 @@ fn join_shuffle_layer_pending_then_adopted() {
     // 收编的首层就是 join 层（座位 3 / joiner）
     assert_eq!(entry.layers[0].seat, 3);
     assert_eq!(entry.layers[0].player_name, "joiner");
+}
+
+
+// ============================================================
+// 2026-10-09 线上桌 1 永久停摆的回归验收：
+//   玩家弃牌后离桌 → 揭示窗口等一个永远不会来的人 →
+//   community_reveal 死锁 1m54s → 结算 REFUSED
+//   （`board 1 must contain exactly 5 cards, got 0`）→
+//   此后每手 `no deal this hand, waits for next shuffle`，
+//   离桌者 2000 chips 锁在手内永不释放。
+// 期望（自愈，不是掩盖错误）：窗口自己收口（deadline → reconstruct）
+// → reconstruct 交不齐就整手作废退款回 Waiting → 下一手照常发牌并结算。
+// ============================================================
+#[cfg(test)]
+mod leave_mid_hand_tests {
+    use super::*;
+    use crate::pokergame::player::GamePkHex;
+
+    /// 只让"还交得出份额"的座位提交（离桌者永远不提交）；提交收尾会自行
+    /// 触发 on_reveal_complete / 死锁升级。
+    fn drive_window_reachable_only(table: &mut Table, players: &[Player]) {
+        assert!(table.reveal_token_state.is_active(), "window must be open");
+        let pending: Vec<GamePkHex> = table.reveal_token_state.pending_players.clone();
+        let phase = table.reveal_token_state.phase;
+        for pk_hex in pending {
+            if !table.reveal_seat_can_submit(&pk_hex) {
+                continue;
+            }
+            let player = players
+                .iter()
+                .find(|p| p.pk_hex == pk_hex)
+                .expect("pending player seated");
+            let assign = table
+                .reveal_token_state
+                .player_assignments
+                .get(&pk_hex)
+                .cloned()
+                .expect("assignment for pending player");
+            let cards: Vec<ElGamalCiphertext> = match phase {
+                RevealPhase::CommunityReveal => assign.community_card,
+                _ => assign.hand_card,
+            };
+            let mut tokens = Vec::new();
+            for ct in cards {
+                let token = ct.gen_reveal_token(&player.client.sk);
+                let proof = RevealTokenProof::prove(
+                    &player.client.sk,
+                    &player.client.pk,
+                    &ct,
+                    &token,
+                    &mut OsRng,
+                    &mut PoseidonFeltTranscript::new_domain(
+                        poker_protocol::transcript_domains::REVEAL_TOKEN_V3_POSEIDON,
+                    ),
+                );
+                tokens.push(poker_protocol::z_poker::protocol::RevealToken {
+                    encrypted_card: ct,
+                    proof,
+                    reveal_token: token,
+                    user_public_key: player.client.pk,
+                });
+            }
+            table
+                .submit_player_reveal_tokens(&pk_hex, tokens)
+                .unwrap_or_else(|e| panic!("{phase:?} submit failed for {pk_hex}: {e}"));
+            table.mark_player_reveal_complete(&pk_hex);
+        }
+    }
+
+    fn shuffle_and_deal(table: &mut Table, players: &[Player]) {
+        while table.shuffle_state.is_active() && !table.shuffle_state.pending_players.is_empty() {
+            let cur = table.shuffle_state.current_player_pk.clone().expect("shuffler");
+            let p = players.iter().find(|x| x.pk_hex == cur).expect("shuffler seated");
+            submit_real_shuffle(table, p);
+        }
+        table.advance_shuffle();
+    }
+
+    /// 弃牌 + 离桌 → 窗口自愈 → 整手中止退款 → 下一手发牌并结算。
+    #[test]
+    fn fold_then_leave_mid_hand_self_heals_and_next_hand_deals() {
+        let table_id = 9712u32;
+        let mut table = Table::new(table_id, "leave-mid-hand".to_string(), 10000, 9, String::new());
+        let players = seat_players(&mut table, 3);
+        table.mental_poker_game.encrypt_deck();
+
+        // ---- 第 1 手：开局、洗牌、发牌、翻前手牌揭示（三人份额都交齐）----
+        table.start_hand();
+        assert!(table.shuffle_state.is_active(), "shuffle opened");
+        shuffle_and_deal(&mut table, &players);
+        assert_eq!(table.reveal_token_state.phase, RevealPhase::HandReveal);
+        drive_reveal_phase(&mut table, &players);
+
+        // ---- 当前行动者弃牌，随即"离桌"：LEAVE_TABLE 处理在手牌进行中的
+        // 落点就是 fold + sitting_out（socket 断开，此后永不再提交任何份额）。
+        let turn_seat = table.turn().expect("betting started");
+        let leaver = table
+            .local_seats
+            .get(&turn_seat)
+            .unwrap()
+            .player
+            .as_ref()
+            .unwrap()
+            .pk_hex
+            .clone();
+        assert!(table.handle_fold(&leaver).is_some(), "fold accepted");
+        let leaver_hand_id = table.current_hand_id;
+        {
+            let seat = table.local_seats.get_mut(&turn_seat).unwrap();
+            seat.sitting_out = true;
+            seat.disconnected = true;
+        }
+        // 离桌者此刻仍是镜像窗口的成员（他的密钥层还在牌组聚合钥里）——
+        // 自愈的判据是"交不出"，不是"已弃牌"。
+        assert!(!table.reveal_seat_can_submit(&leaver), "leaver cannot submit anymore");
+
+        // ---- B/C 过牌进入翻牌圈，开出 CommunityReveal 窗口 ----
+        let mut guard = 0;
+        loop {
+            guard += 1;
+            assert!(guard < 50, "hand did not reach the flop window");
+            if table.reveal_token_state.is_active() {
+                break;
+            }
+            if table.round_state() == RoundState::Waiting || table.summary.hand_over {
+                panic!("hand ended before any post-flop window");
+            }
+            assert!(table.turn().is_some(), "betting must have an actor");
+            act_and_advance(&mut table, &players);
+        }
+        assert_eq!(table.reveal_token_state.phase, RevealPhase::CommunityReveal);
+        // 两层成员一致：游戏层等的就是镜像等的（含弃牌离桌者）。
+        let vm_pending = table
+            .vm_peek_reveal_view()
+            .map(|v| v.pending_pks)
+            .expect("live mirror");
+        let local_pending = table.reveal_token_state.pending_players.clone();
+        assert_eq!(
+            local_pending.len(),
+            vm_pending.len(),
+            "reveal window members must match the mirror byte-for-seat"
+        );
+        assert!(
+            local_pending.contains(&leaver),
+            "mirror still owes the departed contributor's share — the game layer may not drop it silently"
+        );
+
+        // ---- 可达者交完份额 → 窗口只剩交不出的人 → 升级 deadline。镜像才是
+        // 计时权威：它的 reveal deadline 还没到点，早期触发必须**什么都不做**
+        // （单方面踢人会两层分叉）。
+        drive_window_reachable_only(&mut table, &players);
+        assert!(
+            table.reveal_token_state.is_active()
+                && table.reveal_token_state.pending_players.contains(&leaver),
+            "mirror deadline not due yet: the window must stay intact, not be kicked locally"
+        );
+
+        // ---- 到点：镜像消费 deadline（踢未交份额座位 → 进入 reconstruct 收集），
+        // 游戏层跟着同一批踢除并开收集窗口。
+        table.vm_advance_test_clock(46_000);
+        table.reveal_token_state.timeout_start = Some(
+            std::time::Instant::now() - std::time::Duration::from_secs(46),
+        );
+        table.on_reveal_timeout();
+        assert!(
+            table.reconstruct_state.is_active,
+            "deadlocked window must escalate into reconstruct collection, got round={:?} reveal={:?}",
+            table.round_state(),
+            table.reveal_token_state.is_active()
+        );
+
+        // ---- reconstruct 也交不齐（离桌者不会回来，其余人不再提交）→
+        // 整手作废：退款、放锁、丢镜像、回 Waiting。
+        table.on_reconstruct_timeout();
+        assert_eq!(table.round_state(), RoundState::Waiting, "table back to Waiting");
+        assert!(!table.reveal_token_state.is_active(), "no stale reveal window");
+        assert!(!table.reconstruct_state.is_active, "no stale reconstruct window");
+        assert_eq!(table.pot(), 0, "pot refunded");
+        assert!(
+            table.vm_session.is_none(),
+            "the unprovable hand's mirror must be dropped, not carried into the next hand"
+        );
+        assert!(
+            crate::starknet::lock::hand_settlement_failed(leaver_hand_id),
+            "voided hand marked permanently failed so its pending leave release fires now, not at TTL"
+        );
+        for seat in table.local_seats.values() {
+            assert_eq!(seat.bet, 0, "street bets cleared");
+        }
+
+        // ---- 下一手：仍坐着的两人被登记进本手洗牌、发牌、打到摊牌并结算 ----
+        table.start_hand();
+        let shuffle_pks: Vec<GamePkHex> = table.shuffle_state.pending_players.clone();
+        assert_eq!(
+            shuffle_pks.len(),
+            2,
+            "the two still-seated players must be registered into THIS hand's shuffle \
+             (no 'no deal this hand' loop); leaver must be gone, got {shuffle_pks:?}"
+        );
+        assert!(
+            !shuffle_pks.contains(&leaver),
+            "departed seat cannot be a shuffle participant"
+        );
+        let remaining: Vec<GamePkHex> = shuffle_pks;
+        shuffle_and_deal(&mut table, &players);
+        for pk in &remaining {
+            let p = players.iter().find(|x| x.pk_hex == *pk).expect("seated");
+            let _ = p;
+            let hand = table
+                .mental_poker_game
+                .get_hand_encrypted(&*p.pk_hex)
+                .expect("cards dealt");
+            assert_eq!(hand.len(), 2, "both remaining players are dealt into hand 2");
+        }
+        drive_reveal_phase(&mut table, &players);
+
+        let mut steps = 0;
+        loop {
+            steps += 1;
+            assert!(steps < 200, "hand 2 did not terminate");
+            if table.reveal_token_state.is_active() {
+                let phase = drive_reveal_phase(&mut table, &players);
+                if phase == RevealPhase::ShowdownReveal {
+                    table.settle_hand();
+                    break;
+                }
+                continue;
+            }
+            if table.summary.hand_over || table.round_state() == RoundState::Waiting {
+                break;
+            }
+            if table.turn().is_some() {
+                act_and_advance(&mut table, &players);
+                continue;
+            }
+            break;
+        }
+        assert_eq!(
+            table.mental_poker_game.list_revealed_community_cards().len(),
+            5,
+            "hand 2 board completes"
+        );
+        assert!(
+            !table.summary.win_messages.is_empty(),
+            "hand 2 settles with a winner"
+        );
+    }
+
+    /// 局中离桌者被手尾清理踢掉后，重新入座的玩家必须被登记进下一次洗牌
+    /// （no-deal 死循环的第二半：`waiting_players` 每手 clear，档案丢了就再也
+    /// 回不来 —— 现在 `player_credentials` 兜住）。
+    #[test]
+    fn seated_player_without_registration_is_readded_to_next_shuffle() {
+        let table_id = 9713u32;
+        let mut table = Table::new(table_id, "reseat".to_string(), 10000, 9, String::new());
+        let players = seat_players(&mut table, 3);
+        assert_eq!(table.player_credentials.len(), 3, "join writes the ledger");
+        // 模拟"坐出一手再回来"：座位在、注册被开局清理摘掉。
+        table.mental_poker_game.leave_player(&*players[0].pk_hex).ok();
+        assert!(
+            !table
+                .mental_poker_game
+                .players
+                .contains_key(&*players[0].pk_hex),
+            "fixture: pk dropped"
+        );
+        table.start_preflop_shuffle();
+        assert!(
+            table
+                .mental_poker_game
+                .players
+                .contains_key(&*players[0].pk_hex),
+            "seated player must be re-registered from the credential ledger"
+        );
+        assert_eq!(
+            table.shuffle_state.pending_players.len(),
+            3,
+            "all three seated players shuffle this hand"
+        );
+    }
 }

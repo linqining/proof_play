@@ -163,3 +163,63 @@ fn refresh_from_vm_without_mirror_is_inert() {
     assert_eq!(t.round_state(), RoundState::PreFlop);
     assert_eq!(t.pot(), 123);
 }
+
+/// 大厅（RECEIVE_LOBBY_INFO）与牌桌快照（`to_client` → GET /api/tables/:id、
+/// TABLE_UPDATED）的盲注/买入必须同源。
+///
+/// 回归钉板：`summary.meta.small_blind/big_blind` 是复用语义字段——建桌时存
+/// 金额（limit/200、limit/100），`set_blinds` 之后被改写成交盲的**座位号**。
+/// 旧 `to_client` 直接下发这两个字段，于是「同一手开局前报 50/100、开局后报
+/// 座位号」，与大厅报的 50/100 永远对不上（客户端还把 bigBlind 当金额用于
+/// maxBuyIn 回退推导，Play.tsx:136 / Seat.tsx:403）。
+#[test]
+fn client_view_reports_blind_amounts_not_seat_positions() {
+    let mut t = make_table(40_105);
+    seat_fake(&mut t, 1, 2_000);
+    seat_fake(&mut t, 2, 2_000);
+    t.set_button(Some(1));
+    t.set_last_bb_seat(None);
+    t.set_blinds();
+
+    // 座位号语义仍归游戏逻辑（BB=2 座位、SB=1 座位）——语义不能被改坏。
+    assert_eq!(t.big_blind(), Some(2), "meta 字段仍是座位号（reveal 首行推导用）");
+    assert_eq!(t.small_blind(), Some(1));
+
+    // 下发口径 = 金额，且与大厅同源（socket/mod.rs get_current_tables）。
+    let view = t.to_client();
+    assert_eq!(view.small_blind, Some(50), "smallBlind = min_bet");
+    assert_eq!(view.big_blind, Some(100), "bigBlind = 2×min_bet");
+    assert_eq!((view.small_blind, view.big_blind), {
+        let (sb, bb) = t.blind_amounts();
+        (Some(sb as u32), Some(bb as u32))
+    });
+    assert_eq!(view.min_bet, 50);
+    assert_eq!(view.min_raise, 100);
+    assert_eq!(view.max_players, 9, "9 座：大厅与快照同值（UI 座位点）");
+    assert_eq!(view.min_buy_in, 1_000, "minBuyIn = max(min_bet×20, 1000)");
+    assert_eq!(view.max_buy_in, 10_000, "maxBuyIn = limit");
+    assert_eq!(t.min_buy_in(), view.min_buy_in);
+    assert_eq!(t.max_buy_in(), view.max_buy_in);
+}
+
+/// limit = 0 的桌（链上同步时 limit 可能未填）：maxBuyIn 回退到**大盲金额**×100。
+/// 旧实现乘的是 `meta.big_blind`，而 `set_blinds` 之后那是座位号 → 2 号座当成
+/// 2 筹码大盲，回退出 200 的荒谬上限。
+#[test]
+fn zero_limit_table_falls_back_to_big_blind_amount() {
+    let mut t = Table::new(40_106, "zero-limit".to_string(), 10_000, 9, String::new());
+    t.summary.limit = 0;
+    t.summary.min_bet = 20;
+    seat_fake(&mut t, 1, 2_000);
+    seat_fake(&mut t, 2, 2_000);
+    t.set_button(Some(1));
+    t.set_last_bb_seat(None);
+    t.set_blinds();
+
+    assert_eq!(t.big_blind(), Some(2), "meta 里是座位号（不是金额）");
+    assert_eq!(t.blind_amounts(), (20, 40));
+    assert_eq!(t.max_buy_in(), 40 * 100, "大盲金额 ×100");
+    assert_eq!(t.to_client().max_buy_in, 4_000);
+    assert_eq!(t.min_buy_in(), 1_000, "minBuyIn 下限 1000 生效");
+}
+

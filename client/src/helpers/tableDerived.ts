@@ -4,6 +4,7 @@
  * 盲注角色标注、底池赔率、跟注占余量、加注四档位。
  */
 import { Table } from '../types/game';
+import { tableSeatCount } from './seatLayout';
 
 export type BlindRole = 'btn' | 'sb' | 'bb';
 
@@ -18,9 +19,10 @@ export function blindRoles(table: Table): Record<number, BlindRole> {
   const button = table.button;
   if (!button) return roles;
 
-  // 座位环大小：客户端固定 5 座布局；若服务端下发更多座位则取最大座位号
+  // 座位环大小：与牌桌座位环同源（helpers/seatLayout），取服务端 maxPlayers，
+  // 并按快照里实际出现的最大号位兜底，避免环长算短导致盲注绕错座位。
   const maxPlayers = Math.max(
-    5,
+    tableSeatCount(table.maxPlayers),
     button,
     ...Object.keys(table.seats).map(Number),
   );

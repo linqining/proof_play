@@ -12,6 +12,10 @@ pub const TABLE_LEFT: &str = "TABLE_LEFT";
 pub const LEAVE_DEFERRED: &str = "LEAVE_DEFERRED";
 pub const TABLES_UPDATED: &str = "TABLES_UPDATED";
 pub const TABLE_UPDATED: &str = "TABLE_UPDATED";
+/// 进桌回执（只发给加入的那条 socket）：载荷与 [`TABLE_UPDATED`] 同源
+/// `{ table, message, from }`，客户端 `TableJoinedPayload` 用它做首次
+/// `setCurrentTable` + 公共牌补齐（client/src/context/game/useGameSocket.ts:289）。
+pub const TABLE_JOINED: &str = "TABLE_JOINED";
 pub const TABLE_MESSAGE: &str = "TABLE_MESSAGE";
 pub const REBUY: &str = "REBUY";
 pub const SIT_DOWN: &str = "SIT_DOWN";

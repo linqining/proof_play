@@ -1,7 +1,8 @@
 import styled from 'styled-components';
 
-const TRACK_COLOR = 'rgba(245, 242, 234, 0.28)';
-const THUMB_COLOR = '#f5f2ea';
+const TRACK_COLOR = 'rgba(203, 213, 225, 0.85)';
+const THUMB_COLOR = '#3B82F6';
+const FOCUS_RING = 'rgba(59, 130, 246, 0.45)';
 
 export const BetSliderInput = styled.input`
   width: 100%;
@@ -13,15 +14,15 @@ export const BetSliderInput = styled.input`
 
   /* 下注是资金操作：键盘焦点必须可见（此前的 outline:none 无替代样式） */
   &:focus-visible::-webkit-slider-thumb {
-    box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.5);
+    box-shadow: 0 0 0 3px ${FOCUS_RING};
   }
 
   &:focus-visible::-moz-range-thumb {
-    box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.5);
+    box-shadow: 0 0 0 3px ${FOCUS_RING};
   }
 
   &:focus-visible::-ms-thumb {
-    box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.5);
+    box-shadow: 0 0 0 3px ${FOCUS_RING};
   }
 
   &::-webkit-slider-runnable-track {
@@ -38,10 +39,11 @@ export const BetSliderInput = styled.input`
     width: 1.5rem;
     height: 1.5rem;
     background: ${THUMB_COLOR};
-    border: 0;
+    border: 2px solid #fff;
     border-radius: 40px;
     cursor: pointer;
     -webkit-appearance: none;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
   }
 
   &:focus-visible::-webkit-slider-runnable-track {
@@ -61,9 +63,10 @@ export const BetSliderInput = styled.input`
     width: 1.5rem;
     height: 1.5rem;
     background: ${THUMB_COLOR};
-    border: 0;
+    border: 2px solid #fff;
     border-radius: 40px;
     cursor: pointer;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
   }
 
   &::-ms-track {

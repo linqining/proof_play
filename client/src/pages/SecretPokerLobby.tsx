@@ -1,265 +1,442 @@
-import { useContext } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
+import { ListChecks, Store } from 'lucide-react';
 import { useGlobalContext } from '../context/global/globalContext';
 import { useContentContext } from '../context/content/contentContext';
 import { useModalContext } from '../context/modal/modalContext';
 import authContext from '../context/auth/authContext';
+import socketContext from '../context/websocket/socketContext';
 import Text from '../components/typography/Text';
 import { PlayerName } from '../components/game/PlayerName';
 import UnclaimedFundsBanner from '../components/funds/UnclaimedFundsBanner';
+import TableCard from '../components/lobby/TableCard';
+import { LobbyEmpty, LobbySkeleton } from '../components/lobby/LobbyStates';
+import { api } from '../api/secretPokerClient';
+import {
+  STAKE_LEVELS,
+  lobbyTotals,
+  matchesStakeLevel,
+  type StakeLevel,
+} from '../helpers/lobbyDerived';
+import { useTableProofs } from '../hooks/useTableProofs';
+import { logger } from '../helpers/logger';
+import type { LobbyTableSummary } from '../types/game';
 
-/* ===== Styled Components ===== */
+/**
+ * 大厅（/lobby）· 方案 C「玻璃实验室」
+ * ------------------------------------------------------------------
+ * 视觉语言整块换到 design/proofplay-site 那一套（aurora 底 + glass 卡 +
+ * Sora 标题 + 冰蓝主色），不再消费 theme.ts 里留给旧界面的纸质槽位；
+ * 令牌全部走 styles/Global.ts 暴露的 --pp-* 与 .pp-* 工具类。
+ *
+ * 数据来源仍是真实链路，没有任何写死的桌数/席位/时长：
+ *   桌列表   ← socket RECEIVE_LOBBY_INFO / TABLES_UPDATED → globalContext.tables
+ *   买入区间 ← 摘要自带 minBuyIn/maxBuyIn；旧构建按桌补拉 GET /api/tables/:id
+ *   证明状态 ← GET /api/tables/:id/history + .../hands/:seq/proof（hooks/useTableProofs）
+ *   座位点数 ← helpers/seatLayout.tableSeatCount(table.maxPlayers)（不硬编码 5/9）
+ * 缺字段一律显示占位「—」，绝不编一个数。
+ */
 
-const PageWrapper = styled.div`
+/* ===== 数据收口 ===== */
+
+const num = (v: unknown): number | null =>
+  typeof v === 'number' && Number.isFinite(v) ? v : null;
+
+/**
+ * socket 的 tables 是 unknown[]（服务端 TableSummary，camelCase）。
+ * 逐字段收口，不按位置猜；缺字段的旧构建也不炸。
+ */
+function toLobbyTables(raw: unknown[] | null | undefined): LobbyTableSummary[] {
+  return (raw ?? [])
+    .filter((t): t is Record<string, unknown> => typeof t === 'object' && t !== null)
+    .map((t) => ({
+      id: num(t.id) ?? NaN,
+      name: typeof t.name === 'string' && t.name ? t.name : undefined,
+      maxPlayers: num(t.maxPlayers) ?? undefined,
+      currentNumberPlayers: num(t.currentNumberPlayers) ?? undefined,
+      smallBlind: num(t.smallBlind) ?? undefined,
+      bigBlind: num(t.bigBlind) ?? undefined,
+      minBuyIn: num(t.minBuyIn) ?? undefined,
+      maxBuyIn: num(t.maxBuyIn) ?? undefined,
+      limit: num(t.limit) ?? undefined,
+      closed: typeof t.closed === 'boolean' ? t.closed : undefined,
+    }))
+    .filter((t) => Number.isFinite(t.id))
+    .sort((a, b) => a.id - b.id);
+}
+
+/* ===== 版式（glass-lab） ===== */
+
+const Page = styled.div`
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: flex-end;
-  background: ${({ theme }) => theme.colors.fontColorLight};
   /* 顶部避让吸顶导航栏（theme.other.navHeight） */
-  padding: calc(${({ theme }) => theme.other.navHeight} + 0.75rem) 1.5rem 2rem;
+  padding: calc(${({ theme }) => theme.other.navHeight} + 1rem) 1.5rem 2.5rem;
+  background: var(--pp-neutral-50);
+  color: var(--pp-ink);
+  font-family: var(--pp-font-body);
 
   @media screen and (max-width: 468px) {
     padding: calc(${({ theme }) => theme.other.navHeight} + 0.5rem) 1rem 2rem;
   }
+`;
 
-  @media screen and (max-width: 900px) and (max-height: 450px) and (orientation: landscape) {
-    justify-content: center;
+const Inner = styled.div`
+  width: 100%;
+  max-width: 1120px;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+`;
+
+const BannerSlot = styled.div`
+  width: 100%;
+
+  &:empty {
+    margin: 0;
   }
 `;
 
-const WelcomeHeading = styled.h2`
-  font-family: 'Inter', -apple-system, sans-serif;
-  font-size: 1.6rem;
+const Masthead = styled.section`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.7rem 1rem;
+  border-radius: var(--pp-radius-full);
+  background: var(--pp-glass);
+  backdrop-filter: blur(16px) saturate(1.15);
+  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+  border: 1px solid var(--pp-glass-border);
+  box-shadow: var(--pp-shadow-glass);
+`;
+
+const Greeting = styled.span`
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  color: var(--pp-ink-muted);
+
+  strong {
+    font-family: var(--pp-font-heading);
+    font-weight: 600;
+    color: var(--pp-ink);
+  }
+`;
+
+const Heading = styled.header`
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+`;
+
+const TitleBlock = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+`;
+
+const H1 = styled.h1`
+  margin: 0;
+  font-family: var(--pp-font-heading);
+  font-size: 1.75rem;
   font-weight: 700;
-  text-align: center;
-  color: ${({ theme }) => theme.colors.fontColorDark};
-  margin: 2rem auto;
   letter-spacing: -0.02em;
-
-  span {
-    background: ${({ theme }) => theme.colors.primaryCta};
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-  }
+  color: var(--pp-ink);
 
   @media screen and (max-width: 468px) {
-    font-size: 1.3rem;
-  }
-
-  @media screen and (max-width: 900px) and (max-height: 450px) and (orientation: landscape) {
-    display: none;
+    font-size: 1.4rem;
   }
 `;
 
-const MenuGrid = styled.div`
-  margin: 0 0 auto 0;
+const Lead = styled.p`
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.55;
+  color: var(--pp-ink-muted);
+  max-width: 52ch;
+`;
+
+const Totals = styled.dl`
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  margin: 0;
+  padding: 0.5rem 0.9rem;
+  border-radius: var(--pp-radius-md);
+  background: var(--pp-glass);
+  border: 1px solid var(--pp-glass-border);
+
+  div {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+  }
+
+  dt {
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--pp-ink-faint);
+  }
+
+  dd {
+    margin: 0;
+    font-family: var(--pp-font-heading);
+    font-variant-numeric: tabular-nums;
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--pp-ink);
+  }
+
+  @media screen and (max-width: 468px) {
+    width: 100%;
+    justify-content: space-between;
+  }
+`;
+
+const FilterBar = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border-radius: var(--pp-radius-full);
+  background: var(--pp-glass);
+  border: 1px solid var(--pp-glass-border);
+  box-shadow: var(--pp-shadow-glass);
+`;
+
+const FilterLabel = styled.span`
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--pp-ink-faint);
+  padding: 0 6px 0 8px;
+`;
+
+const FilterButton = styled.button<{ $active: boolean }>`
+  appearance: none;
+  cursor: pointer;
+  font-family: var(--pp-font-heading);
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 5px 12px;
+  border-radius: var(--pp-radius-full);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--pp-ink-muted);
+  transition:
+    background-color var(--pp-dur-fast) var(--pp-ease),
+    color var(--pp-dur-fast) var(--pp-ease);
+
+  &:hover {
+    color: var(--pp-primary-700);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--pp-primary-700);
+    outline-offset: 2px;
+  }
+
+  ${({ $active }) =>
+    $active
+      ? `
+    background: rgba(59, 130, 246, 0.12);
+    border-color: rgba(59, 130, 246, 0.32);
+    color: var(--pp-primary-700);
+  `
+      : ''}
+`;
+
+const Grid = styled.ul`
+  list-style: none;
+  margin: 0;
+  padding: 0;
   display: grid;
-  justify-content: center;
-  align-content: center;
-  grid-template-columns: repeat(2, minmax(250px, auto));
-  grid-template-rows: repeat(2, minmax(250px, auto));
-  grid-gap: 1.5rem;
-  max-width: 600px;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 1rem;
+`;
 
-  @media screen and (max-width: 900px) and (max-height: 450px) and (orientation: landscape) {
-    grid-template-columns: repeat(4, 140px);
-    grid-template-rows: repeat(1, minmax(140px, auto));
-    grid-gap: 1rem;
-  }
+const SectionTitle = styled.h2`
+  margin: 0 0 0.6rem;
+  font-family: var(--pp-font-heading);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--pp-ink-faint);
+`;
 
-  @media screen and (max-width: 590px) and (max-height: 420px) and (orientation: landscape) {
-    grid-template-columns: repeat(4, 120px);
-    grid-template-rows: repeat(1, minmax(120px, auto));
-    grid-gap: 1rem;
-  }
+const SecondaryGrid = styled.div`
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
 
   @media screen and (max-width: 468px) {
-    grid-template-columns: repeat(1, auto);
-    grid-template-rows: repeat(4, auto);
-    grid-gap: 1rem;
+    grid-template-columns: minmax(0, 1fr);
   }
 `;
 
-/* button 而非 div onClick：键盘/读屏用户也能进入游戏（WCAG 2.1.1）。
-   reset 浏览器默认按钮样式以保持原视觉。 */
-const MenuCard = styled.button`
+const SecondaryCard = styled.button`
   appearance: none;
   display: flex;
   flex-direction: column;
-  justify-content: flex-start;
-  align-items: center;
-  text-align: center;
+  align-items: flex-start;
+  text-align: left;
   font-family: inherit;
   cursor: pointer;
-  background: ${({ theme }) => theme.colors.lightestBg};
-  border: 1px solid ${({ theme }) => theme.colors.borderSubtle};
-  border-radius: ${({ theme }) => theme.radius.sm};
-  padding: 1.5rem 2rem;
-  box-shadow: none;
+  gap: 4px;
+  padding: 1rem 1.1rem;
+  border-radius: var(--pp-radius-lg);
+  background: var(--pp-glass);
+  backdrop-filter: blur(16px) saturate(1.15);
+  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+  border: 1px solid var(--pp-glass-border);
+  box-shadow: var(--pp-shadow-glass);
   transition:
-    border-color 0.35s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.35s cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    transform var(--pp-dur-fast) var(--pp-ease),
+    border-color var(--pp-dur-fast) var(--pp-ease),
+    box-shadow var(--pp-dur-fast) var(--pp-ease);
 
-  &,
-  & > * {
-    user-select: none;
-    -moz-user-select: none;
-    -khtml-user-select: none;
-    -webkit-user-select: none;
-    -o-user-select: none;
+  h3 {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 0;
+    font-family: var(--pp-font-heading);
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--pp-ink);
+
+    svg {
+      color: var(--pp-primary);
+    }
   }
 
   &:hover {
-    border-color: rgba(11, 107, 69, 0.4);
-    transform: translateY(-3px);
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.08);
+    transform: translateY(-2px);
+    border-color: rgba(59, 130, 246, 0.35);
+    box-shadow: var(--pp-shadow-glass-strong);
   }
 
-  h3 {
-    font-family: 'Inter', -apple-system, sans-serif;
-    font-size: 1rem;
-    font-weight: 700;
-    color: ${({ theme }) => theme.colors.secondaryCta};
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    margin: 0;
-    word-wrap: break-word;
+  &:focus-visible {
+    outline: 2px solid var(--pp-primary-700);
+    outline-offset: 2px;
   }
 
-  img {
-    margin: 1rem;
-    width: 75%;
-    max-width: 170px;
-    height: auto;
-    opacity: 0.9;
-  }
-
-  @media screen and (min-width: 648px) {
-    font-size: 3rem;
-  }
-
-  @media screen and (max-width: 648px) {
-    padding: 0.5rem;
-  }
-
-  @media screen and (max-width: 468px) {
-    flex-direction: row;
-    justify-content: space-between;
-    border-radius: 90px 40px 40px 90px;
-    padding: 0 1rem 0 0;
-
-    h3 {
-      text-align: right;
-      margin: 0 1rem;
-      font-size: 0.9rem;
-    }
-
-    img {
-      max-width: 80px;
-      margin: 0;
+  @media (prefers-reduced-motion: reduce) {
+    &:hover {
+      transform: none;
     }
   }
 `;
 
+const SecondaryDesc = styled.p`
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--pp-ink-muted);
+`;
 
-/* 大厅菜单图形（design/client C2 改动 #1）：人物 PNG → 牌面字面。
-   A♠ K♠ Q♠ J♠ 与牌桌稿同一套符号——零图片、零加载、零版权资产。 */
-const CardFaceWrap = styled.span<{ $red: boolean }>`
-  display: inline-flex;
-  flex-direction: column;
+const Meta = styled.footer`
+  display: flex;
   align-items: center;
   justify-content: center;
-  width: 120px;
-  height: 128px;
-  margin: 1rem;
-  background: ${({ theme }) => theme.colors.lightestBg};
-  border: 1px solid ${({ theme }) => theme.colors.borderMuted};
-  border-radius: 6px;
-  box-shadow: ${({ theme }) => theme.other.cardDropShadow};
-  color: ${({ $red, theme }) => ($red ? theme.colors.danger : theme.colors.fontColorDark)};
-  flex: none;
-
-  @media screen and (max-width: 468px) {
-    width: 64px;
-    height: 72px;
-    margin: 0.4rem;
-    .rank {
-      font-size: 1.5rem;
-    }
-    .suit {
-      font-size: 1.1rem;
-    }
-  }
-`;
-const CardRank = styled.span`
-  font-family: ${({ theme }) => theme.fonts.fontFamilySansSerif};
-  font-variant-numeric: tabular-nums;
-  font-size: 2.6rem;
-  font-weight: 700;
-  line-height: 1;
-`;
-const CardSuit = styled.span`
-  font-size: 1.8rem;
-  line-height: 1.15;
-`;
-
-const CardDesc = styled.p`
-  margin: 0.25rem 0 0;
-  font-size: 0.8rem;
-  color: ${({ theme }) => theme.colors.mutedText};
-  line-height: 1.5;
-`;
-
-const CardFoot = styled.span`
-  font-family: ${({ theme }) => theme.fonts.fontFamilySansSerif};
-  font-size: 9.5px;
+  gap: 8px;
+  margin-top: 0.5rem;
+  font-size: 10px;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: ${({ theme }) => theme.colors.success};
-  border-top: 1px solid ${({ theme }) => theme.colors.borderSubtle};
-  margin-top: 0.75rem;
-  padding-top: 0.55rem;
-  width: 100%;
+  color: var(--pp-ink-faint);
+
+  @media screen and (min-width: 900px) {
+    justify-content: flex-start;
+  }
 `;
 
-const LobbyMeta = styled.div`
-  margin-top: 1.5rem;
-  text-align: center;
-  font-family: ${({ theme }) => theme.fonts.fontFamilySansSerif};
-  font-size: 9.5px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: ${({ theme }) => theme.colors.softerText};
+const LiveDot = styled.span<{ $on: boolean }>`
+  width: 7px;
+  height: 7px;
+  border-radius: var(--pp-radius-full);
+  /* 连接态不是「已验证」，用主色而非验证绿（语义纪律） */
+  background: ${({ $on }) => ($on ? 'var(--pp-primary)' : 'var(--pp-neutral-300)')};
 `;
-
-const MenuCardFace: React.FC<{ rank: string; suit: string; red?: boolean }> = ({ rank, suit, red }) => (
-  <CardFaceWrap $red={!!red} aria-hidden>
-    <CardRank className="rank">{rank}</CardRank>
-    <CardSuit className="suit">{suit}</CardSuit>
-  </CardFaceWrap>
-);
 
 /* ===== Component ===== */
 
 export default function Lobby() {
   const navigate = useNavigate();
-  const { userName } = useGlobalContext();
-  const { getLocalizedString } = useContentContext();
+  const { userName, tables } = useGlobalContext();
+  const { getLocalizedString: t } = useContentContext();
   const { openModal, closeModal } = useModalContext();
   const { isLoggedIn, walletAddress } = useContext(authContext)!;
+  const { isConnected } = useContext(socketContext)!;
   const hasWallet = !!walletAddress;
 
-  const requireAuthAndNavigate = () => {
+  const lobbyTables = useMemo(() => toLobbyTables(tables), [tables]);
+  const [level, setLevel] = useState<StakeLevel>('all');
+  const visible = useMemo(
+    () => lobbyTables.filter((tb) => matchesStakeLevel(tb, level)),
+    [lobbyTables, level],
+  );
+  const totals = useMemo(() => lobbyTotals(lobbyTables), [lobbyTables]);
+  const proofStats = useTableProofs(useMemo(() => lobbyTables.map((tb) => tb.id), [lobbyTables]));
+
+  /* 买入区间：新服务端在桌台摘要里就带 minBuyIn/maxBuyIn；旧构建只在下发的
+     牌桌快照里有 → 按桌补拉一次 GET /api/tables/:id。拉不到就显示「—」。 */
+  const [buyInDetail, setBuyInDetail] = useState<
+    Record<number, { min: number | null; max: number | null }>
+  >({});
+  const requestedRef = useRef<Set<number>>(new Set());
+
+  useEffect(() => {
+    const missing = lobbyTables.filter(
+      (tb) =>
+        (tb.minBuyIn == null || tb.maxBuyIn == null) &&
+        buyInDetail[tb.id] === undefined &&
+        !requestedRef.current.has(tb.id),
+    );
+    if (missing.length === 0) return;
+    missing.forEach((tb) => requestedRef.current.add(tb.id));
+
+    // 注意：不要在 cleanup 里丢弃结果。dev 的 StrictMode 会双挂载，若按
+    // 「卸载即作废」处理，第一次挂载拉到的快照会被扔掉、第二次又被
+    // requestedRef 挡住，买入区间就永远停在「—」。这里只在真正失败/成功时
+    // 合并进 state（对已卸载组件的 setState 在 React 18 是无害的空操作）。
+    void Promise.all(
+      missing.map(async (tb) => {
+        try {
+          const snap = await api.getTableSnapshot(tb.id);
+          return [tb.id, { min: num(snap?.minBuyIn), max: num(snap?.maxBuyIn) }] as const;
+        } catch (err) {
+          logger.warn('[Lobby] buy-in snapshot failed for table', tb.id, err);
+          return [tb.id, { min: null, max: null }] as const;
+        }
+      }),
+    ).then((pairs) => {
+      setBuyInDetail((prev) => {
+        const next = { ...prev };
+        pairs.forEach(([id, val]) => {
+          next[id] = val;
+        });
+        return next;
+      });
+    });
+  }, [lobbyTables, buyInDetail]);
+
+  const joinTable = (tableId: number) => {
     if (!isLoggedIn && !hasWallet) {
       openModal(
-        () => <Text textAlign="center">{getLocalizedString('game_login-required_text')}</Text>,
-        getLocalizedString('login_page-header_txt'),
-        getLocalizedString('navbar-login_btn'),
+        () => <Text textAlign="center">{t('game_login-required_text')}</Text>,
+        t('login_page-header_txt'),
+        t('navbar-login_btn'),
         () => {
           closeModal();
           navigate('/', { state: { showLogin: true } });
@@ -267,60 +444,138 @@ export default function Lobby() {
       );
       return;
     }
-    navigate('/play');
+    navigate('/play', { state: { tableId } });
   };
 
+  /**
+   * 列表尚未到达 = 骨架屏（socket 还没连上，或连上了还没收到
+   * RECEIVE_LOBBY_INFO）。连上且服务端确实一张桌都没有 = 空态。
+   * 两者分开，才不会出现「断线时谎称没有桌」。
+   */
+  const waitingForList = !isConnected || tables === null;
+  const levelLabel = t(`lobby_filter-${level}`);
+
   return (
-    <PageWrapper>
-      <UnclaimedFundsBanner />
-      <WelcomeHeading>
-        {getLocalizedString('main_page-salutation')}{' '}
-        <span><PlayerName name={userName ?? getLocalizedString('main_page-guest-name')} />!</span>
-      </WelcomeHeading>
+    <Page className="pp-bg-aurora">
+      <Inner>
+        <BannerSlot>
+          <UnclaimedFundsBanner />
+        </BannerSlot>
 
-      <MenuGrid>
-        <MenuCard type="button" onClick={requireAuthAndNavigate}>
-          <MenuCardFace rank="A" suit="♠" />
-          <h3>{getLocalizedString('main_page-join_table').toUpperCase()}</h3>
-          <CardDesc>{getLocalizedString('lobby_desc-join_table')}</CardDesc>
-          <CardFoot>{getLocalizedString('lobby_foot-join_table')}</CardFoot>
-        </MenuCard>
+        {/* 会话条：只留「你是谁」。品牌名/Logo 与钱包地址胶囊已由上方 Navbar 承担，
+            这里再重复一遍 ProofPlay Poker 会让首屏出现两块同一身份。 */}
+        <Masthead>
+          <Greeting>
+            {t('main_page-salutation')}{' '}
+            <strong>
+              <PlayerName name={userName ?? t('main_page-guest-name')} />
+            </strong>
+          </Greeting>
+        </Masthead>
 
-        <MenuCard type="button" onClick={requireAuthAndNavigate}>
-          <MenuCardFace rank="K" suit="♠" />
-          <h3>{getLocalizedString('main_page-quick_game').toUpperCase()}</h3>
-          <CardDesc>{getLocalizedString('lobby_desc-quick_game')}</CardDesc>
-          <CardFoot>{getLocalizedString('lobby_foot-quick_game')}</CardFoot>
-        </MenuCard>
+        <Heading>
+          <TitleBlock>
+            <H1 className="pp-font-heading">{t('lobby_tables-heading')}</H1>
+            <Lead>{t('lobby_tables-subtitle')}</Lead>
+          </TitleBlock>
 
-        <MenuCard
-          type="button"
-          onClick={() => {
-            openModal(
-              () => (
-                <Text textAlign="center">
-                  {getLocalizedString('main_page-modal_text')}
-                </Text>
-              ),
-              getLocalizedString('main_page-modal_heading'),
-              getLocalizedString('main_page-modal_button_text'),
-            );
-          }}
-        >
-          <MenuCardFace rank="Q" suit="♥" red />
-          <h3>{getLocalizedString('main_page-open_shop').toUpperCase()}</h3>
-          <CardDesc>{getLocalizedString('lobby_desc-open_shop')}</CardDesc>
-          <CardFoot>{getLocalizedString('lobby_foot-open_shop')}</CardFoot>
-        </MenuCard>
+          <Totals>
+            <div>
+              <dt>{t('lobby_totals-open')}</dt>
+              <dd className="pp-num">{totals.open}</dd>
+            </div>
+            <div>
+              <dt>{t('lobby_totals-seated')}</dt>
+              <dd className="pp-num">{totals.seated}</dd>
+            </div>
+          </Totals>
+        </Heading>
 
-        <MenuCard type="button" onClick={() => navigate('/game-rules')}>
-          <MenuCardFace rank="J" suit="♣" />
-          <h3>{getLocalizedString('main_page-open_rules').toUpperCase()}</h3>
-          <CardDesc>{getLocalizedString('lobby_desc-open_rules')}</CardDesc>
-          <CardFoot>{getLocalizedString('lobby_foot-open_rules')}</CardFoot>
-        </MenuCard>
-      </MenuGrid>
-      <LobbyMeta>{getLocalizedString('lobby_meta-connected')} · {window.location.host}</LobbyMeta>
-    </PageWrapper>
+        <FilterBar role="group" aria-label={t('lobby_filter-label')}>
+          <FilterLabel>{t('lobby_filter-label')}</FilterLabel>
+          {STAKE_LEVELS.map((l) => (
+            <FilterButton
+              key={l}
+              type="button"
+              role="tab"
+              aria-selected={l === level}
+              $active={l === level}
+              onClick={() => setLevel(l)}
+            >
+              {t(`lobby_filter-${l}`)}
+            </FilterButton>
+          ))}
+        </FilterBar>
+
+        {waitingForList ? (
+          <Grid aria-busy="true" aria-label={t('lobby_tables-loading')}>
+            <LobbySkeleton count={3} />
+          </Grid>
+        ) : lobbyTables.length === 0 ? (
+          <LobbyEmpty
+            title={t('lobby_tables-empty')}
+            desc={t('lobby_empty-desc')}
+            actionLabel={t('lobby_empty-back-home')}
+            onAction={() => navigate('/')}
+          />
+        ) : visible.length === 0 ? (
+          <LobbyEmpty
+            title={t('lobby_empty-filtered-title').replace('{level}', levelLabel)}
+            desc={t('lobby_empty-filtered-desc')}
+            actionLabel={t('lobby_empty-filtered-clear')}
+            onAction={() => setLevel('all')}
+          />
+        ) : (
+          <Grid aria-live="polite">
+            {visible.map((tb, i) => (
+              <TableCard
+                key={tb.id}
+                table={tb}
+                index={i}
+                detail={buyInDetail[tb.id]}
+                proof={proofStats[tb.id]}
+                onJoin={joinTable}
+              />
+            ))}
+          </Grid>
+        )}
+
+        <section>
+          <SectionTitle className="pp-font-heading">{t('lobby_secondary-heading')}</SectionTitle>
+          <SecondaryGrid>
+            <SecondaryCard
+              type="button"
+              onClick={() => {
+                openModal(
+                  () => <Text textAlign="center">{t('main_page-modal_text')}</Text>,
+                  t('main_page-modal_heading'),
+                  t('main_page-modal_button_text'),
+                );
+              }}
+            >
+              <h3>
+                <Store size={15} />
+                {t('main_page-open_shop')}
+              </h3>
+              <SecondaryDesc>{t('lobby_desc-open_shop')}</SecondaryDesc>
+            </SecondaryCard>
+
+            <SecondaryCard type="button" onClick={() => navigate('/game-rules')}>
+              <h3>
+                <ListChecks size={15} />
+                {t('main_page-open_rules')}
+              </h3>
+              <SecondaryDesc>{t('lobby_desc-open_rules')}</SecondaryDesc>
+            </SecondaryCard>
+          </SecondaryGrid>
+        </section>
+
+        <Meta>
+          <LiveDot $on={isConnected} />
+          {isConnected ? t('lobby_meta-live') : t('lobby_meta-offline')} ·{' '}
+          {window.location.host}
+        </Meta>
+      </Inner>
+    </Page>
   );
 }

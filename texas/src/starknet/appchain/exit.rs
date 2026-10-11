@@ -80,6 +80,10 @@ impl SettlementExit {
 pub struct AppchainSettleReceipt {
     /// settle 操作的帧链序号（proven 水位推进依据）。
     pub settle_op_index: u64,
+    /// settle 帧的 sequencer 签名帧哈希（WAL 内可重放核验的 durable 标识；
+    /// [`poker_appchain::soft_confirm::SignedFrame::hash`] 派生）。帧序列化
+    /// 失败时为 None——不影响结算本身（软确认帧已落地）。
+    pub settle_frame_hash: Option<[u8; 32]>,
     /// 手绑定（REAL = 归档 batch_digest；PLAY = 派生域摘要）。
     /// bin 构建当前无读取方（观测/审计字段 + 场景测试断言）。
     #[allow(dead_code)]
@@ -239,6 +243,7 @@ pub(super) fn settle_from_projection(
     );
     Ok(AppchainSettleReceipt {
         settle_op_index: frame.frame.index,
+        settle_frame_hash: frame.hash().ok(),
         hand_binding,
         proven,
         batch_root,

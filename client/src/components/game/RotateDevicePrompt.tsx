@@ -20,10 +20,14 @@ const Wrapper = styled.div`
     word-break: break-all;
   }
 
-  /* Show on portrait phones (the table needs landscape room) and on
-     very narrow landscape windows where the 5-seat table would not
-     fit comfortably. */
-  @media screen and (orientation: portrait), (max-height: 480px) and (orientation: landscape) {
+  /* Show on portrait PHONES only (the table needs landscape room at that
+     size) and on very short landscape windows where the table would not fit.
+     A wide-but-tall window (desktop split-screen, 669×700 browser, a rotated
+     tablet) is NOT a phone: blocking it with a stub made the table simply
+     unplayable there, while the felt FIT model already scales the layout to
+     any viewport. Mirror this exact condition in Play.tsx's runtime gate. */
+  @media screen and (orientation: portrait) and (max-width: 479px),
+    (max-height: 480px) and (orientation: landscape) {
     display: flex;
     flex-direction: column;
     align-items: center;

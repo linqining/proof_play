@@ -8,6 +8,7 @@ mod socket;
 mod relayer;
 mod starknet;
 mod dev_bot;
+mod withdrawal;
 
 use std::collections::HashMap;
 use axum::response::IntoResponse;
@@ -23,8 +24,35 @@ use handlers::AppState;
 use models::Database;
 use pokergame::table::Table;
 
-#[tokio::main]
-async fn main() -> std::io::Result<()> {
+/// 运行时线程栈（字节）。
+///
+/// 为什么必须显式设置：`#[tokio::main]` 给 worker/blocking 线程的默认栈是 2 MiB，
+/// 而 `TEXAS_PROVER_MODE=dev` 下证明器在**本进程**里跑（STWO/FRI
+/// `prove_ex:Composition` 是深递归、栈密集型）。2026-10-09 本地三 bot 长跑实测：
+/// 牌局一进 Showdown 就
+/// `thread '<unknown>' (…) has overflowed its stack` → `fatal runtime error:
+/// stack overflow, aborting` → **整个服务进程 SIGABRT**，一手牌打死一台服务器
+/// （表现是"摊牌后无结算、日志冻结"，极易被误判成牌桌死锁）。
+/// 递归深度由证明规格决定，不是可以靠改写调用链绕开的堆问题，所以这里给足栈：
+/// 32 MiB 覆盖 9-max 摊牌证明的峰值；栈空间按需提交，不转化为常驻 RSS。
+///
+/// ⚠ 这条 builder **管不到**裸 `std::thread::spawn` 出来的线程——
+/// poker_appchain 的 pipeline 出证线程就是这种（zchain/poker-appchain/src/
+/// pipeline.rs:362），同日实测跑到第 13 手时仍在 `thread '<unknown>'` 上溢出栈
+/// 并 abort 全进程。进程环境必须另设 `RUST_MIN_STACK`（std 在每次 spawn 时读，
+/// 见 `.env.smoke` 里的 67108864），本常量只保证 tokio 侧的下限。
+const THREAD_STACK_BYTES: usize = 32 * 1024 * 1024;
+
+fn main() -> std::io::Result<()> {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .thread_stack_size(THREAD_STACK_BYTES)
+        .enable_all()
+        .build()
+        .expect("tokio runtime with prover-sized thread stacks");
+    runtime.block_on(run())
+}
+
+async fn run() -> std::io::Result<()> {
     dotenv::dotenv().ok();
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -122,12 +150,11 @@ async fn main() -> std::io::Result<()> {
             gs.tables
                 .values()
                 .map(|t| {
-                    (
-                        t.summary.id,
-                        t.max_players(),
-                        t.summary.meta.small_blind as u64,
-                        t.summary.meta.big_blind as u64,
-                    )
+                    // 上链锚定的是盲注**金额**（唯一口径 `Table::blind_amounts`）——
+                    // meta 的小盲/大盲字段建桌时是金额、`set_blinds` 之后是座位号，
+                    // 直接读它会在别的时点上锚错。
+                    let (small_blind, big_blind) = t.blind_amounts();
+                    (t.summary.id, t.max_players(), small_blind, big_blind)
                 })
                 .collect()
         };
@@ -174,6 +201,12 @@ async fn main() -> std::io::Result<()> {
         .route("/games/:game_id/join", routing::post(handlers::join_game))
         .route("/games/:game_id/action", routing::post(handlers::player_action))
         .route("/games/:game_id/reveal-token", routing::post(handlers::submit_reveal_token));
+    // 出金（money-OUT）通道：买入的镜像半环。鉴权同其余端点（x-auth-token），
+    // 余额权威 = appchain note 账（与 /api/auth 的 chipsAmount 同口径）。
+    api_routes = api_routes
+        .route("/withdrawal/request", routing::post(withdrawal::request_withdrawal))
+        .route("/withdrawal/:id", routing::get(withdrawal::get_withdrawal))
+        .route("/withdrawals", routing::get(withdrawal::list_withdrawals));
     // audit #9：dev bot 是联调工具，release 构建默认不暴露匿名路由；
     // debug 构建（本地 cargo run）或显式 TEXAS_DEV_BOT_ENABLED=1 才注册。
     if cfg!(debug_assertions) || std::env::var("TEXAS_DEV_BOT_ENABLED").as_deref() == Ok("1") {
@@ -240,6 +273,9 @@ async fn dev_bot_start(
         return (axum::http::StatusCode::BAD_REQUEST, "bad json").into_response()
     };
     let seat = if req.seat_id == 0 { 2 } else { req.seat_id };
+    // 任务并发 spawn 是安全的：入座的「读牌组 → 出 join 轮 → 提交」整段在
+    // 逐桌入座锁内串行（socket::SocketState::table_join_lock），并发注入不再
+    // 互撞出 InvalidRemaskProof（旧联调要求 ~12s 间隔串行注入的限制已解除）。
     tokio::spawn(async move {
         if let Err(e) = dev_bot::start_bot(state.socket_state.clone(), req.wallet, req.deposit_tx_hash, seat).await {
             eprintln!("[bot] FAILED: {e}");

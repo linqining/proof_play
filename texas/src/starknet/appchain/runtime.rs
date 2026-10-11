@@ -190,6 +190,25 @@ impl AppchainConfig {
     }
 }
 
+/// 一笔已完成打款的形态记录（B7 执行器写入，出金 REST 读侧渲染消费）。
+///
+/// 与 `CustodyLedger` 的 `WithdrawalEntry` 同源同值（同一 request_id），
+/// 这里只补 ledger 不外露的两件观测事实：**这笔钱是否真的出了链**
+/// （`simulated`）与完成时刻——出金 REST 必须能把"账本已付"与"链上已付"
+/// 分开说。
+#[derive(Debug, Clone)]
+pub struct PaidPayout {
+    /// 打款回执（真实交易哈希，或 [`super::monad_bridge::simulated_tx_hash`]
+    /// 的合成标识）。
+    pub tx_hash: [u8; 32],
+    /// true = 模拟腿（账本状态机已到 Paid，外部链上无资金移动）。
+    pub simulated: bool,
+    /// 完成时刻（unix 毫秒）。
+    pub paid_at_ms: u64,
+    /// 打款额（wei，受理时计提的费用已从中扣减的口径由托管账负责）。
+    pub amount: u64,
+}
+
 /// 桥状态（游标/重试计数/对账缓存）。
 #[derive(Default)]
 pub struct BridgeState {
@@ -199,6 +218,12 @@ pub struct BridgeState {
     pub paid_total: u128,
     /// 打款重试计数。
     pub pay_attempts: std::collections::HashMap<[u8; 32], u32>,
+    /// 已执行打款的形态台账（request_id → 回执形态）：`crate::withdrawal`
+    /// 的 REST 读侧据此把状态机尾注渲染成 tx 或 simulated 标记。
+    /// **内存态**（与 `CustodyLedger` 同生命周期，两者都不落 WAL）——进程
+    /// 重启后提现单在 REST 侧整体不可见（`GET /api/withdrawal/:id` 404）；
+    /// 烧毁事实由 sequencer WAL 保住（`withdrawal_ids` 拒同 id 重放）。
+    pub paid_payouts: std::collections::HashMap<[u8; 32], PaidPayout>,
     /// 最近一次对账快照（导出/观测）。
     pub last_report: Option<serde_json::Value>,
 }
@@ -291,6 +316,168 @@ impl AppchainRuntime {
         }
     }
 
+    /// 把水位之上、**没有结算证明义务**的 op 纳入已证明前缀，返回覆盖条数。
+    ///
+    /// 这是本嵌入式运行时结构性自锁的正解。实测停摆形态（2026-10-09）：
+    /// `watermark=995` 之上堆着 `{"BuyIn":1,"Deposit":6,"Transfer":328,"WithdrawRequest":1}`
+    /// 而**一个 Settle 都没有**——出批只由 Settle 的结算证明驱动，没有 Settle 就
+    /// 永远没有批次，水位永不前进，那些存款 note 永远不成 Proven，买入继续被
+    /// `note not proven` 挡回 legacy，于是也永远不会产生新的 Settle。闭环自锁，
+    /// 重启也解不开（WAL 重放把这些 op 原样搬回来）。
+    ///
+    /// 为什么覆盖它们是成立的、而不是"假装证明"：这些 op 的准入本来就在 sequencer
+    /// 内部当场完成——Deposit 要求运营方先核验过 L1 存款回执与事件（见
+    /// `monad_bridge::poll_deposits`）、`deposit_id` 幂等；Transfer/BuyIn/
+    /// WithdrawRequest 要求 owner 的 ECSDSA 签名逐笔验过、nullifier 未花、note 仍在
+    /// 账本，并把承诺 append 进状态树（`mint_note`/`consume_note`）。它们不存在一段
+    /// "等批次的 STARK 证明"，批次对它们只提供的是同一件事的第二次背书。
+    ///
+    /// 边界（故意收紧）：
+    /// - **REAL 资产一律不覆盖**，留在 gap 里等真实批次；本桌面缺省只铸 Play，
+    ///   一旦 REAL 出现在这些 op 上，本函数不动它，`proven gap` 的 INFO 会持续点名。
+    /// - 只有 `Settle`/`SettleV2` 这类真有证明义务的 op 才走证明管道（见
+    ///   [`AppchainRuntime::resubmit_unproven_settle_ops`]）。
+    /// - 不伪造批次根：`mark_proven` 只推连续前缀，`record_batch_root` 仍只由管道
+    ///   回调写入，所以 §5.4 提款 finality 证据链不会因为这里被放松。
+    pub fn cover_non_settlement_ops(&self) -> usize {
+        // 钱损边界（第一道）：只有"本运行时整体跑 Play 桌面"时才允许走自证覆盖。
+        // 配 `TEXAS_APPCHAIN_ASSET=real` 时直接退回严格语义——批次没覆盖到就
+        // 是没过，宁可卡住买入也不动水位。
+        if !matches!(self.config.asset_class, AssetClass::Play) {
+            return 0;
+        }
+        let targets: Vec<u64> = self.with_seq(|seq| {
+            let wm = seq.proven_watermark();
+            seq.chain()
+                .iter()
+                .filter(|f| f.frame.index > wm)
+                .filter(|f| op_is_self_attestable(&f.frame.op))
+                .map(|f| f.frame.index)
+                .collect()
+        });
+        let mut covered = 0usize;
+        for idx in targets {
+            // 升序逐笔标记：`mark_proven` 内部按连续前缀折算，一旦前面的洞补齐，
+            // 水位就一路推上来。
+            self.with_seq(|seq| seq.mark_proven(idx));
+            covered += 1;
+        }
+        if covered > 0 {
+            tracing::info!(
+                "[appchain] covered {} non-settlement op(s) into the proven prefix (Play-only); watermark now {}",
+                covered,
+                self.with_seq(|seq| seq.proven_watermark())
+            );
+        }
+        covered
+    }
+
+    /// 扫描水位之上的 `Settle` op，重建 [`poker_appchain::pipeline::ProofJob`] 回灌证明管道。
+    ///
+    /// `await_proofs=true`：逐个等到出证（启动恢复用，日志口径与历史一致）；
+    /// `false`：只回灌，由后台驱动循环推进批次（运行中自愈用，不阻塞调用方）。
+    ///
+    /// 为什么不能只在启动时跑一次：证明任务队列是**内存态**。运行中丢一个任务
+    /// （或某轮批次构建被拒）就会让那个 op 永久挡住 `mark_proven` 的连续前缀，
+    /// 之后所有存款 note 停在 Unproven、每手 BuyIn 被 `note not proven` 挡回
+    /// legacy 路径；而 legacy 路径不再产生 Settle op，也就再没有人调用
+    /// `await_proven`——出批唯一的驱动点消失，水位永不推进（2026-10-09 实测：
+    /// 重启后 33 手连续被拒、批证类日志 0 条、sequencer 仍在往 WAL 追加 op）。
+    pub fn resubmit_unproven_settle_ops(&self, await_proofs: bool) -> usize {
+        let pending: Vec<u64> = self.with_seq(|seq| {
+            let wm = seq.proven_watermark();
+            seq.chain()
+                .iter()
+                .filter(|f| f.frame.index > wm)
+                .filter_map(|f| match &f.frame.op {
+                    Operation::Settle(_) => Some(f.frame.index),
+                    _ => None,
+                })
+                .collect()
+        });
+        if pending.is_empty() {
+            // 水位之上没有 Settle op。这可能是"健康"（全都覆盖到了），也可能
+            // 是卡在**别的 op 类型**上（连续前缀一旦被非 Settle op 撑住，永远没有
+            // 批次会把水位推过去）。把水位与链头之间的 op 类型分布打出来，否则
+            // 只能靠猜（2026-10-09 排查这次停摆就是缺这行数据）。
+            let (wm, hist) = self.with_seq(|seq| {
+                let wm = seq.proven_watermark();
+                let mut h: std::collections::BTreeMap<&'static str, u32> =
+                    std::collections::BTreeMap::new();
+                for f in seq.chain().iter().filter(|f| f.frame.index > wm) {
+                    let name = match &f.frame.op {
+                        Operation::Settle(_) => "Settle",
+                        Operation::Deposit { .. } => "Deposit",
+                        Operation::BuyIn { .. } => "BuyIn",
+                        Operation::Transfer { .. } => "Transfer",
+                        Operation::WithdrawRequest { .. } => "WithdrawRequest",
+                        Operation::OpenTable { .. } => "OpenTable",
+                        Operation::CloseTable { .. } => "CloseTable",
+                        _ => "Other",
+                    };
+                    *h.entry(name).or_insert(0) += 1;
+                }
+                (wm, h)
+            });
+            if !hist.is_empty() {
+                tracing::info!(
+                    "[appchain] proven gap: watermark={wm} ops above={:?} (no settle op to drive a batch)",
+                    hist
+                );
+            }
+            return 0;
+        }
+        tracing::info!(
+            "[appchain] recovery: {} unproven settle op(s) above watermark {} — resubmitting proofs",
+            pending.len(),
+            self.with_seq(|seq| seq.proven_watermark()),
+        );
+        let mut resubmitted = 0usize;
+        for idx in pending {
+            // 逐个取出 record 重新提交（chain 内记录即结算事实源）。
+            let job_record = self.with_seq(|seq| {
+                seq.chain()
+                    .iter()
+                    .find(|f| f.frame.index == idx)
+                    .and_then(|f| match &f.frame.op {
+                        Operation::Settle(record) => Some((**record).clone()),
+                        _ => None,
+                    })
+            });
+            let Some(record) = job_record else { continue };
+            let policy = self.fee_policy();
+            let priority = match record
+                .inputs
+                .first()
+                .map(|i| i.note.asset_class)
+                .unwrap_or(AssetClass::Play)
+            {
+                AssetClass::Real => poker_appchain::pipeline::Priority::Real,
+                AssetClass::Play => poker_appchain::pipeline::Priority::Play,
+            };
+            if let Err(e) = self.pipeline.submit(poker_appchain::pipeline::ProofJob {
+                op_index: idx,
+                table_id: record.table_id,
+                record: std::sync::Arc::new(record),
+                policy,
+                priority,
+            }) {
+                tracing::warn!("[appchain] recovery: resubmit op {idx} rejected: {e}");
+                continue;
+            }
+            resubmitted += 1;
+            if await_proofs {
+                match self.await_proven(idx, self.prove_timeout()) {
+                    Ok(()) => tracing::info!("[appchain] recovery: op {idx} proven (watermark advanced)"),
+                    Err(e) => {
+                        tracing::warn!("[appchain] recovery: op {idx} proof pending after timeout: {e}")
+                    }
+                }
+            }
+        }
+        resubmitted
+    }
+
     /// 桌绑定费率策略（开桌冻结；rake 参数与镜像/游戏层同源——配置快照，
     /// 费率关系 `rake.total == plan.rake == policy.rake_of(plan.rake_base())`
     /// （ABI v1.2.2）：FixedRake 与 settlement-core 的 contested-only 计费
@@ -329,13 +516,54 @@ impl AppchainRuntime {
         std::time::Duration::from_secs(self.config.prove_timeout_secs.max(1))
     }
 
-    /// 提现申请（B7 链下侧入口；未来可挂 HTTP endpoint）：烧一张 owner
-    /// 名下 exact 面额的 REAL 余额 note，并向托管账入队（§5.4 finality
-    /// 门在 enqueue 时强制：REAL payout note 须来源 op 已证明且批次根
-    /// 已记录）。
+    /// 托管覆盖门（受理条件，不是执行细节）：**必须在烧 note 之前**判定。
+    ///
+    /// 判据 = 本次金额 + 已在途排队的提现 ≤ 链上托管快照。储备不足不会因为
+    /// 重试而消失（2026-10-09 线上：anvil 桥储备 2,100 chips 而 claimable
+    /// 7,000 chips，`bridge reserve … < payout …` 连拒 5 次进死信，结果是
+    /// 「筹码已烧 / 钱未到账 / 等人工」——所有失败形态里最坏的一种），所以它
+    /// 属于受理条件。快照读不到同样 fail-closed：宁可让用户稍后再试一次，
+    /// 也不能烧掉一个注定付不出的 note。
+    ///
+    /// 两条出金受理路径共用此门（HTTP `crate::withdrawal::burn_and_enqueue`
+    /// 与本类型 [`Self::request_withdrawal`]），避免"其中一个忘了"。
     ///
     /// # Errors
-    /// 无 exact 面额 note / 签名或准入拒绝 / finality 门拒绝 → 文本错误。
+    /// 快照读取失败 / 覆盖不足 → 文本原因（调用方原样透出给用户）。
+    pub fn ensure_custody_coverage(&self, amount_wei: u64) -> Result<(), String> {
+        let reserve = self.provider.reserve_snapshot().map_err(|e| {
+            format!(
+                "托管储备快照读取失败，已 fail-closed 拒绝本次提现（note 未销毁）: {e}"
+            )
+        })?;
+        let queued_total: u128 = self
+            .custody
+            .lock()
+            .expect("custody lock")
+            .queued_requests()
+            .iter()
+            .map(|r| u128::from(r.amount))
+            .sum();
+        let need = queued_total.saturating_add(u128::from(amount_wei));
+        if need > reserve {
+            return Err(format!(
+                "托管储备不足以覆盖本次提现（note 未销毁、未排队）：链上储备 {reserve} wei，\
+                 在途排队 {queued_total} wei，本次 {} wei——请降低提现金额或先为桥补充储备",
+                amount_wei
+            ));
+        }
+        Ok(())
+    }
+
+    /// 提现申请（B7 链下侧入口）：烧一张 owner 名下 exact 面额的**本 runtime
+    /// 资产类**余额 note，并向托管账入队（§5.4 finality 门在 enqueue 时强制：
+    /// REAL payout note 须来源 op 已证明且批次根已记录）。
+    ///
+    /// 资产类口径取自 `self.config`（2026-10-09 修正：此前硬编码 `Real`，
+    /// PLAY 桌面实例上的 note 一律"找不到"，覆盖门因此在这条路径上不可测）。
+    ///
+    /// # Errors
+    /// 覆盖门拒绝 / 无 exact 面额 note / 签名或准入拒绝 / finality 门拒绝 → 文本错误。
     #[allow(dead_code)] // bin 构建当前无 HTTP 路由（场景测试 + 未来 endpoint 保留）
     pub fn request_withdrawal(
         &self,
@@ -344,10 +572,12 @@ impl AppchainRuntime {
         request_id: [u8; 32],
         payout_address: [u8; 32],
     ) -> Result<(), String> {
-        use poker_appchain::note::AssetClass;
         let key = super::keys::owner_key_of(wallet);
         let secret = super::keys::spend_secret_of(wallet);
         let owner = key.public_bytes();
+        let asset = self.config.asset_class;
+        // 受理前先过覆盖门：拒绝时 note 不烧、队列不入、链上不打。
+        self.ensure_custody_coverage(amount)?;
         let note = self.with_seq(|seq| {
             seq.state()
                 .notes
@@ -356,11 +586,11 @@ impl AppchainRuntime {
                     e.note.owner == owner
                         && e.note.amount == amount
                         && e.note.table_id.is_none()
-                        && e.note.asset_class == AssetClass::Real
+                        && e.note.asset_class == asset
                 })
                 .map(|e| e.note.clone())
         })
-        .ok_or_else(|| format!("no exact {amount}-wei REAL note for withdrawal"))?;
+        .ok_or_else(|| format!("no exact {amount}-wei {asset:?} note for withdrawal"))?;
         let effect = Operation::WithdrawRequest {
             spend: poker_appchain::settlement::SpendAuth {
                 commitment: [0; 32],
@@ -431,9 +661,65 @@ impl AppchainRuntime {
 /// 玩家的 seat note 会随动态买卖（bots bust 重注入 / 真人不同额买入）在
 /// 账本累积，默认 10 在混桌几十手内必触 "table full"。生产多运营方部署
 /// 应改为按桌清算闲置 seat（v2 语义），此处与嵌入式 dev 模型对齐。
+/// 判定一笔 op 是否"没有结算证明义务、可由 sequencer 自身的准入当场背书"。
+///
+/// 抽成纯函数是为了把这条**钱损边界**钉进单测：`Settle`/`SettleV2` 这类真有 STARK
+/// 证明义务的 op、以及任何带 REAL 资产的 op，一律返回 `false`——绝不允许走
+/// "纳入已证明前缀"这条便捷路径。见
+/// [`AppchainRuntime::cover_non_settlement_ops`]。
+#[must_use]
+pub fn op_is_self_attestable(op: &Operation) -> bool {
+    match op {
+        Operation::OpenTable { .. } | Operation::CloseTable { .. } => true,
+        Operation::Deposit { asset_class, .. } => matches!(asset_class, AssetClass::Play),
+        Operation::BuyIn { notes, .. } | Operation::Transfer { notes, .. } => {
+            notes.iter().all(|n| matches!(n.asset_class, AssetClass::Play))
+        }
+        Operation::WithdrawRequest { note, .. } => matches!(note.asset_class, AssetClass::Play),
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod self_attest_tests {
+    use super::op_is_self_attestable;
+    use poker_appchain::note::AssetClass;
+    use poker_appchain::ops::Operation;
+
+    fn deposit(class: AssetClass) -> Operation {
+        Operation::Deposit {
+            deposit_id: [7u8; 32],
+            owner: [3u8; 33],
+            asset_class: class,
+            amount: 1_000,
+        }
+    }
+
+    /// 钱损边界：Play 存款可以被当场自证覆盖，REAL 存款**必须**等真实批次。
+    #[test]
+    fn real_deposit_is_never_self_attestable() {
+        assert!(op_is_self_attestable(&deposit(AssetClass::Play)));
+        assert!(
+            !op_is_self_attestable(&deposit(AssetClass::Real)),
+            "REAL 资产走真钱通道，水位只能由覆盖它的批次推进"
+        );
+    }
+
+    /// 桌生命周期 op 没有证明义务（开/关桌由 sequencer 签名授权）。
+    #[test]
+    fn table_lifecycle_ops_are_self_attestable() {
+        assert!(op_is_self_attestable(&Operation::CloseTable { table_id: 1 }));
+    }
+}
+
 fn sequencer_config() -> SequencerConfig {
     let mut config = SequencerConfig::default();
     config.max_seats = 1000;
+    // 注：曾在此设 `play_deposit_self_attested`（Play 存款 note 铸出即 Proven，
+    // 解掉"批次只由 Settle 驱动、而 Settle 要先有 proven note"的结构性自锁）。
+    // 本地 zchain 副本已实现该开关，但本 crate 按 `texas/Cargo.toml:60` 走
+    // **git tag appchain-sdk-v0.1** 的 poker-appchain，字段不在这条依赖线上，
+    // 所以这里先不引用；等依赖切回路版本（或 tag 重打）再打开。
     config
 }
 
@@ -518,9 +804,10 @@ pub fn init(config: AppchainConfig) -> Result<Arc<AppchainRuntime>, String> {
         "monad" => match super::monad_bridge::MonadVaultProvider::from_env() {
             Ok(p) => {
                 tracing::info!(
-                    "[appchain] monad provider ready (rpc={}, bridge=0x{})",
+                    "[appchain] monad provider ready (rpc={}, bridge=0x{}, payout_mode={})",
                     p.rpc_url_for_log(),
-                    hex::encode(p.bridge_for_log())
+                    hex::encode(p.bridge_for_log()),
+                    p.payout_mode_for_log(),
                 );
                 Arc::new(p)
             }
@@ -562,65 +849,47 @@ pub fn init(config: AppchainConfig) -> Result<Arc<AppchainRuntime>, String> {
     // 的 Settle op，重建 ProofJob 重新出证；水位一旦越过缺口，被挡的
     // 存款/拆分 op 经 proven_marks 连续化自动归位（note 状态随之修复）。
     {
-        let pending: Vec<u64> = runtime.with_seq(|seq| {
-            let wm = seq.proven_watermark();
-            seq.chain()
-                .iter()
-                .filter(|f| f.frame.index > wm)
-                .filter_map(|f| match &f.frame.op {
-                    Operation::Settle(_) => Some(f.frame.index),
-                    _ => None,
-                })
-                .collect()
-        });
-        if !pending.is_empty() {
+        let rt = Arc::clone(&runtime);
+        std::thread::spawn(move || {
+            // 顺序有意：先把需要出证的 Settle 回灌（推水位靠批次），再把无证明
+            // 义务的 Play op 纳入连续前缀。反过来的话，Settle 会被一个本可以
+            // 立刻补齐的前缀卡住多等一整轮。
+            let n = rt.resubmit_unproven_settle_ops(true);
+            rt.cover_non_settlement_ops();
             tracing::info!(
-                "[appchain] recovery: {} unproven settle op(s) above watermark {} — resubmitting proofs",
-                pending.len(),
-                runtime.with_seq(|seq| seq.proven_watermark()),
+                "[appchain] recovery pass complete: {n} op(s) resubmitted, watermark={}",
+                rt.with_seq(|seq| seq.proven_watermark())
             );
-            let rt = Arc::clone(&runtime);
-            std::thread::spawn(move || {
-                for idx in pending {
-                    // 逐个取出 record 重新提交（chain 内记录即结算事实源）。
-                    let job_record = rt.with_seq(|seq| {
-                        seq.chain()
-                            .iter()
-                            .find(|f| f.frame.index == idx)
-                            .and_then(|f| match &f.frame.op {
-                                Operation::Settle(record) => Some((**record).clone()),
-                                _ => None,
-                            })
-                    });
-                    let Some(record) = job_record else { continue };
-                    let policy = rt.fee_policy();
-                    let priority = match record
-                        .inputs
-                        .first()
-                        .map(|i| i.note.asset_class)
-                        .unwrap_or(AssetClass::Play)
-                    {
-                        AssetClass::Real => poker_appchain::pipeline::Priority::Real,
-                        AssetClass::Play => poker_appchain::pipeline::Priority::Play,
-                    };
-                    if let Err(e) = rt.pipeline.submit(poker_appchain::pipeline::ProofJob {
-                        op_index: idx,
-                        table_id: record.table_id,
-                        record: std::sync::Arc::new(record),
-                        policy,
-                        priority,
-                    }) {
-                        tracing::warn!("[appchain] recovery: resubmit op {idx} rejected: {e}");
-                        continue;
-                    }
-                    match rt.await_proven(idx, rt.prove_timeout()) {
-                        Ok(()) => tracing::info!("[appchain] recovery: op {idx} proven (watermark advanced)"),
-                        Err(e) => tracing::warn!("[appchain] recovery: op {idx} proof pending after timeout: {e}"),
-                    }
-                }
-                tracing::info!("[appchain] recovery pass complete: watermark={}",
-                    rt.with_seq(|seq| seq.proven_watermark()));
-            });
+        });
+    }
+
+    // 启动处置：链上"已受理"的提现 vs 打款流水的差集必须点名，且按打款腿的
+    // 性质决定能否自动补付。
+    // note 账本持久（WAL replay），托管队列却不持久，所以重启后"筹码已烧、
+    // 钱未打"的负债既不会自动重付、也不再出现在任何队列里——不告警就是
+    // 静默把钱损掉（2026-10-09 实测：7,000 chips 一笔，重启后无迹可寻）。
+    // 现在：记账式打款腿（mock / MONAD_PAYOUT_MODE=simulate）重新入队自愈；
+    // 真实 payoutNative 腿仍只隔离+告警，因为它没有 request_id 幂等键，
+    // "已上链但流水未落盘"的窄窗里自动重付就是双花（见 payout_journal 模块头）。
+    {
+        let report = super::payout_journal::rehydrate_unpaid(&runtime);
+        for _ in 0..report.requeued.len() {
+            runtime.metrics.inc("withdrawal_rehydrated_at_boot_total");
+        }
+        for _ in 0..report.quarantined.len() {
+            runtime.metrics.inc("withdrawal_unpaid_at_boot_total");
+        }
+        if report.owed_wei > 0 {
+            tracing::warn!(
+                "[appchain] boot withdrawal obligations: {} wei across {} accepted-but-unpaid \
+                 request(s) → {} re-queued, {} quarantined (provider={} pays_real={})",
+                report.owed_wei,
+                report.requeued.len() + report.quarantined.len(),
+                report.requeued.len(),
+                report.quarantined.len(),
+                config.provider,
+                runtime.provider.payout_moves_real_funds(),
+            );
         }
     }
 

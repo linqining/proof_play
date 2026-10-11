@@ -124,6 +124,9 @@ export interface Table {
    * so downstream code can still reference it when wired up. */
   chainTableId?: string;
   seats: Record<number, Seat>;
+  /** 座位上限（后端 ClientTable.maxPlayers）：牌桌座位环与大厅席位都读这里，
+   *  缺省时 UI 回退 9（helpers/seatLayout）。 */
+  maxPlayers?: number;
   roundState: RoundStateType;
   /** 本手 id（动作签名域 v2）。洗牌结束后 shuffleState 为 null，下注阶段
    * 的动作签名从这里取 hand_id（服务端 ClientTable.hand_id）。 */
@@ -153,6 +156,13 @@ export interface Table {
   board: Card[];
   wentToShowdown: boolean;
   winMessages: string[];
+  /**
+   * `winMessages` 的结构化版本（服务端 `Table::record_win_display` 成对写入，
+   * 同源同序）。界面文案由 `winEventLine` 按语言拼，服务端散文只作兜底 ——
+   * 以前中文界面里常年是一句英文 "bot-3 wins 190 chips with One Pair"，
+   * 且牌型名（英文枚举）根本没有本地化的原料。
+   */
+  winEvents?: WinEvent[];
   /** 本手已收台费（摊牌结算时按链上口径收取，0 = 未抽水） */
   rakeCollected: number;
   /** 台费费率（万分比，后端 RakeParams.rake_bps；缺省不显示费率） */
@@ -173,9 +183,56 @@ export interface Table {
   closed?: boolean;
 }
 
+/** 服务端结构化赢池事件（`Table::record_win_display`；与 winMessages 同源同序） */
+export interface WinEvent {
+  seat: number;
+  playerName: string;
+  /** 派奖净额（筹码，已扣台费），与 winMessages 里的数字同一口径 */
+  amount: number;
+  /** 摊牌牌型英文枚举（HandRank::name()）；不经摊牌获胜时缺省 */
+  handRank?: string;
+  /** 是否经摊牌决出（客户端据此选文案） */
+  showdown: boolean;
+}
+
 export interface GameMessage {
   text: string;
   timestamp: number;
+}
+
+/**
+ * 大厅桌台摘要（服务端 socket `TableSummary`，camelCase）——
+ * RECEIVE_LOBBY_INFO / TABLES_UPDATED 的 `tables` 数组元素。
+ * 字段全部可选：不同服务端构建下发的集合不一样（旧构建不带买入区间），
+ * UI 按下发情况渲染，缺的字段显示占位而不是编一个数。
+ */
+export interface LobbyTableSummary {
+  id: number;
+  name?: string;
+  /** 座位上限（席位显示 n / maxPlayers） */
+  maxPlayers?: number;
+  /** 已入座人数 */
+  currentNumberPlayers?: number;
+  smallBlind?: number;
+  bigBlind?: number;
+  minBuyIn?: number;
+  maxBuyIn?: number;
+  /** 旧字段：单桌上限筹码（≈ maxBuyIn） */
+  limit?: number;
+  /** 桌台已关闭（终态）：大厅置灰入口 */
+  closed?: boolean;
+}
+
+/** GET /api/tables/:id 快照里大厅要补的字段（服务端 ClientTable 子集）。 */
+export interface TableSnapshotSummary {
+  id?: number | string;
+  name?: string;
+  maxPlayers?: number;
+  smallBlind?: number;
+  bigBlind?: number;
+  minBuyIn?: number;
+  maxBuyIn?: number;
+  closed?: boolean;
 }
 
 export interface GameContextType {
@@ -195,14 +252,19 @@ export interface GameContextType {
   setLeaveDeferred: (value: boolean) => void;
   /** 当玩家在手牌进行中且未 fold 时点击离开，置为 true 以触发确认弹窗（Task 7 渲染弹窗） */
   showFoldLeaveConfirm: boolean;
-  /** 用户确认 fold 并离开：调用 fold() 后进入 deferred leave 流程 */
-  confirmFoldLeave: (shouldNavigate?: boolean, pkHex?: string) => void;
+  /** 用户确认 fold 并离开：fold + STAND_UP 后等服务器 ack 再进入 deferred 流程 */
+  confirmFoldLeave: (shouldNavigate?: boolean, pkHex?: string) => Promise<void>;
   /** 用户取消 fold 并离开 */
   cancelFoldLeave: () => void;
   /** 用户在 deferred banner 上取消离开：中断进行中的 performDeferredLeave */
   cancelDeferredLeave: () => void;
   joinTable: (tableId: number, pkHex: string) => void;
   leaveTable: (shouldNavigate?: boolean, pkHex?: string, fireAndForget?: boolean) => Promise<void>;
+  /**
+   * 「离开牌桌」按钮入口：牌局进行中且本座有活牌 → 弹 Fold & Leave 确认；
+   * 两手之间 → 直接 `leaveTable`。
+   */
+  requestLeave: (shouldNavigate?: boolean, pkHex?: string) => Promise<void>;
   sitDown: (tableId: string, seatId: number, amount: number) => Promise<void>;
   standUp: () => Promise<void>;
   addMessage: (message: string) => void;
@@ -239,7 +301,11 @@ export interface SettlementReceipt {
   handId: number;
   handSeq?: number;
   status: 'settled' | 'refused' | 'failed';
-  exit: 'appchain' | 'dual' | 'legacy';
+  /** dev 模式服务端会带后缀（如 `legacy(dev)`），故保留字面量提示同时容忍未知值 */
+  exit: 'appchain' | 'dual' | 'legacy' | 'appchain(dev)' | 'legacy(dev)' | (string & {});
+  /** 链上提交腿是否被本地模拟（dev 模式 = true，digest 为 SIMSETT1 合成标识） */
+  simulated?: boolean;
+  simulatedNote?: string;
   handBinding?: string;
   aggregateDigest?: string;
   txDigests: string[];

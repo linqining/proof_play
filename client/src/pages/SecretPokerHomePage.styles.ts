@@ -1,135 +1,133 @@
-import styled, { keyframes, css } from 'styled-components';
-import type { ThemeColors } from '../styles/theme';
+import styled, { css, keyframes } from 'styled-components';
 import { motion } from 'framer-motion';
 
-/* ===== Keyframes ===== */
+/**
+ * 首页（营销页）· 方案 C「玻璃实验室」
+ * ------------------------------------------------------------------
+ * 设计源：design/proofplay-site/src/pages/landing.tsx + src/index.css
+ *   · 页面底 = 冰蓝 aurora mesh（.pp-bg-aurora 全局类，见 styles/Global.ts）
+ *   · 卡片 = 玻璃拟态（--pp-glass / --pp-shadow-glass）
+ *   · 排版 = Sora 标题（--pp-font-heading）/ Inter 正文
+ *   · 主色 = 冰蓝 --pp-primary；语义三色不在这里装饰性使用：
+ *       --pp-verification 绿只出现在「已验证」证明带；
+ *       --pp-funds-gold 金只出现在真钱；
+ *       --pp-monad 紫只在 Monad 窄带那一段。
+ *   · 零渐变发光当品牌元素、零扑克花色做品牌图形（项目硬约束）
+ *
+ * 令牌全部走 :root 的 --pp-*（styles/Global.ts），不再消费 theme.ts 里
+ * 留给旧账本界面的纸质槽位；只有导航栏避让高度仍读 theme.other.navHeight。
+ */
 
-const particleFloat = keyframes`
-  0% { transform: translateY(100vh); opacity: 0; }
-  10% { opacity: 1; }
-  90% { opacity: 1; }
-  100% { transform: translateY(-10vh); opacity: 0; }
-`;
-
-const orbFloat = keyframes`
-  0%, 100% { transform: translate(0, 0); }
-  50% { transform: translate(30px, -20px); }
-`;
-
-const gradientShift = keyframes`
-  0%, 100% { background-position: 0% 50%; }
-  50% { background-position: 100% 50%; }
-`;
-
-/* ===== Particles ===== */
-
-export const Particles = styled.div`
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 0;
-  overflow: hidden;
-`;
-
-export const Particle = styled.div`
-  position: absolute;
-  width: 2px;
-  height: 2px;
-  background: ${({ theme }) => theme.colors.brandIndigoAlpha12};
-  border-radius: 50%;
-  animation: ${particleFloat} linear infinite;
+/* ── 入场/悬浮微动效（reduced-motion 由各组件的 media query 收敛） ── */
+const riseIn = keyframes`
+  from { opacity: 0; transform: translateY(14px); }
+  to   { opacity: 1; transform: translateY(0); }
 `;
 
 /* ===== Buttons ===== */
 
 export const BtnPrimary = styled(motion.button)<{ $lg?: boolean }>`
-  background: ${({ theme }) => theme.colors.primaryCta};
-  color: #fffdf7;
-  border: none;
-  padding: 0.65rem 1.6rem;
-  border-radius: ${({ theme }) => theme.radius.sm};
-  font-weight: 500;
-  font-size: 0.9rem;
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 8px;
+  padding: 0.6rem 1.35rem;
+  border: 1px solid var(--pp-primary-700);
+  border-radius: var(--pp-radius-md);
+  background: var(--pp-primary);
+  color: #ffffff;
+  font-family: var(--pp-font-heading);
+  font-size: 0.88rem;
+  font-weight: 600;
   cursor: pointer;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
   transition:
-    box-shadow 0.35s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
-  box-shadow: ${({ theme }) => theme.other.cardDropShadow};
+    background-color var(--pp-dur-fast) var(--pp-ease),
+    box-shadow var(--pp-dur-fast) var(--pp-ease),
+    transform var(--pp-dur-fast) var(--pp-ease);
 
   &:hover:not(:disabled) {
-    box-shadow: 0 6px 24px ${({ theme }) => theme.colors.brandIndigoAlpha35};
+    background: var(--pp-primary-700);
+    box-shadow: 0 6px 18px rgba(29, 78, 216, 0.22);
+    transform: translateY(-1px);
   }
+
+  &:focus-visible {
+    outline: 2px solid var(--pp-primary-700);
+    outline-offset: 2px;
+  }
+
   &:disabled {
     opacity: 0.5;
     cursor: not-allowed;
   }
-  ${(props) =>
-    props.$lg &&
-    css`
-      padding: 0.85rem 2rem;
-      font-size: 0.95rem;
-    `}
+
+  ${(p) => (p.$lg ? `padding: 0.85rem 1.9rem; font-size: 0.95rem;` : '')}
+
+  @media (prefers-reduced-motion: reduce) {
+    &:hover:not(:disabled) {
+      transform: none;
+    }
+  }
 `;
 
 export const BtnSecondary = styled(motion.button)<{ $lg?: boolean }>`
-  background: transparent;
-  color: ${({ theme }) => theme.colors.mutedText};
-  border: 1px solid rgba(${({ theme }) => theme.colors.borderSubtleRgb}, 0.35);
-  padding: 0.65rem 1.6rem;
-  border-radius: 10px;
-  font-weight: 400;
-  font-size: 0.9rem;
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 8px;
+  padding: 0.6rem 1.35rem;
+  border: 1px solid var(--pp-glass-border);
+  border-radius: var(--pp-radius-md);
+  background: var(--pp-glass);
+  backdrop-filter: blur(16px) saturate(1.15);
+  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+  color: var(--pp-ink);
+  font-family: var(--pp-font-heading);
+  font-size: 0.88rem;
+  font-weight: 600;
   cursor: pointer;
+  box-shadow: var(--pp-shadow-glass);
   transition:
-    border-color 0.35s cubic-bezier(0.22, 1, 0.36, 1),
-    color 0.35s cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    border-color var(--pp-dur-fast) var(--pp-ease),
+    background-color var(--pp-dur-fast) var(--pp-ease),
+    transform var(--pp-dur-fast) var(--pp-ease);
 
   &:hover:not(:disabled) {
-    border-color: rgba(${({ theme }) => theme.colors.borderSubtleRgb}, 0.6);
-    color: ${(props) => props.theme.colors.fontColorDark};
+    background: var(--pp-glass-strong);
+    border-color: rgba(59, 130, 246, 0.4);
+    transform: translateY(-1px);
   }
-  ${(props) =>
-    props.$lg &&
-    css`
-      padding: 0.85rem 2rem;
-      font-size: 0.95rem;
-    `}
+
+  &:focus-visible {
+    outline: 2px solid var(--pp-primary-700);
+    outline-offset: 2px;
+  }
+
+  ${(p) => (p.$lg ? `padding: 0.85rem 1.9rem; font-size: 0.95rem;` : '')}
+
+  @media (prefers-reduced-motion: reduce) {
+    &:hover:not(:disabled) {
+      transform: none;
+    }
+  }
 `;
 
-/* ===== Home ===== */
+/* ===== Home shell ===== */
 
 export const Home = styled.div`
-  min-height: 100dvh;
   position: relative;
-  background: ${(props) => props.theme.colors.lightestBg};
-  color: ${(props) => props.theme.colors.fontColorDark};
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-  /* 普通块级流布局：文档级 scroll-snap 已移除（hero 首屏 + 条件横幅
-     让 snap 锚点几何不可达，Chrome 重吸附会劫持滚动——见 Global.ts），
-     页面走浏览器原生滚动链。 */
+  min-height: 100dvh;
   overflow-x: clip;
+  color: var(--pp-ink);
+  font-family: var(--pp-font-body);
+  background: var(--pp-neutral-50);
 `;
 
-/* 未领取资金横幅槽位：吸顶导航栏（theme.other.navHeight）悬于页面最
-   上层，槽位作为 S.Home 的直接子元素承担两件事——
-   1. margin-top 让出导航高度（横幅首屏不被盖住）；
-   2. sticky 吸附：滚动时横幅贴在导航栏正下方不消失（"处理前一直
-      看得见"）。sticky 只能在父容器范围内吸附，所以必须放在横跨
-      整页的槽位上、而不是横幅组件自己的小 wrapper 里。
-   横幅组件因未登录/已关闭/无筹码返回 null 时，:empty 归零边距避免
-   首屏出现幻影空隙。 */
+/* 未领取资金横幅槽位：吸顶导航栏（theme.other.navHeight）悬于页面最上层，
+   槽位负责让出导航高度并在滚动时吸附其下；横幅返回 null 时 :empty 归零。 */
 export const FundsBannerSlot = styled.div`
   position: sticky;
-  top: calc(${(props) => props.theme.other.navHeight} + 0.5rem);
-  margin-top: calc(${(props) => props.theme.other.navHeight} + 0.75rem);
-  /* 高于各 section 的 z-index(1-2)，低于侧边圆点(50)/导航栏(300) */
+  top: calc(${({ theme }) => theme.other.navHeight} + 0.5rem);
+  margin-top: calc(${({ theme }) => theme.other.navHeight} + 0.75rem);
   z-index: 3;
 
   &:empty {
@@ -141,218 +139,240 @@ export const FundsBannerSlot = styled.div`
 
 export const Hero = styled.section`
   position: relative;
-  min-height: 100dvh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  padding: calc(${(props) => props.theme.other.navHeight} + 1.5rem) 2rem 2rem;
+  z-index: 1;
   scroll-margin-top: 5rem;
+  padding: calc(${({ theme }) => theme.other.navHeight} + 2.5rem) 2rem 3rem;
 
   @media (max-width: 1023px) {
-    padding: 1.5rem;
-    padding-top: calc(${(props) => props.theme.other.navHeight} + 1.5rem);
-    padding-bottom: 4rem;
+    padding: calc(${({ theme }) => theme.other.navHeight} + 1.5rem) 1.25rem 2.5rem;
   }
 `;
 
-export const HeroBg = styled.div`
-  position: absolute;
-  inset: 0;
+export const HeroInner = styled.div`
+  max-width: 1100px;
+  margin: 0 auto;
+  display: grid;
+  align-items: center;
+  gap: 2.5rem;
+
+  @media (min-width: 1024px) {
+    grid-template-columns: 1.05fr 0.95fr;
+  }
 `;
 
-// 账簿硬规则「零渐变」：hero 背景为平色纸白（原径向光晕废除）
-export const HeroGradient = styled.div`
-  position: absolute;
-  inset: 0;
-  background: ${({ theme }) => theme.colors.lightBg};
+export const HeroCopy = styled.div`
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1.15rem;
 `;
 
-export const HeroOrb = styled.div<{ $variant: 1 | 2 }>`
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(120px);
-  opacity: 0.25;
-  animation: ${orbFloat} 12s ease-in-out infinite;
-
-  ${(props) =>
-    props.$variant === 1 &&
-    css`
-      width: 500px;
-      height: 500px;
-      background: ${({ theme }) => theme.colors.brandIndigoAlpha15};
-      top: 10%;
-      left: 10%;
-    `}
-  ${(props) =>
-    props.$variant === 2 &&
-    css`
-      width: 400px;
-      height: 400px;
-      background: ${({ theme }) => theme.colors.brandPurpleAlpha10};
-      bottom: 20%;
-      right: 15%;
-      animation-delay: -6s;
-    `}
-`;
-
-export const HeroContent = styled(motion.div)`
-  position: relative;
-  max-width: 800px;
-  text-align: center;
-  z-index: 1;
-  padding-top: 2rem;
-`;
-
-// 账簿还原（design/client C1 .badge）：felt 方角章，非胶囊
-export const HeroBadge = styled(motion.div)`
+export const HeroBadge = styled(motion.span)`
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  background: ${({ theme }) => theme.colors.successAlpha12};
-  border: 1px solid ${({ theme }) => theme.colors.successAlpha20};
-  color: ${({ theme }) => theme.colors.success};
-  padding: 4px 10px;
-  border-radius: 2px;
-  font-family: ${({ theme }) => theme.fonts.fontFamilySansSerif};
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  margin-bottom: 2rem;
+  gap: 7px;
+  padding: 5px 13px;
+  border-radius: var(--pp-radius-full);
+  background: var(--pp-glass);
+  backdrop-filter: blur(14px) saturate(1.15);
+  -webkit-backdrop-filter: blur(14px) saturate(1.15);
+  border: 1px solid var(--pp-glass-border);
+  box-shadow: var(--pp-shadow-glass);
+  color: var(--pp-ink-muted);
+  font-family: var(--pp-font-body);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+
+  svg {
+    color: var(--pp-primary);
+  }
 `;
 
 export const HeroTitle = styled(motion.h1)`
-  font-size: clamp(3.2rem, 7vw, 5.5rem);
-  line-height: 1.1;
+  margin: 0;
+  font-family: var(--pp-font-heading);
+  font-size: clamp(2.4rem, 6vw, 4rem);
+  line-height: 1.06;
   font-weight: 700;
-  margin-bottom: 1.5rem;
   letter-spacing: -0.03em;
-
-  @media (max-width: 1023px) {
-    font-size: clamp(2.2rem, 8vw, 3.5rem);
-  }
+  color: var(--pp-ink);
 `;
 
-// 账簿硬规则「零渐变/零发光」：hero 强调行改翡翠实色（原蓝绿渐变文字废除）
+/** hero 强调行：冰蓝实色（硬约束禁止渐变文字当品牌元素） */
 export const GradientText = styled.span`
-  color: ${({ theme }) => theme.colors.success};
+  color: var(--pp-primary-700);
 `;
 
 export const HeroDesc = styled(motion.p)`
-  font-size: 1.15rem;
-  color: ${({ theme }) => theme.colors.mutedText};
-  max-width: 520px;
-  margin: 0 auto 2.5rem;
+  margin: 0;
+  max-width: 46ch;
+  font-size: 1.02rem;
   line-height: 1.7;
-  font-weight: 400;
-
-  @media (max-width: 1023px) {
-    font-size: 1rem;
-  }
+  color: var(--pp-ink-muted);
 `;
 
 export const HeroActions = styled(motion.div)`
   display: flex;
-  gap: 0.75rem;
-  justify-content: center;
   flex-wrap: wrap;
-  margin-bottom: 4rem;
+  align-items: center;
+  gap: 0.75rem;
+  padding-top: 0.25rem;
 `;
 
 export const HeroStats = styled(motion.div)`
   display: flex;
-  justify-content: center;
-  gap: 3.5rem;
   flex-wrap: wrap;
-
-  @media (max-width: 1023px) {
-    gap: 1.5rem;
-  }
+  align-items: flex-start;
+  gap: 0.5rem 1.5rem;
+  padding-top: 0.75rem;
 `;
 
 export const Stat = styled.div`
-  text-align: center;
-  padding: 0.5rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 `;
 
 export const StatValue = styled.span`
-  display: block;
-  font-size: 1.2rem;
+  font-family: var(--pp-font-heading);
+  font-size: 1.05rem;
   font-weight: 600;
-  color: ${(props) => props.theme.colors.fontColorDark};
-  font-family: ${({ theme }) => theme.fonts.fontFamilySansSerif};
   font-variant-numeric: tabular-nums;
-  margin-bottom: 0.3rem;
+  color: var(--pp-ink);
 `;
 
 export const StatLabel = styled.span`
-  font-size: 0.7rem;
-  color: ${({ theme }) => theme.colors.softerText};
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
-  letter-spacing: 0.12em;
+  color: var(--pp-ink-faint);
 `;
 
-export const StatDivider = styled.div`
+export const StatDivider = styled.span`
   width: 1px;
-  background: ${({ theme }) => theme.colors.borderSubtle};
   align-self: stretch;
-  margin: 0.5rem 0;
+  background: var(--pp-border);
 
   @media (max-width: 1023px) {
     display: none;
   }
 `;
 
+/** hero 主视觉：玻璃相框包住 AI 素材（design/assets/hero-cards-glass） */
+export const HeroMedia = styled.div`
+  border-radius: var(--pp-radius-xl);
+  padding: 10px;
+  background: var(--pp-glass-strong);
+  backdrop-filter: blur(24px) saturate(1.2);
+  -webkit-backdrop-filter: blur(24px) saturate(1.2);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  box-shadow: var(--pp-shadow-glass-strong);
+  animation: ${riseIn} var(--pp-dur-slow) var(--pp-ease) both;
+  animation-delay: 120ms;
+
+  img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: var(--pp-radius-lg);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+`;
+
+export const HeroCaption = styled.figcaption`
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 6px 2px;
+  font-size: 11px;
+  color: var(--pp-ink-muted);
+`;
+
+/* ===== Proof band（证明带） ===== */
+
+export const ProofBand = styled.section`
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem 0.75rem;
+  margin: 0 auto;
+  max-width: 1100px;
+  padding: 1rem 1.5rem;
+  border-top: 1px solid var(--pp-border);
+  border-bottom: 1px solid var(--pp-border);
+`;
+
+export const ProofBandLabel = styled.span`
+  margin-right: 0.5rem;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--pp-ink-faint);
+`;
+
+export const ProofPill = styled.span`
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: var(--pp-radius-full);
+  background: var(--pp-glass);
+  border: 1px solid var(--pp-glass-border);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  font-size: 11.5px;
+  color: var(--pp-ink-soft);
+
+  svg {
+    color: var(--pp-verification);
+  }
+`;
+
+export const ProofBandNote = styled.p`
+  margin: 0.5rem auto 0;
+  max-width: 62ch;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--pp-ink-muted);
+`;
+
 /* ===== Sections ===== */
 
 export const Section = styled.section<{ $variant?: 'default' | 'alt' | 'how' | 'cta' }>`
-  padding: 5.5rem 2rem 4rem;
   position: relative;
   z-index: 1;
   scroll-margin-top: 5rem;
-  min-height: 100dvh;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
+  padding: 4rem 2rem 3.5rem;
 
-  ${(props) =>
-    props.$variant === 'alt' &&
-    css`
-      background: ${props.theme.colors.lightestBg};
-    `}
-  ${(props) =>
-    props.$variant === 'how' &&
-    css`
-      background: ${props.theme.colors.lightBg};
+  ${(p) =>
+    p.$variant === 'alt'
+      ? `
+    background: rgba(241, 245, 249, 0.72);
+    border-top: 1px solid var(--pp-border);
+    border-bottom: 1px solid var(--pp-border);
+  `
+      : ''}
 
-      /* Real felt texture overlay (Transparent Textures, ~129KB) gives
-         the 'how it works' section the look of a poker table surface.
-         The pseudo-element ::before keeps the texture below all card
-         content (which sits in the normal flow), and pointer-events
-         none ensures it never intercepts clicks. */
-      &::before {
-        content: '';
-        position: absolute;
-        inset: 0;
-        background-image: url('/textures/felt.png');
-        background-repeat: repeat;
-        background-size: 320px 320px;
-        opacity: 0.06;
-        mix-blend-mode: multiply;
-        pointer-events: none;
-        z-index: -1;
-      }
-    `}
-  ${(props) =>
-    props.$variant === 'cta' &&
-    css`
-      /* 原稿 C1 尾段：墨底 band，纸白文字 */
-      background: ${({ theme }) => theme.colors.fontColorDark};
-    `}
+  ${(p) =>
+    p.$variant === 'cta'
+      ? `
+    background:
+      radial-gradient(900px 480px at 12% -8%, rgba(59, 130, 246, 0.14), transparent 60%),
+      radial-gradient(760px 420px at 88% 4%, rgba(147, 197, 253, 0.16), transparent 62%),
+      var(--pp-neutral-50);
+    border-top: 1px solid var(--pp-border);
+  `
+      : ''}
 
   @media (max-width: 1023px) {
-    padding: 7rem 1.5rem 5rem;
+    padding: 3.25rem 1.25rem 3rem;
   }
 `;
 
@@ -362,164 +382,147 @@ export const Container = styled.div`
 `;
 
 export const SectionHeader = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
   text-align: center;
-  margin-bottom: 3rem;
+  margin-bottom: 2.5rem;
 `;
 
 export const SectionTag = styled.span`
-  display: inline-block;
-  font-family: ${({ theme }) => theme.fonts.fontFamilySansSerif};
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: var(--pp-radius-full);
+  background: rgba(59, 130, 246, 0.1);
+  border: 1px solid rgba(59, 130, 246, 0.28);
+  color: var(--pp-primary-700);
   font-size: 10.5px;
-  font-weight: 700;
-  text-transform: uppercase;
+  font-weight: 600;
   letter-spacing: 0.1em;
-  color: ${({ theme }) => theme.colors.success};
-  margin-bottom: 1rem;
-  padding: 4px 10px;
-  border-radius: 2px;
-  background: ${({ theme }) => theme.colors.successAlpha12};
-  border: 1px solid ${({ theme }) => theme.colors.successAlpha20};
+  text-transform: uppercase;
 `;
 
 export const SectionTitle = styled.h2`
-  font-size: clamp(2rem, 4vw, 3rem);
+  margin: 0;
+  font-family: var(--pp-font-heading);
+  font-size: clamp(1.6rem, 4vw, 2.25rem);
   font-weight: 700;
-  text-align: center;
-  margin-bottom: 0.75rem;
   letter-spacing: -0.02em;
   line-height: 1.2;
-
-  @media (max-width: 1023px) {
-    font-size: clamp(1.6rem, 5vw, 2.2rem);
-  }
+  color: var(--pp-ink);
 `;
 
 export const SectionSubtitle = styled.p`
-  font-size: 1.05rem;
-  color: ${({ theme }) => theme.colors.mutedText};
-  max-width: 480px;
   margin: 0 auto;
+  max-width: 56ch;
+  font-size: 0.98rem;
   line-height: 1.7;
+  color: var(--pp-ink-muted);
 `;
 
-/* ===== Stagger Grid (shared by feature & value grids) ===== */
+/* ===== Grids & cards ===== */
 
 export const StaggerGrid = styled(motion.div)`
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 1.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 1.15rem;
 
   @media (max-width: 1023px) {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 `;
 
-/* ===== Features ===== */
+export const IconTile = styled.span`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--pp-radius-md);
+  background: var(--pp-primary-100);
+  color: var(--pp-primary-700);
+  transition: transform var(--pp-dur-base) var(--pp-ease);
 
-type IconTone = 'felt' | 'play' | 'real' | 'amb';
-// 原稿 grid4 四色左条语义：felt=公平/加密 play=洗牌/即时 real=金库 amb=密钥/时间
-const toneOf = (theme: { colors: ThemeColors }, tone: IconTone = 'felt'): string => {
-  const key = { felt: 'success', play: 'info', real: 'gold', amb: 'warning' }[tone] as keyof ThemeColors;
-  return theme.colors[key];
-};
-
-export const FeatureIcon = styled.div<{ $tone?: IconTone }>`
-  margin-bottom: 1.25rem;
-  color: ${({ $tone, theme }) => toneOf(theme, $tone)};
-  transition: transform 0.4s ease;
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
 `;
 
-export const FeatureCard = styled(motion.div)`
-  background: ${({ theme }) => theme.colors.lightestBg};
-  border: 1px solid ${({ theme }) => theme.colors.borderSubtle};
-  border-radius: ${({ theme }) => theme.radius.sm};
-  padding: 2rem;
-  /* 等高卡片：填满网格 item（StaggerItem 拉伸），标题行齐、正文自然对齐 */
+export const FeatureIcon = styled(IconTile)`
+  margin-bottom: 0.9rem;
+`;
+
+const glassCard = css`
   flex: 1;
   display: flex;
   flex-direction: column;
+  gap: 0.5rem;
+  padding: 1.5rem;
+  border-radius: var(--pp-radius-lg);
+  background: var(--pp-glass);
+  backdrop-filter: blur(16px) saturate(1.15);
+  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+  border: 1px solid var(--pp-glass-border);
+  box-shadow: var(--pp-shadow-glass);
   transition:
-    border-color 0.4s cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 0.4s cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 0.4s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05), 0 1px 2px rgba(0, 0, 0, 0.03);
+    border-color var(--pp-dur-base) var(--pp-ease),
+    box-shadow var(--pp-dur-base) var(--pp-ease),
+    transform var(--pp-dur-base) var(--pp-ease);
 
   &:hover {
-    border-color: ${({ theme }) => theme.colors.borderMuted};
-    background: ${({ theme }) => theme.colors.lightestBg};
-    box-shadow: 0 2px 8px rgba(20, 19, 15, 0.06);
-    transform: translateY(-4px);
+    border-color: rgba(59, 130, 246, 0.35);
+    box-shadow: var(--pp-shadow-glass-strong);
+    transform: translateY(-3px);
   }
-  &:hover ${FeatureIcon} {
+
+  &:hover ${IconTile} {
     transform: translateY(-2px);
   }
 
   h3 {
-    font-size: 1.1rem;
-    margin-bottom: 0.6rem;
+    margin: 0;
+    font-family: var(--pp-font-heading);
+    font-size: 1.02rem;
     font-weight: 600;
-    color: ${(props) => props.theme.colors.fontColorDark};
+    color: var(--pp-ink);
   }
+
   p {
-    color: ${({ theme }) => theme.colors.mutedText};
-    font-size: 0.92rem;
+    margin: 0;
+    font-size: 0.88rem;
     line-height: 1.65;
+    color: var(--pp-ink-muted);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    &:hover {
+      transform: none;
+    }
+    &:hover ${IconTile} {
+      transform: none;
+    }
   }
 `;
 
-/* ===== Value Section ===== */
+export const FeatureCard = styled(motion.div)`
+  ${glassCard}
+`;
+
+export const ValueCard = styled(motion.div)`
+  ${glassCard}
+`;
 
 export const ValueHeader = styled.div`
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 1.25rem;
+  gap: 0.75rem;
 `;
 
-export const ValueIcon = styled.div<{ $tone?: IconTone }>`
-  color: ${({ $tone, theme }) => toneOf(theme, $tone)};
-  transition: transform 0.4s ease;
-`;
-
-export const ValueCard = styled(motion.div)`
-  background: ${({ theme }) => theme.colors.lightestBg};
-  border: 1px solid ${({ theme }) => theme.colors.borderSubtle};
-  border-radius: ${({ theme }) => theme.radius.sm};
-  padding: 1.75rem;
-  /* 等高卡片：与 FeatureCard 同款填满逻辑 */
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  transition:
-    border-color 0.4s cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 0.4s cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 0.4s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05), 0 1px 2px rgba(0, 0, 0, 0.03);
-
-  &:hover {
-    border-color: ${({ theme }) => theme.colors.borderMuted};
-    background: ${({ theme }) => theme.colors.lightestBg};
-    box-shadow: 0 2px 8px rgba(20, 19, 15, 0.06);
-    transform: translateY(-4px);
-  }
-  &:hover ${ValueIcon} {
-    transform: translateY(-2px);
-  }
-
-  h3 {
-    font-size: 1.1rem;
-    margin-bottom: 0.5rem;
-    font-weight: 600;
-    color: ${(props) => props.theme.colors.fontColorDark};
-  }
-  p {
-    color: ${({ theme }) => theme.colors.mutedText};
-    font-size: 0.9rem;
-    line-height: 1.6;
-  }
-`;
+export const ValueIcon = styled(IconTile)``;
 
 export const ValueStat = styled.div`
   text-align: right;
@@ -527,139 +530,185 @@ export const ValueStat = styled.div`
 
 export const StatNumber = styled.span`
   display: block;
-  font-size: 1.6rem;
-  font-weight: 600;
-  font-family: 'JetBrains Mono', monospace;
-  line-height: 1;
+  font-family: var(--pp-font-heading);
+  font-size: 1.35rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  color: var(--pp-ink);
 `;
 
 export const StatDesc = styled.span`
-  font-size: 0.7rem;
-  color: ${({ theme }) => theme.colors.softerText};
+  font-size: 10px;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
-  margin-top: 0.3rem;
+  color: var(--pp-ink-faint);
 `;
 
-/* ===== Protocol Flow ===== */
+/* ===== Protocol flow（分步条） ===== */
 
 export const ProtocolFlow = styled.div`
-  max-width: 640px;
+  max-width: 720px;
   margin: 0 auto;
 `;
 
 export const ProtocolStep = styled.div`
+  position: relative;
   display: flex;
   align-items: flex-start;
-  gap: 1.25rem;
-  position: relative;
-  padding-bottom: 1.25rem;
+  gap: 1rem;
+  padding-bottom: 1.15rem;
 
   @media (max-width: 1023px) {
-    gap: 1rem;
-    padding-bottom: 1.5rem;
+    gap: 0.75rem;
+    padding-bottom: 1.35rem;
   }
 `;
 
 export const StepNumber = styled.div`
-  width: 48px;
-  height: 48px;
-  border-radius: ${({ theme }) => theme.radius.sm};
-  background: ${({ theme }) => theme.colors.successAlpha12};
-  border: 1px solid ${({ theme }) => theme.colors.successAlpha20};
+  position: relative;
+  z-index: 2;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--pp-radius-full);
+  background: var(--pp-glass-strong);
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  box-shadow: var(--pp-shadow-glass);
   display: flex;
   align-items: center;
   justify-content: center;
-  flex-shrink: 0;
-  position: relative;
-  z-index: 2;
+  color: var(--pp-primary-700);
 `;
 
 export const StepNum = styled.span`
   position: absolute;
-  font-family: ${({ theme }) => theme.fonts.fontFamilySansSerif};
-  font-size: 0.6rem;
-  font-weight: 700;
-  color: ${({ theme }) => theme.colors.success};
-  top: 6px;
-  left: 8px;
-  letter-spacing: 0.08em;
+  top: -18px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: var(--pp-font-heading);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--pp-ink-faint);
 `;
 
 export const StepIcon = styled.span`
-  color: ${({ theme }) => theme.colors.softText};
+  display: inline-flex;
 `;
 
 export const StepContent = styled.div`
   flex: 1;
-  padding-top: 0.25rem;
+  padding-top: 0.2rem;
 
-  /* h3：修正标题层级跳跃（h2 之后直接出现 h4 被 Lighthouse 判不合规） */
+  /* h3：标题层级不跳级（h2 → h3），Lighthouse 无障碍要求 */
   h3 {
-    font-size: 1.1rem;
+    margin: 0 0 0.35rem;
+    font-family: var(--pp-font-heading);
+    font-size: 1.02rem;
     font-weight: 600;
-    margin: 0 0 0.4rem;
-    color: ${(props) => props.theme.colors.fontColorDark};
+    color: var(--pp-ink);
   }
+
   p {
-    color: ${({ theme }) => theme.colors.mutedText};
-    font-size: 0.92rem;
-    line-height: 1.6;
     margin: 0;
+    font-size: 0.9rem;
+    line-height: 1.6;
+    color: var(--pp-ink-muted);
   }
 `;
 
 export const StepLine = styled.div`
   position: absolute;
-  left: 24px;
-  top: 48px;
+  left: 22px;
+  top: 44px;
   bottom: 0;
   width: 1px;
-  background: ${({ theme }) => theme.colors.borderSubtle};
+  background: var(--pp-border);
   z-index: 1;
 `;
 
-/* ===== CTA Section ===== */
+/* ===== CTA ===== */
 
 export const CTAContent = styled.div`
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.9rem;
   text-align: center;
-  max-width: 500px;
+  max-width: 640px;
   margin: 0 auto;
 
   h2 {
-    font-size: clamp(2rem, 4vw, 3rem);
+    margin: 0;
+    font-family: var(--pp-font-heading);
+    font-size: clamp(1.7rem, 4vw, 2.4rem);
     font-weight: 700;
-    margin-bottom: 0.75rem;
     letter-spacing: -0.02em;
-    color: ${({ theme }) => theme.colors.fontColorLight};
+    color: var(--pp-ink);
   }
+
   p {
+    margin: 0;
     font-size: 1rem;
-    margin: 0 auto 2rem;
     line-height: 1.7;
-    color: ${({ theme }) => theme.colors.fontColorDarkLighter};
+    color: var(--pp-ink-muted);
   }
+`;
+
+/* ===== Monad band（唯一使用 Monad 紫的段落） ===== */
+
+export const MonadBand = styled.section`
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem 0.9rem;
+  padding: 1rem 1.5rem;
+  background: var(--pp-neutral-900);
+  color: rgb(226, 232, 240);
+`;
+
+export const MonadDot = styled.span`
+  width: 8px;
+  height: 8px;
+  border-radius: var(--pp-radius-full);
+  background: var(--pp-monad);
+`;
+
+export const MonadLabel = styled.span`
+  font-family: var(--pp-font-heading);
+  font-size: 0.86rem;
+  font-weight: 600;
+
+  b {
+    color: var(--pp-monad);
+    font-weight: 600;
+  }
+`;
+
+export const MonadMeta = styled.span`
+  font-size: 0.8rem;
+  color: rgb(148, 163, 184);
 `;
 
 /* ===== Footer ===== */
 
 export const Footer = styled.footer`
-  border-top: 1px solid ${({ theme }) => theme.colors.borderMuted};
-  padding: 3rem 2rem;
-  background: ${({ theme }) => theme.colors.surfaceMutedPlain};
   position: relative;
   z-index: 1;
   scroll-margin-top: 5rem;
-  min-height: 50vh;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
+  padding: 2.5rem 2rem 3rem;
+  border-top: 1px solid var(--pp-border);
+  background: rgba(241, 245, 249, 0.6);
 `;
 
 export const FooterContent = styled.div`
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
   flex-wrap: wrap;
   gap: 1.5rem;
   max-width: 1100px;
@@ -667,40 +716,53 @@ export const FooterContent = styled.div`
 `;
 
 export const FooterBrand = styled.div`
-  span:first-child {
-    font-size: 1.2rem;
-    font-weight: 600;
-    color: ${(props) => props.theme.colors.fontColorDark};
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  span {
+    font-family: var(--pp-font-heading);
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--pp-ink);
   }
+
   p {
-    color: ${({ theme }) => theme.colors.mutedText};
+    margin: 0;
     font-size: 0.8rem;
-    margin-top: 0.3rem;
+    color: var(--pp-ink-muted);
   }
 `;
 
 export const FooterLinks = styled.div`
   display: flex;
-  gap: 0.75rem;
+  gap: 0.6rem;
   align-items: center;
+  flex-wrap: wrap;
 `;
 
 export const FooterLink = styled(motion.button)`
-  background: transparent;
-  color: ${({ theme }) => theme.colors.mutedText};
-  border: 1px solid rgba(${({ theme }) => theme.colors.borderSubtleRgb}, 0.25);
-  padding: 0.4rem 1rem;
-  border-radius: 8px;
+  padding: 0.4rem 0.95rem;
+  border-radius: var(--pp-radius-full);
+  border: 1px solid var(--pp-border);
+  background: var(--pp-glass);
+  color: var(--pp-ink-soft);
+  font-family: var(--pp-font-heading);
   font-size: 0.8rem;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
   transition:
-    border-color 0.25s ease,
-    color 0.25s ease;
+    border-color var(--pp-dur-fast) var(--pp-ease),
+    color var(--pp-dur-fast) var(--pp-ease);
 
   &:hover {
-    border-color: rgba(${({ theme }) => theme.colors.borderSubtleRgb}, 0.45);
-    color: ${(props) => props.theme.colors.fontColorDark};
+    border-color: rgba(59, 130, 246, 0.45);
+    color: var(--pp-primary-700);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--pp-primary-700);
+    outline-offset: 2px;
   }
 `;
 
@@ -708,32 +770,31 @@ export const FooterTech = styled.div`
   span {
     display: block;
     font-size: 0.75rem;
-    /* mutedText：浅底对比度 ≥ 6.9:1（原 softText 被 Lighthouse 判 AA 不达标） */
-    color: ${({ theme }) => theme.colors.mutedText};
+    color: var(--pp-ink-muted);
     margin-bottom: 0.4rem;
   }
 `;
 
 export const TechTags = styled.div`
   display: flex;
-  gap: 0.5rem;
+  gap: 0.4rem;
   flex-wrap: wrap;
 
   span {
-    background: rgba(${({ theme }) => theme.colors.surfaceMutedPlainRgb}, 0.6);
-    border: 1px solid rgba(${({ theme }) => theme.colors.borderSubtleRgb}, 0.8);
-    padding: 0.25rem 0.6rem;
-    border-radius: 6px;
+    padding: 0.22rem 0.6rem;
+    border-radius: var(--pp-radius-full);
+    background: var(--pp-glass);
+    border: 1px solid var(--pp-border);
     font-size: 0.72rem;
-    color: ${({ theme }) => theme.colors.mutedText};
-    transition:
-      border-color 0.2s ease,
-      color 0.2s ease;
+    color: var(--pp-ink-muted);
     cursor: default;
+    transition:
+      border-color var(--pp-dur-fast) var(--pp-ease),
+      color var(--pp-dur-fast) var(--pp-ease);
 
     &:hover {
-      border-color: ${(props) => props.theme.colors.secondaryCta};
-      color: ${(props) => props.theme.colors.secondaryCta};
+      border-color: rgba(59, 130, 246, 0.45);
+      color: var(--pp-primary-700);
     }
   }
 `;
@@ -742,33 +803,33 @@ export const FooterRef = styled.div`
   span {
     display: block;
     font-size: 0.75rem;
-    /* mutedText：对比度修复，同 FooterTech */
-    color: ${({ theme }) => theme.colors.mutedText};
+    color: var(--pp-ink-muted);
     margin-bottom: 0.2rem;
   }
+
   a {
-    /* primaryCta：浅底 5.7:1+（原 secondaryCta 仅 ~3.3:1） */
-    color: ${(props) => props.theme.colors.primaryCta};
+    color: var(--pp-primary-700);
     font-size: 0.8rem;
-    transition: color 0.2s ease;
+    font-weight: 600;
+    transition: color var(--pp-dur-fast) var(--pp-ease);
 
     &:hover {
-      color: ${({ theme }) => theme.colors.primaryCtaDarker};
+      color: var(--pp-primary-900);
     }
   }
 `;
 
-/* ===== Scroll Nav ===== */
+/* ===== Scroll nav ===== */
 
 export const ScrollNav = styled.nav`
   position: fixed;
-  right: 1.5rem;
+  right: 1.35rem;
   top: 50%;
   transform: translateY(-50%);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1rem;
+  gap: 0.85rem;
   z-index: 50;
 
   @media (max-width: 1023px) {
@@ -784,40 +845,52 @@ export const ScrollLabel = styled.span`
   white-space: nowrap;
   font-size: 0.7rem;
   font-weight: 500;
-  color: ${({ theme }) => theme.colors.mutedText};
-  background: ${({ theme }) => theme.colors.surfaceGlass};
-  border: 1px solid ${({ theme }) => theme.colors.borderSubtle};
+  color: var(--pp-ink-muted);
+  background: var(--pp-glass-strong);
+  border: 1px solid var(--pp-glass-border);
   padding: 0.25rem 0.6rem;
-  border-radius: 6px;
+  border-radius: var(--pp-radius-md);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.25s ease, transform 0.25s ease;
+  transition: opacity var(--pp-dur-fast) var(--pp-ease),
+    transform var(--pp-dur-fast) var(--pp-ease);
 `;
 
 export const ScrollDot = styled.button<{ $active?: boolean }>`
   position: relative;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: ${({ theme }) => theme.colors.brandIndigoAlpha25};
+  width: 10px;
+  height: 10px;
+  padding: 0;
   border: none;
   cursor: pointer;
-  padding: 0;
+  border-radius: var(--pp-radius-full);
+  background: rgba(148, 163, 184, 0.45);
   transition:
-    background-color 0.3s ease,
-    transform 0.3s ease,
-    box-shadow 0.3s ease;
+    background-color var(--pp-dur-fast) var(--pp-ease),
+    transform var(--pp-dur-fast) var(--pp-ease),
+    box-shadow var(--pp-dur-fast) var(--pp-ease);
 
   &:hover ${ScrollLabel} {
     opacity: 1;
     transform: translateY(-50%) translateX(0);
   }
 
-  ${(props) =>
-    props.$active &&
-    css`
-      background: ${({ theme }) => theme.colors.success};
-      transform: scale(1.3);
-      box-shadow: 0 0 0 4px ${({ theme }) => theme.colors.successAlpha20};
-    `}
+  &:focus-visible {
+    outline: 2px solid var(--pp-primary-700);
+    outline-offset: 2px;
+  }
+
+  ${(p) =>
+    p.$active
+      ? `
+    background: var(--pp-primary);
+    transform: scale(1.25);
+    box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.16);
+  `
+      : ''}
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+    transform: none;
+  }
 `;

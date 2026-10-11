@@ -3,7 +3,7 @@ import styled from 'styled-components';
 import authContext from '../../context/auth/authContext';
 import { useContentContext } from '../../context/content/contentContext';
 import { useGlobalContext } from '../../context/global/globalContext';
-import { chipsToStrkText } from '../../starknet/config';
+import { formatSessionMoney } from '../../helpers/sessionCurrency';
 import ClaimRewardsModal from '../modals/ClaimRewardsModal';
 
 /**
@@ -179,7 +179,7 @@ const UnclaimedFundsBanner: React.FC = () => {
         </BannerIcon>
         <BannerText>
           <BannerTitle>
-            <strong>{chipsToStrkText(chipsAmount)} STRK</strong>{' '}
+            <strong>{formatSessionMoney(chipsAmount)}</strong>{' '}
             {t('funds-banner_title')}
           </BannerTitle>
           <BannerDesc>{t('funds-banner_desc')}</BannerDesc>

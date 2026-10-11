@@ -28,43 +28,47 @@ const Trigger = styled.button<{ $open: boolean }>`
   align-items: center;
   gap: 0.45rem;
   height: 40px;
-  padding: 0 0.75rem;
-  background: ${({ theme }) => theme.colors.surfaceMuted};
-  border: 1px solid ${({ theme }) => theme.colors.borderSubtle};
-  border-radius: ${({ theme }) => theme.radius.sm};
-  color: ${({ theme }) => theme.colors.mutedText};
-  font-family: 'JetBrains Mono', monospace;
+  padding: 0 0.85rem;
+  background: var(--pp-glass);
+  backdrop-filter: blur(16px) saturate(1.15);
+  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+  border: 1px solid var(--pp-glass-border);
+  border-radius: var(--pp-radius-full);
+  box-shadow: var(--pp-shadow-glass);
+  color: var(--pp-ink-muted);
+  font-family: var(--pp-font-mono);
   font-weight: 600;
   font-size: ${({ theme }) => theme.fontSize.sm};
   cursor: pointer;
   white-space: nowrap;
   transition:
-    color 0.15s ease,
-    border-color 0.15s ease,
-    background-color 0.15s ease;
+    color var(--pp-dur-fast) var(--pp-ease),
+    border-color var(--pp-dur-fast) var(--pp-ease),
+    background-color var(--pp-dur-fast) var(--pp-ease);
 
   &:hover {
-    color: ${({ theme }) => theme.colors.fontColorDark};
-    border-color: ${({ theme }) => theme.colors.borderMuted};
-    background: ${({ theme }) => theme.colors.lightBg};
+    color: var(--pp-ink);
+    border-color: rgba(59, 130, 246, 0.4);
+    background: var(--pp-glass-strong);
   }
 
   &:focus-visible {
     outline: none;
-    box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.3);
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.3);
   }
 
   .chevron {
-    transition: transform 0.15s ease;
+    transition: transform var(--pp-dur-fast) var(--pp-ease);
     transform: rotate(${({ $open }) => ($open ? '180deg' : '0deg')});
   }
 `;
 
+/* 连接状态点不是「已验证」，用主色（语义纪律：验证绿只给核验通过） */
 const StatusDot = styled.span`
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: ${({ theme }) => theme.colors.success};
+  background: var(--pp-primary);
   flex-shrink: 0;
 `;
 
@@ -74,21 +78,23 @@ const Panel = styled.div`
   right: 0;
   min-width: 250px;
   padding: 0.4rem;
-  background: ${({ theme }) => theme.colors.lightestBg};
-  border: 1px solid ${({ theme }) => theme.colors.borderSubtle};
-  border-radius: ${({ theme }) => theme.radius.md};
-  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.14);
+  background: var(--pp-glass-strong);
+  backdrop-filter: blur(24px) saturate(1.2);
+  -webkit-backdrop-filter: blur(24px) saturate(1.2);
+  border: 1px solid var(--pp-glass-border);
+  border-radius: var(--pp-radius-lg);
+  box-shadow: var(--pp-shadow-glass-strong);
   z-index: 30;
 `;
 
 const AddressRow = styled.div`
   padding: 0.5rem 0.55rem;
   margin-bottom: 0.25rem;
-  background: ${({ theme }) => theme.colors.surfaceSubtle};
-  border-radius: ${({ theme }) => theme.radius.xs};
-  font-family: 'JetBrains Mono', monospace;
+  background: rgba(241, 245, 249, 0.85);
+  border-radius: var(--pp-radius-md);
+  font-family: var(--pp-font-mono);
   font-size: ${({ theme }) => theme.fontSize.xs};
-  color: ${({ theme }) => theme.colors.fontColorDarkLighter};
+  color: var(--pp-ink-soft);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -101,24 +107,24 @@ const MenuItem = styled.button<{ $danger?: boolean }>`
   width: 100%;
   padding: 0.5rem 0.55rem;
   border: none;
-  border-radius: ${({ theme }) => theme.radius.xs};
+  border-radius: var(--pp-radius-md);
   background: transparent;
-  color: ${({ theme, $danger }) => ($danger ? theme.colors.danger : theme.colors.fontColorDarkLighter)};
-  font-family: ${({ theme }) => theme.fonts.fontFamilySansSerif};
+  color: ${({ $danger }) => ($danger ? 'var(--pp-danger)' : 'var(--pp-ink-soft)')};
+  font-family: var(--pp-font-body);
   font-size: ${({ theme }) => theme.fontSize.sm};
   font-weight: 500;
   text-align: left;
   cursor: pointer;
-  transition: background-color 0.15s ease;
+  transition: background-color var(--pp-dur-fast) var(--pp-ease);
 
   &:hover {
-    background: ${({ theme, $danger }) =>
-      $danger ? theme.colors.dangerAlpha06 : theme.colors.lightBg};
+    background: ${({ $danger }) =>
+      $danger ? 'var(--pp-danger-wash)' : 'rgba(241, 245, 249, 0.9)'};
   }
 
   &:focus-visible {
     outline: none;
-    box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.3);
+    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.35);
   }
 `;
 

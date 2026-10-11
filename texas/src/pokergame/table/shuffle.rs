@@ -67,35 +67,55 @@ impl Table {
     }
 
     pub fn register_waiting_players(&mut self) {
-        let active_pk_hexs: std::collections::HashSet<String> = self
+        // 在座（含 is_waiting 中途买入者）且有密钥档案的 pk —— 本手洗牌参与者
+        // 的唯一真相来源。两个来源合并：
+        //   * `waiting_players`：本手之前刚入座、还没登记过的人；
+        //   * `player_credentials`：坐过一整轮后被 `remove_inactive_players`
+        //     （坐出/断线）或 `kick_player_internal`（局中离桌/超时）摘掉注册、
+        //     此刻又回到座位的人。
+        // 只认 `waiting_players` 的后果就是 no-deal 死循环：档案在上一手被
+        // clear，此后 init_pending_players 再也洗不到他，每手都"seated but not
+        // registered"，全桌永不发牌（2026-10-09 线上桌 1）。
+        let seated: Vec<(GamePkHex, PlayerWithProof)> = self
             .seats()
             .values()
-            .filter_map(|seat| seat.player.as_ref())
-            .map(|player| player.pk_hex.0.clone())
+            .filter(|s| !s.sitting_out)
+            .filter_map(|s| {
+                s.player.as_ref().map(|p| {
+                    (
+                        p.pk_hex.clone(),
+                        self.waiting_players
+                            .get(&p.pk_hex)
+                            .or(self.player_credentials.get(&p.pk_hex))
+                            .cloned(),
+                    )
+                })
+            })
+            .filter(|(pk, cred)| {
+                if cred.is_some() {
+                    true
+                } else {
+                    tracing::warn!(
+                        "[SHUFFLE] seated player {} has no stored key material — cannot be \
+                         registered into this hand's shuffle",
+                        pk
+                    );
+                    false
+                }
+            })
+            .filter(|(pk, _)| !self.mental_poker_game.players.contains_key(pk.as_str()))
+            .map(|(pk, cred)| (pk, cred.expect("checked above")))
             .collect();
 
-        let waiting_players_to_register: Vec<(GamePkHex, PlayerWithProof)> = self
-            .waiting_players
-            .iter()
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect();
-        for (pk_hex, waiting_info) in waiting_players_to_register {
-            if active_pk_hexs.contains(&pk_hex.to_string()) {
-                self.mental_poker_game.register_player(
-                    pk_hex.to_string(),
-                    waiting_info.pk,
-                    waiting_info.pk_proof,
-                );
-                tracing::info!(
-                    "[SHUFFLE] Waiting player {} registered to mental_poker_game",
-                    pk_hex
-                );
-            } else {
-                tracing::info!(
-                    "[SHUFFLE] Waiting player {} left the table, skipping registration",
-                    pk_hex
-                );
-            }
+        for (pk_hex, info) in seated {
+            self.mental_poker_game
+                .register_player(pk_hex.to_string(), info.pk, info.pk_proof.clone());
+            self.player_credentials
+                .insert(pk_hex.clone(), PlayerWithProof {
+                    pk: info.pk,
+                    pk_proof: info.pk_proof,
+                });
+            tracing::info!("[SHUFFLE] Player {} registered to mental_poker_game", pk_hex);
         }
         self.waiting_players.clear();
     }
@@ -225,6 +245,15 @@ impl Table {
         if !pk_proof.verify(&player_pk) {
             return Err(JoinError::InvalidPkProof);
         }
+        // 密钥档案入库（两种入座模式都要存）：这是"在座但当前不在 mental_poker
+        // 注册表里"的玩家重新进洗牌的唯一凭据。
+        self.player_credentials.insert(
+            GamePkHex::new(pk_hex.clone()),
+            PlayerWithProof {
+                pk: player_pk.clone(),
+                pk_proof: pk_proof.clone(),
+            },
+        );
         tracing::info!(
             "[SHUFFLE] Player {} joined and shuffled, sat at seat {}, round state {:?}",
             pk_hex,

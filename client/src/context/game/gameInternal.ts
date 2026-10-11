@@ -68,7 +68,34 @@ export interface ReconstructNoticeData {
   }>;
 }
 
+export type TableEventKind = 'joined' | 'left' | 'sitting_out';
+
+/**
+ * 结构化桌况事件（服务端 `crate::socket::table_event`）。
+ *
+ * 以前这类广播只有一句服务端英文散文 —— 而且 JOIN_TABLE 的那句是
+ * `"player joined"`，连主语都没有。现在原料（kind + playerName）随
+ * TABLE_UPDATED / TABLE_JOINED 下发，语言由客户端定；`playerName` 可为
+ * null（进桌未买入的围观者没有座位名），此时用无主语的那条文案。
+ */
+export interface TableEvent {
+  kind: TableEventKind | string;
+  playerName?: string | null;
+}
+
 export interface TableUpdatedPayload {
+  /** 本手最新一条动作的结构化形态（服务端 action_log 同源）；缺省时客户端
+      回落到 `message` 散文。见 helpers/actionLabels.actionEventLine。 */
+  actionEvent?: {
+    seat: number;
+    seq: number;
+    action: string;
+    amount: number;
+    auto: boolean;
+    playerName?: string | null;
+  };
+  /** 本条推送对应的桌况事件（缺省 = 这条只是状态同步，不是一条"事件"） */
+  tableEvent?: TableEvent;
   table: Table;
   message?: string;
   from?: string;
@@ -82,6 +109,8 @@ export interface TableJoinedPayload {
   table: Table;
   message?: string;
   from?: string;
+  /** 加入者自己的进桌回执也带桌况事件（kind=joined） */
+  tableEvent?: TableEvent;
 }
 
 export interface TableLeftPayload {

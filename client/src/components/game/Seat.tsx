@@ -32,6 +32,10 @@ import { getStrkBalance } from '../../starknet/starknetGameActions';  // getStrk
 import { CHIPS_PER_STRK, STRK_DECIMALS, WEI_PER_CHIP } from '../../starknet/config';
 import { isZChainSession } from '../../starknet/zchainWallet';
 import { logger } from '../../helpers/logger';
+import {
+  nativeCurrencySymbol,
+  withSessionCurrency,
+} from '../../helpers/sessionCurrency';
 import { blindRoles } from '../../helpers/tableDerived';
 import { evaluateBestHand, rankLabel } from '../../helpers/handEval';
 
@@ -82,21 +86,26 @@ const ExchangeRate = styled.div`
   border-top: 1px dashed rgba(148, 163, 184, 0.3);
 `;
 
-// 与 Modal 底部按钮（ModalButton 紫色渐变）保持视觉一致
+// 牌桌买入主操作：走玻璃语言的冰蓝主色（--pp-primary）。
+// 原来吃 theme.colors.brandGradient（legacy 翡翠 #0b6b45）——本产品里绿色只表示
+// 「已验证」，把花钱的按钮涂成绿既串了语义，也和已迁移的大厅/首页不一致
+// （2026-10-09 1280×720 买入弹窗实机走查）。
 const ConfirmButton = styled(Button)`
-  background: ${({ theme }) => theme.colors.brandGradient} !important;
-  color: ${({ theme }) => theme.colors.lightestBg} !important;
+  background: var(--pp-primary) !important;
+  color: #fff !important;
   border: none !important;
-  border-radius: ${({ theme }) => theme.radius.md} !important;
+  border-radius: var(--pp-radius-md) !important;
   font-weight: 600 !important;
   padding: 0.65rem 2rem !important;
-  box-shadow: 0 4px 20px rgba(102, 126, 234, 0.25) !important;
+  box-shadow: 0 4px 14px rgba(59, 130, 246, 0.22) !important;
   transition:
-    box-shadow 0.35s ${({ theme }) => theme.easing.easeOutCubic},
-    transform 0.35s ${({ theme }) => theme.easing.easeOutCubic} !important;
+    background-color 0.2s var(--pp-ease),
+    box-shadow 0.2s var(--pp-ease),
+    transform 0.2s var(--pp-ease) !important;
 
   &:hover:not(:disabled) {
-    box-shadow: 0 6px 24px rgba(102, 126, 234, 0.35) !important;
+    background: var(--pp-primary-700) !important;
+    box-shadow: 0 6px 18px rgba(29, 78, 216, 0.28) !important;
     transform: translateY(-1px);
   }
 `;
@@ -155,7 +164,8 @@ export interface BuyinFormProps {
   strkCostForChips: (chips: number) => number;
   shortAddress: string;
   strkBalanceInStrk: number;
-  /** 原生币符号（STRK / MON——monad 会话下余额与花费单位是 MON）。 */
+  /** 原生币符号（STRK / MON——monad 会话下余额与花费单位是 MON）。
+   *  缺省按当前会话取，调用方不再写死 'STRK'。 */
   nativeSymbol?: string;
   confirmLabel: string;
   onConfirm: (amount: number) => void;
@@ -236,7 +246,7 @@ export const BuyinForm: React.FC<BuyinFormProps> = ({
   strkCostForChips,
   shortAddress,
   strkBalanceInStrk,
-  nativeSymbol = 'STRK',
+  nativeSymbol = nativeCurrencySymbol(),
   confirmLabel,
   onConfirm,
   seatNumber,
@@ -285,7 +295,7 @@ export const BuyinForm: React.FC<BuyinFormProps> = ({
           <strong>{shortAddress || '-'}</strong>
         </BuyinInfoRow>
         <BuyinInfoRow>
-          <span><img src="/strk-logo.svg" alt={getLocalizedString('seat_strk-logo-alt')} />{getLocalizedString('seat_strk-balance-label')}</span>
+          <span><img src="/mon-logo.svg" alt={withSessionCurrency(getLocalizedString('seat_strk-logo-alt'))} />{withSessionCurrency(getLocalizedString('seat_strk-balance-label'))}</span>
           <strong>{strkBalanceInStrk.toLocaleString(undefined, { maximumFractionDigits: 4 })} {nativeSymbol}</strong>
         </BuyinInfoRow>
         <BuyinInfoRow>
@@ -300,7 +310,7 @@ export const BuyinForm: React.FC<BuyinFormProps> = ({
           <span>{getLocalizedString('seat_post-buyin-balance-label')}</span>
           <strong>{Math.max(availableChips - (amount || 0), 0).toLocaleString()}</strong>
         </BuyinInfoRow>
-        <ExchangeRate>{getLocalizedString('seat_exchange-rate-label').replace('{rate}', CHIPS_PER_STRK.toLocaleString())}</ExchangeRate>
+        <ExchangeRate>{withSessionCurrency(getLocalizedString('seat_exchange-rate-label')).replace('{rate}', CHIPS_PER_STRK.toLocaleString())}</ExchangeRate>
       </BuyinInfo>
       <FormGroup>
         <Label htmlFor="amount">
@@ -323,7 +333,7 @@ export const BuyinForm: React.FC<BuyinFormProps> = ({
         />
         {unaffordable && (
           <div style={{ color: '#a83226', fontSize: '0.78rem', marginTop: 4 }}>
-            {getLocalizedString('seat_buyin-unaffordable')}
+            {withSessionCurrency(getLocalizedString('seat_buyin-unaffordable'))}
           </div>
         )}
       </FormGroup>
@@ -334,7 +344,7 @@ export const BuyinForm: React.FC<BuyinFormProps> = ({
         {[
           seatNumber ? `SEAT ${seatNumber}` : '',
           tableLabel ?? '',
-          `${getLocalizedString('seat_exchange-rate-label').replace('{rate}', CHIPS_PER_STRK.toLocaleString())}`,
+          `${withSessionCurrency(getLocalizedString('seat_exchange-rate-label')).replace('{rate}', CHIPS_PER_STRK.toLocaleString())}`,
         ]
           .filter(Boolean)
           .join(' · ')}

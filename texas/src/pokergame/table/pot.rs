@@ -275,13 +275,22 @@ impl Table {
             let win_amount = amount;
             let wallet = self.local_seats.get(&winner_id)
                 .and_then(|s| s.player.as_ref().map(|p| p.wallet_address.0.clone()));
+            // 牌桌内所有金额都是**筹码**，不是美元：这里曾打 `$%.2`，客户端与
+            // 播报都读成"钱"，与"1 MON = 1,000 筹码、真钱只在 vault/桥那侧"的
+            // 口径冲突（2026-10-09 实机走查发现）。
+            //
+            // 名字要在 `get_mut` 之外取：`record_win_display` 需要 `&mut self`，
+            // 座位的可变借用还没结束就调它会双重借用。
+            let player_name = self
+                .local_seats
+                .get(&winner_id)
+                .and_then(|s| s.player.as_ref().map(|p| p.name.clone()))
+                .unwrap_or_default();
             if let Some(seat) = self.local_seats.get_mut(&winner_id) {
-                let player_name = seat.player.as_ref().map(|p| p.name.clone()).unwrap_or_default();
                 seat.win_hand(win_amount);
-                if win_amount > 0 {
-                    self.summary.win_messages.push(format!("{} wins ${:.2}", player_name, win_amount));
-                }
             }
+            // 唯一幸存者，不经摊牌 → 不声称牌型。
+            self.record_win_display(winner_id, &player_name, win_amount, None);
             if let Some(w) = wallet {
                 crate::starknet::prove_log::record_payout(self, &w, win_amount);
             }
@@ -315,13 +324,16 @@ impl Table {
                 let extra = if idx < remainder as usize { 1 } else { 0 };
                 let wallet = self.local_seats.get(winner_id)
                     .and_then(|s| s.player.as_ref().map(|p| p.wallet_address.0.clone()));
+                let player_name = self
+                    .local_seats
+                    .get(winner_id)
+                    .and_then(|s| s.player.as_ref().map(|p| p.name.clone()))
+                    .unwrap_or_default();
                 if let Some(seat) = self.local_seats.get_mut(winner_id) {
-                    let player_name = seat.player.as_ref().map(|p| p.name.clone()).unwrap_or_default();
                     seat.win_hand(win_amount + extra);
-                    if win_amount + extra > 0 {
-                        self.summary.win_messages.push(format!("{} wins ${:.2}", player_name, win_amount + extra));
-                    }
                 }
+                // F5 平分：没有任何一家亮过牌可比，不声称牌型。
+                self.record_win_display(*winner_id, &player_name, win_amount + extra, None);
                 if let Some(w) = wallet {
                     payouts.push((w, win_amount + extra));
                 }
@@ -345,13 +357,22 @@ impl Table {
             let extra = if idx < remainder as usize { 1 } else { 0 };
             let wallet = self.local_seats.get(winner_id)
                 .and_then(|s| s.player.as_ref().map(|p| p.wallet_address.0.clone()));
+            let player_name = self
+                .local_seats
+                .get(winner_id)
+                .and_then(|s| s.player.as_ref().map(|p| p.name.clone()))
+                .unwrap_or_default();
             if let Some(seat) = self.local_seats.get_mut(winner_id) {
-                let player_name = seat.player.as_ref().map(|p| p.name.clone()).unwrap_or_default();
                 seat.win_hand(win_amount + extra);
-                if win_amount + extra > 0 {
-                    self.summary.win_messages.push(format!("{} wins ${:.2} with {}", player_name, win_amount + extra, best_rank.name()));
-                }
             }
+            // 摊牌决出：牌型名原样带上（服务端英文枚举），客户端用
+            // `showdownRankLabel` 映射到 game_handrank_* 再渲染。
+            self.record_win_display(
+                *winner_id,
+                &player_name,
+                win_amount + extra,
+                Some(best_rank.name()),
+            );
             if let Some(w) = wallet {
                 payouts.push((w, win_amount + extra));
             }

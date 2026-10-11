@@ -17,6 +17,33 @@ pub struct ShowdownHandRank {
     pub rank: String,
 }
 
+/// 本手赢池的**结构化**事件（与 `win_messages` 同源同序，由
+/// `Table::record_win_display` 成对写入）。
+///
+/// 为什么要它：`win_messages` 是服务端 format 出来的英文散文
+/// （"bot-3 wins 190 chips with One Pair"），客户端把它原样渲染进事件流和
+/// 结算条，于是中文/德文界面里常年夹一句英文，而且牌型名（`HandRank::name()`）
+/// 根本没有本地化的原料。客户端已经有 `game_handrank_*` 全谱（见
+/// client/src/helpers/actionLabels.ts），缺的只是 seat/金额/牌型这三个字段。
+/// 散文继续下发：它是日志与老客户端的兜底，也是"服务端认为这句话长什么样"的
+/// 事实来源，两者不一致时能在实机 DOM 上直接看出来。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WinEvent {
+    /// 赢池座位号
+    pub seat: u32,
+    /// 玩家显示名（服务端座位名，非枚举，不需要本地化）
+    pub player_name: String,
+    /// 派奖**净额**（已扣台费，与 `win_messages` 里的数字同一个口径）
+    pub amount: u64,
+    /// 摊牌牌型显示名（`HandRank::name()`，如 "One Pair"）；
+    /// 其余人全弃、不经摊牌的获胜为 None
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hand_rank: Option<String>,
+    /// 是否经摊牌决出（= hand_rank 有值；客户端据此选文案）
+    pub showdown: bool,
+}
+
 /// 链上 Table 的元数据快照，对应 Move 合约的 TableSummaryMeta
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct TableSummaryMeta {
@@ -140,6 +167,9 @@ pub struct TableSummaryV2 {
     pub hand_over: bool,
     /// 胜利消息列表
     pub win_messages: Vec<String>,
+    /// 胜利消息的结构化版本（与 `win_messages` 同源同序，客户端本地化用）
+    #[serde(default)]
+    pub win_events: Vec<WinEvent>,
     /// 是否进入摊牌
     pub went_to_showdown: bool,
     /// 边池列表（meta.side_pots_count 仅存数量，此处存完整结构）

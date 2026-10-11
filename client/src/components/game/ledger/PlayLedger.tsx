@@ -1,6 +1,6 @@
-import React, { useContext, useEffect, useMemo, useState } from 'react';
-import styled from 'styled-components';
-import { ShieldCheck } from 'lucide-react';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import styled, { keyframes } from 'styled-components';
+import { BadgeCheck, Timer } from 'lucide-react';
 import contentContext from '../../../context/content/contentContext';
 import gameContext from '../../../context/game/gameContext';
 import authContext from '../../../context/auth/authContext';
@@ -11,18 +11,33 @@ import StreetRail, { currentStreetIndex } from './StreetRail';
 import PotBlock from './PotBlock';
 import SeatEntry, { SeatTimer } from './SeatEntry';
 import PaperCard from './PaperCard';
+import PokerTable from '../PokerTable';
+import ChipStack from '../ChipStack';
 import { blindRoles, toCallAmount, potOdds } from '../../../helpers/tableDerived';
+import {
+  betRingPositions,
+  seatRingPositions,
+  tableSeatCount,
+} from '../../../helpers/seatLayout';
 import { evaluateBestHand, rankLabel } from '../../../helpers/handEval';
+import { winAmountForSeat, winEventLine } from '../../../helpers/actionLabels';
 import { fontMono } from '../../../styles/theme';
 
 /**
- * 牌桌账簿主布局（design/table T1–T4）：
- * 票据抬头 → 街段栏 → 毡面舞台（墨皮包边椭圆毡桌 + 环桌座位 + 下注纸签 +
- * 公共牌 + 彩池合计 + 消息条）→ 页脚（玩家本人英雄卡 + 行动区）。
+ * 牌桌壳（stage 1 迁移：账簿 → 方案 C「玻璃实验室」）
  *
- * 设计立意：账簿纸面（审计桌）上摆一张真实的深毡绿椭圆牌桌——
- * 桌面是全场唯一的深色实底，纸卡、筹码签、座位账卡都落在毡面上，
- * 「赌桌 × 账本」的碰撞即产品身份（可审计的牌局）。
+ * 结构与设计稿 flow1-game-loop 的 TableShell + TableOval 一一对应：
+ *   抬头（TicketHeader）→ 街段进度（StreetRail）→ 台面（PokerTable：皮轨 +
+ *   冰蓝绒面 + 庄位立绘）→ 台心（公共牌 + 彩池 + 证明印章）→ 座位环 +
+ *   下注筹码堆 → 页脚（英雄卡 + 行动区，走文档流而非绝对定位）。
+ *
+ * 状态全部来自真实服务端快照（Table / gameContext）：
+ *   seatIds 与环几何 ← table.maxPlayers（helpers/seatLayout，座数不写死）
+ *   每座余量/本轮投入/弃牌/等待入局/离场 ← table.seats[n]
+ *   轮到谁 ← seat.turn + table.bettingStartedAt/bettingTimeoutMs
+ *   公共牌 ← communityCards（解密）兜底 table.board
+ *   彩池/主池/边池/台费 ← table.pot/mainPot/sidePots/rake*
+ *   证明状态 ← cryptoEvents（verified 计数 = 已验证条数）
  */
 
 const Root = styled.div`
@@ -30,40 +45,42 @@ const Root = styled.div`
   flex-direction: column;
   /* 牌桌舞台（TableStage 1600×900）内排版：填满舞台而非视口 */
   height: 100%;
-  background: ${({ theme }) => theme.colors.lightBg};
-  color: ${({ theme }) => theme.colors.fontColorDark};
+  background: transparent;
+  color: var(--pp-ink);
   text-align: left;
+  font-family: var(--pp-font-body);
 `;
 
 const StreetBar = styled.div`
   flex: none;
   display: flex;
   align-items: center;
-  gap: 18px;
-  padding: 8px 22px;
-  border-top: 1px solid ${({ theme }) => theme.colors.borderSubtle};
-  border-bottom: 1px solid ${({ theme }) => theme.colors.borderSubtle};
-  background: ${({ theme }) => theme.colors.lightBg};
+  gap: 14px;
+  padding: 8px 20px;
   flex-wrap: wrap;
 `;
 
-const Chip = styled.span<{ $tone?: 'amb' | 'play' | 'default' }>`
-  font-family: ${({ theme }) => theme.fonts.fontFamilySansSerif};
-  font-size: 9.5px;
-  letter-spacing: 0.09em;
+/** 状态胶囊（设计稿 .glass 小药丸） */
+const Chip = styled.span<{ $tone?: 'urgent' | 'play' | 'default' }>`
+  font-family: var(--pp-font-body);
+  font-size: 10px;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  padding: 1.5px 6px;
-  border: 1px solid ${({ theme }) => theme.colors.borderMuted};
-  border-radius: 2px;
-  color: ${({ theme }) => theme.colors.mutedText};
-  background: ${({ theme }) => theme.colors.lightestBg};
+  padding: 3px 9px;
+  border: 1px solid var(--pp-glass-border, rgba(255, 255, 255, 0.65));
+  border-radius: var(--pp-radius-full);
+  color: var(--pp-ink-muted);
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   white-space: nowrap;
   font-weight: 500;
-  ${({ $tone, theme }) => {
-    if ($tone === 'amb')
-      return `color: ${theme.colors.warning}; border-color: rgba(130,85,16,.4); background: rgba(130,85,16,.06); font-weight: 600;`;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+  ${({ $tone }) => {
+    if ($tone === 'urgent')
+      return `color: var(--pp-urgent); border-color: rgba(180,83,9,.35); background: rgba(180,83,9,.07); font-weight: 600;`;
     if ($tone === 'play')
-      return `color: ${theme.colors.info}; border-color: rgba(21,80,127,.4); background: rgba(21,80,127,.06);`;
+      return `color: var(--pp-primary-700); border-color: rgba(59,130,246,.3); background: rgba(59,130,246,.08);`;
     return '';
   }}
 `;
@@ -78,7 +95,7 @@ const BarNote = styled.span`
 `;
 
 /* ============================================================================
- * 毡面舞台
+ * 台面之上（PokerTable 画皮轨/绒面/庄位，这里只放内容层）
  * ========================================================================= */
 
 const FeltBody = styled.div`
@@ -88,142 +105,94 @@ const FeltBody = styled.div`
   overflow: hidden;
 `;
 
-/* 墨皮包边：皮革深底 + 内侧高光 + 缝线，包住深毡绿桌面 */
-const Rail = styled.div`
-  position: absolute;
-  inset: 10px 14px;
-  border-radius: 50%;
-  background: #241d14;
-  box-shadow:
-    0 24px 48px rgba(20, 19, 15, 0.22),
-    0 2px 0 rgba(20, 19, 15, 0.08),
-    inset 0 1px 0 rgba(245, 242, 234, 0.12),
-    inset 0 -2px 6px rgba(0, 0, 0, 0.5);
+/* 桌沿小字：公共区归属说明（浅色绒面上用 slate 描字） */
+const FeltTag = styled.span`
+  /* 曾绝对定位在 top:30% —— 与 BoardLabel 压字（1280×720 走查）。
+     现在收进 CenterStack，作为公共牌行的下注脚，随堆栈排版。 */
+  display: block;
+  margin-top: 5px;
+  text-align: center;
+  font-family: var(--pp-font-heading);
+  font-size: 8.5px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--pp-primary-700);
+  opacity: 0.55;
+  white-space: nowrap;
+  z-index: 1;
 `;
 
-const Stitch = styled.div`
-  position: absolute;
-  inset: 6px;
-  border: 1px dashed rgba(245, 242, 234, 0.22);
-  border-radius: 50%;
-  pointer-events: none;
-`;
-
-/* 毡面：深毡绿 + 细纹 + 内圈刻线；唯一允许的大面积深色 */
-const Felt = styled.div`
-  position: absolute;
-  inset: 22px 26px;
-  border-radius: 50%;
-  background:
-    repeating-linear-gradient(
-      115deg,
-      rgba(255, 255, 255, 0.028) 0 2px,
-      transparent 2px 5px
-    ),
-    #0d5c3c;
-  box-shadow:
-    inset 0 2px 14px rgba(4, 30, 20, 0.6),
-    inset 0 0 90px rgba(7, 44, 29, 0.55);
-
-  &::before {
-    content: '';
-    position: absolute;
-    inset: 20px;
-    border: 1.5px solid rgba(245, 242, 234, 0.22);
-    border-radius: 50%;
-  }
-  &::after {
-    content: '';
-    position: absolute;
-    inset: 27px;
-    border: 1px solid rgba(245, 242, 234, 0.1);
-    border-radius: 50%;
-  }
-`;
-
-/* 桌面中央钢印水印（压在公共牌之下，位于彩池与下沿座位之间的空档） */
+/* 台心钢印水印：品牌字标（非渐变光晕，仅一枚压印） */
 const FeltMark = styled.div`
   position: absolute;
   left: 50%;
-  top: 69%;
+  top: 74%;
   transform: translate(-50%, -50%);
   text-align: center;
-  color: rgba(245, 242, 234, 0.14);
+  color: rgba(30, 58, 138, 0.16);
   pointer-events: none;
   z-index: 0;
   white-space: nowrap;
   b {
     display: block;
-    font-size: 26px;
+    font-size: 24px;
     font-weight: 700;
-    letter-spacing: 0.34em;
-    text-indent: 0.34em;
-    font-family: ${({ theme }) => theme.fonts.fontFamilySerif};
+    letter-spacing: 0.3em;
+    text-indent: 0.3em;
+    font-family: var(--pp-font-heading);
   }
   span {
     display: block;
-    margin-top: 5px;
-    font-size: 9px;
-    letter-spacing: 0.3em;
-    text-indent: 0.3em;
+    margin-top: 4px;
+    font-size: 8.5px;
+    letter-spacing: 0.26em;
+    text-indent: 0.26em;
     text-transform: uppercase;
   }
 `;
 
-/* 桌沿小字：公共区归属说明 */
-const FeltTag = styled.span`
-  position: absolute;
-  left: 50%;
-  top: 4.2%;
-  transform: translateX(-50%);
-  font-family: ${({ theme }) => theme.fonts.fontFamilySerif};
-  font-size: 8.5px;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: rgba(245, 242, 234, 0.45);
-  white-space: nowrap;
-  z-index: 1;
-`;
-
-/* 盲注指示盘：毡面左下（真实牌桌的 blind disk） */
+/* 盲注指示盘：台心下方空档（居中，落在彩池卡与底排座位之间的带上）。
+   原来固定在 left:12%/top:76%，1280×720 实机走查时正好压在 SEAT 8 的卡面上。 */
 const BlindDisks = styled.div`
-  position: absolute;
-  left: 14%;
-  top: 74%;
+  /* 曾是绝对定位在 top:70% 的浮层——1280×720 实机量到它正好压在证明印章上
+     （盲注盘 y 412–446 vs 印章 y 412–434）。收进 CenterStack 用文档流排，
+     台心元素从此不会互相叠字。 */
   display: flex;
-  gap: 7px;
-  z-index: 1;
+  gap: 8px;
+  justify-content: center;
 `;
 
 const BlindDisk = styled.span`
-  width: 40px;
-  height: 40px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
-  background: ${({ theme }) => theme.colors.lightestBg};
-  border: 1px solid ${({ theme }) => theme.colors.borderMuted};
-  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(16px) saturate(1.2);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.14);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  font-family: ${({ theme }) => theme.fonts.fontFamilySerif};
+  font-family: var(--pp-font-heading);
   i {
     font-style: normal;
     font-size: 7.5px;
     letter-spacing: 0.14em;
-    color: ${({ theme }) => theme.colors.softerText};
+    color: var(--pp-ink-faint);
     text-transform: uppercase;
   }
   b {
     font-variant-numeric: tabular-nums;
-    font-size: 12px;
+    font-size: 12.5px;
     font-weight: 700;
-    color: ${({ theme }) => theme.colors.fontColorDark};
-    line-height: 1.1;
+    color: var(--pp-ink);
+    line-height: 1.15;
   }
 `;
 
-/* 座位锚点层：座位按钟位环绕毡面（顺时针 1→5，本人居中下沿） */
+/* 座位锚点层：座数由 table.maxPlayers 决定（helpers/seatLayout） */
 const SeatsLayer = styled.div`
   position: absolute;
   inset: 0;
@@ -239,7 +208,6 @@ const SeatAnchor = styled.div<{ $x: number; $y: number }>`
   pointer-events: auto;
 `;
 
-/* 下注纸签：从座位投向桌心的中途（真实牌桌的前注位） */
 const BetAnchor = styled.div<{ $x: number; $y: number }>`
   position: absolute;
   left: ${({ $x }) => $x}%;
@@ -249,43 +217,53 @@ const BetAnchor = styled.div<{ $x: number; $y: number }>`
   pointer-events: none;
 `;
 
-const BetChipPill = styled.div<{ $allin: boolean }>`
+/* 筹码堆 + 读数：投入额以数字给出（不以颜色单独表意） */
+const BetWrap = styled.div<{ $allin: boolean }>`
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  background: ${({ theme }) => theme.colors.lightestBg};
-  border: 1px solid
-    ${({ $allin, theme }) => ($allin ? theme.colors.danger : theme.colors.fontColorDark)};
-  border-radius: 2px;
-  padding: 2.5px 9px;
-  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.3);
-  font-family: ${({ theme }) => theme.fonts.fontFamilySerif};
-  font-variant-numeric: tabular-nums;
-  font-size: 12px;
-  font-weight: 600;
-  color: ${({ $allin, theme }) => ($allin ? theme.colors.danger : theme.colors.fontColorDark)};
-  white-space: nowrap;
-  i {
-    width: 9px;
-    height: 9px;
-    border-radius: 50%;
-    background: ${({ $allin, theme }) => ($allin ? theme.colors.danger : theme.colors.success)};
-    border: 1.5px solid currentColor;
-    color: ${({ $allin, theme }) => ($allin ? theme.colors.danger : theme.colors.goldDarker)};
-    flex: none;
+  gap: 6px;
+  padding: 3px 9px 3px 6px;
+  border-radius: var(--pp-radius-full);
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(14px) saturate(1.15);
+  -webkit-backdrop-filter: blur(14px) saturate(1.15);
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
+  b {
+    font-family: var(--pp-font-heading);
+    font-variant-numeric: tabular-nums;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: ${({ $allin }) => ($allin ? 'var(--pp-danger)' : 'var(--pp-ink)')};
+    white-space: nowrap;
   }
 `;
 
-/* 桌心：公共牌 + 彩池合计 */
+/* 全下标记：文字章（形状+文字，不仅靠颜色） */
+const AllInTag = styled.span`
+  font-family: var(--pp-font-heading);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--pp-danger);
+  border: 1px solid rgba(220, 38, 38, 0.45);
+  border-radius: var(--pp-radius-sm);
+  padding: 1px 4px;
+`;
+
+/* 桌心：公共牌 + 彩池 + 证明印章 */
 const CenterStack = styled.div`
   position: absolute;
   left: 50%;
-  top: 43%;
+  /* 46% + 10px 间距时，台心堆栈（公共牌→盲注盘→彩池卡→证明印章）在 1280×720
+     会一直排到 y=455，与底排座位卡（y=453 起）贴边。上移并收紧间距留出 ~16px。 */
+  top: 44%;
   transform: translate(-50%, -50%);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   z-index: 2;
 `;
 
@@ -297,11 +275,12 @@ const BoardRow = styled.div`
 `;
 
 const BoardLabel = styled.div`
-  font-family: ${({ theme }) => theme.fonts.fontFamilySerif};
+  font-family: var(--pp-font-heading);
   font-size: 8.5px;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: rgba(245, 242, 234, 0.5);
+  color: var(--pp-primary-700);
+  opacity: 0.7;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -309,64 +288,126 @@ const BoardLabel = styled.div`
   justify-content: center;
 `;
 
-/* 消息条：毡面左下角内侧（避开下沿本人座位） */
+/* 证明印章：验证绿只在这一刻点亮（本手证明 n/m 全绿 = 已验证） */
+const sealStamp = keyframes`
+  0%   { opacity: 0; transform: scale(1.18) rotate(-3deg); }
+  60%  { opacity: 1; transform: scale(0.97) rotate(0deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0deg); }
+`;
+
+const ProofSeal = styled.div<{ $allVerified: boolean }>`
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: var(--pp-radius-full);
+  font-family: var(--pp-font-heading);
+  font-size: 11px;
+  font-weight: 600;
+  animation: ${sealStamp} var(--pp-dur-slow) var(--pp-ease) both;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+  ${({ $allVerified }) =>
+    $allVerified
+      ? `color: var(--pp-verification-strong);
+         background: var(--pp-verification-wash);
+         border: 1px solid rgba(24, 166, 106, 0.45);`
+      : `color: var(--pp-ink-muted);
+         background: rgba(255, 255, 255, 0.72);
+         border: 1px solid rgba(255, 255, 255, 0.65);`}
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+  svg {
+    flex: none;
+  }
+`;
+
+/* 消息条：台缘左下空档（设计稿同位的右侧留给证明侧条） */
 const MsgStrip = styled.div`
   position: absolute;
-  left: 42px;
-  bottom: 28px;
+  left: 40px;
+  bottom: 26px;
   display: flex;
   gap: 8px;
   flex-direction: column;
   align-items: flex-start;
   z-index: 4;
-  max-width: 44%;
+  max-width: 280px;
 `;
 
 const Msg = styled.div<{ $ok?: boolean }>`
-  background: ${({ theme }) => theme.colors.lightestBg};
-  border: 1px solid ${({ theme }) => theme.colors.borderMuted};
-  border-left: 3px solid ${({ $ok, theme }) => ($ok ? theme.colors.success : theme.colors.mutedText)};
-  border-radius: 3px;
-  padding: 6px 13px;
-  font-size: 12px;
-  color: ${({ theme, $ok }) => ($ok ? theme.colors.fontColorDark : theme.colors.mutedText)};
-  box-shadow: 0 4px 12px rgba(20, 19, 15, 0.28);
-  white-space: nowrap;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(20px) saturate(1.2);
+  -webkit-backdrop-filter: blur(20px) saturate(1.2);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  border-left: 3px solid
+    ${({ $ok }) => ($ok ? 'var(--pp-primary)' : 'var(--pp-neutral-300)')};
+  border-radius: var(--pp-radius-md);
+  padding: 6px 12px;
+  font-size: 11.5px;
+  color: var(--pp-ink-soft);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.1);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 100%;
   b,
   .num {
-    font-family: ${({ theme }) => theme.fonts.fontFamilySerif};
+    font-family: var(--pp-font-heading);
     font-variant-numeric: tabular-nums;
-    font-weight: 600;
-    color: ${({ theme }) => theme.colors.fontColorDark};
+    font-weight: 700;
+    color: var(--pp-ink);
+  }
+  button {
+    font: inherit;
+    border: none;
+    background: none;
+    cursor: pointer;
+    text-decoration: underline;
+    color: var(--pp-primary-700);
+    padding: 0;
   }
 `;
 
 /* ============================================================================
- * 页脚（玩家英雄卡 + 行动区）
+ * 页脚（英雄卡 + 行动区）——文档流，不绝对定位（避免遮挡下沿座位）
  * ========================================================================= */
 
 const Footer = styled.footer`
   flex: none;
-  background: ${({ theme }) => theme.colors.lightestBg};
-  border-top: 1px solid ${({ theme }) => theme.colors.fontColorDark};
-  padding: 12px 22px 14px;
+  margin: 0 14px 10px;
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(18px) saturate(1.15);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  border-radius: var(--pp-radius-lg);
+  box-shadow: var(--pp-shadow-glass-strong);
+  padding: 12px 16px;
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 16px;
   position: relative;
   flex-wrap: wrap;
 `;
 
-const HeroCard = styled.div<{ $accent?: 'felt' | 'ink' }>`
+const HeroCard = styled.div<{ $accent?: 'turn' | 'idle' }>`
   width: 300px;
   flex: none;
-  border: 1px solid ${({ $accent, theme }) => ($accent === 'felt' ? theme.colors.success : theme.colors.borderSubtle)};
-  background: ${({ $accent, theme }) => ($accent === 'felt' ? 'rgba(11,107,69,.08)' : theme.colors.lightestBg)};
-  border-radius: 3px;
+  border: 1px solid
+    ${({ $accent }) =>
+      $accent === 'turn' ? 'rgba(59, 130, 246, 0.55)' : 'rgba(226, 232, 240, 0.9)'};
+  background: ${({ $accent }) =>
+    $accent === 'turn' ? 'rgba(59, 130, 246, 0.07)' : 'rgba(255, 255, 255, 0.86)'};
+  border-radius: var(--pp-radius-md);
   padding: 9px 11px;
+  box-shadow: ${({ $accent }) =>
+    $accent === 'turn'
+      ? '0 0 0 3px rgba(59, 130, 246, 0.12), 0 4px 14px rgba(15, 23, 42, 0.08)'
+      : '0 2px 8px rgba(15, 23, 42, 0.06)'};
 `;
 
 const HeroTop = styled.div`
@@ -376,23 +417,25 @@ const HeroTop = styled.div`
   b {
     font-size: 12.5px;
     font-weight: 600;
-    font-family: ${({ theme }) => theme.fonts.fontFamilySerif};
+    font-family: var(--pp-font-heading);
     font-variant-numeric: tabular-nums;
+    color: var(--pp-ink);
   }
 `;
 
 const HeroAv = styled.div`
   width: 28px;
   height: 28px;
-  border-radius: 2px;
-  background: ${({ theme }) => theme.colors.fontColorDark};
-  color: ${({ theme }) => theme.colors.fontColorLight};
+  border-radius: var(--pp-radius-md);
+  background: linear-gradient(160deg, var(--pp-primary), var(--pp-primary-700));
+  color: #fff;
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 10px;
   font-weight: 700;
   flex: none;
+  box-shadow: 0 2px 6px rgba(59, 130, 246, 0.3);
 `;
 
 const HeroHand = styled.div`
@@ -401,89 +444,79 @@ const HeroHand = styled.div`
   gap: 0;
   margin-top: 7px;
   .note {
-    font-family: ${({ theme }) => theme.fonts.fontFamilySerif};
+    font-family: var(--pp-font-heading);
     font-variant-numeric: tabular-nums;
     font-size: 10px;
-    color: ${({ theme }) => theme.colors.success};
+    color: var(--pp-primary-700);
     font-weight: 600;
-    margin-left: 9px;
+    margin-left: 10px;
   }
 `;
 
+/* 本手结算章：牌桌只在下沿给出「已结算」文本，验证绿留给证明印章 */
 const HeroSeal = styled.span`
   margin-left: auto;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-family: ${({ theme }) => theme.fonts.fontFamilySerif};
+  font-family: var(--pp-font-heading);
   font-size: 9px;
   letter-spacing: 0.13em;
   text-transform: uppercase;
-  padding: 3px 7px;
-  border: 1.5px solid currentColor;
-  border-radius: 2px;
-  transform: rotate(-4deg);
+  padding: 3px 8px;
+  border: 1px solid var(--pp-border-strong);
+  border-radius: var(--pp-radius-full);
   font-weight: 600;
-  color: ${({ theme }) => theme.colors.success};
+  color: var(--pp-ink-soft);
+  background: rgba(241, 245, 249, 0.8);
 `;
 
 const FootNote = styled.div`
   flex: 1;
   min-width: 220px;
-  border: 1px solid ${({ theme }) => theme.colors.borderSubtle};
-  border-left: 3px solid ${({ theme }) => theme.colors.softerText};
-  border-radius: 3px;
-  background: ${({ theme }) => theme.colors.lightestBg};
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  border-left: 3px solid var(--pp-primary-300);
+  border-radius: var(--pp-radius-md);
+  background: rgba(248, 250, 252, 0.85);
   font-size: 11.5px;
-  color: ${({ theme }) => theme.colors.mutedText};
+  color: var(--pp-ink-soft);
   padding: 10px 12px;
   line-height: 1.55;
   b {
-    font-family: ${({ theme }) => theme.fonts.fontFamilySerif};
+    font-family: var(--pp-font-heading);
     font-variant-numeric: tabular-nums;
-    color: ${({ theme }) => theme.colors.fontColorDark};
+    color: var(--pp-ink);
   }
 `;
 
 const fmt = (n: number) => new Intl.NumberFormat().format(n);
 
-const streetNote = (rs: string): string => {
-  const map: Record<string, string> = {
-    waiting: '等待开盘',
-    shuffling: '洗牌中',
-    shuffleComplete: '洗牌完成',
-    preFlopReveal: '翻前开牌',
-    preFlop: '翻牌前下注',
-    flopReveal: '翻牌开牌',
-    flop: '翻牌圈',
-    turnReveal: '转牌开牌',
-    turn: '转牌圈',
-    riverReveal: '河牌开牌',
-    river: '河牌圈',
-    showdownReveal: '摊牌开牌',
-    showdown: '摊牌',
-    handComplete: '本手结束',
-  };
-  return map[rs] ?? rs;
+/**
+ * 街段/回合状态注：文案一律走 locale（旧版在此硬编码中文，切到 en/de 后
+ * 牌桌仍吐中文——实机走查发现的中英混排就在这里）。key 与 RoundState 枚举
+ * 一一对应，未知状态直接回显原值（宁可露出技术串，也不要露出错语言串）。
+ */
+const STREET_KEYS: Record<string, string> = {
+  waiting: 'game_street_waiting',
+  shuffling: 'game_street_shuffling',
+  shuffleComplete: 'game_street_shuffle-complete',
+  preFlopReveal: 'game_street_preflop-reveal',
+  preFlop: 'game_street_preflop',
+  flopReveal: 'game_street_flop-reveal',
+  flop: 'game_street_flop',
+  turnReveal: 'game_street_turn-reveal',
+  turn: 'game_street_turn',
+  riverReveal: 'game_street_river-reveal',
+  river: 'game_street_river',
+  showdownReveal: 'game_street_showdown-reveal',
+  showdown: 'game_street_showdown',
+  handComplete: 'game_street_hand-complete',
 };
 
-/* 座位钟位（FeltBody 百分比坐标，顺时针 1→5；5=本人，居中下沿）。
- * 角度：198° / 126° / 54° / 342° / 270°（数学角，y 轴向下取反）。 */
-const SEAT_POS: Record<number, { x: number; y: number }> = {
-  1: { x: 9.6, y: 60.5 },
-  2: { x: 25.2, y: 16.5 },
-  3: { x: 74.8, y: 16.5 },
-  4: { x: 90.4, y: 60.5 },
-  5: { x: 50, y: 86.5 },
+const streetNote = (rs: string, t: (key: string) => string): string => {
+  const key = STREET_KEYS[rs];
+  return key ? t(key) : rs;
 };
-
-/* 下注纸签位：座位→桌心连线 45% 处 */
-const BET_POS: Record<number, { x: number; y: number }> = Object.fromEntries(
-  Object.entries(SEAT_POS).map(([n, p]) => [
-    n,
-    { x: p.x + 0.45 * (50 - p.x), y: p.y + 0.45 * (46 - p.y) },
-  ]),
-);
 
 export interface PlayLedgerProps {
   table: Table;
@@ -511,12 +544,32 @@ export const PlayLedger: React.FC<PlayLedgerProps> = ({
   onOpenReceipt,
 }) => {
   const { getLocalizedString } = useContext(contentContext)!;
-  const { seatId } = useContext(gameContext)!;
+  const { seatId, cryptoEvents } = useContext(gameContext)!;
   const { walletAddress } = useContext(authContext)!;
   const { chipsAmount } = useContext(globalContext)!;
 
   const roles = blindRoles(table);
   const heroSeat = seatId != null ? table.seats[seatId] : null;
+
+  /* 座位环：座数由服务端 maxPlayers 决定（不下发时兜底 9）。快照里若出现
+   * 更大号位的座位（配置漂移），也并入环内——任何在座座位都必须点得到。
+   * 钟位见 helpers/seatLayout：设计稿 9 座基准环（座 1 底中主视角 → 右侧 →
+   * 顶部 → 左侧），其余座数按同一台心/半径等分。 */
+  const seatCount = useMemo(() => {
+    const declared = tableSeatCount(table.maxPlayers);
+    const largestSeatId = Object.keys(table.seats || {}).reduce(
+      (max, key) => Math.max(max, Number(key) || 0),
+      0,
+    );
+    return Math.max(declared, largestSeatId);
+  }, [table.maxPlayers, table.seats]);
+  const seatPos = useMemo(() => seatRingPositions(seatCount), [seatCount]);
+  /* 下注筹码位：座位→桌心连线 45% 处，随环自动重排 */
+  const betPos = useMemo(() => betRingPositions(seatPos), [seatPos]);
+  const seatIds = useMemo(
+    () => Object.keys(seatPos).map(Number).sort((a, b) => a - b),
+    [seatPos],
+  );
   const heroHand = useMemo(
     () =>
       decryptedHandCards.map((cardStr) => ({
@@ -540,12 +593,31 @@ export const PlayLedger: React.FC<PlayLedgerProps> = ({
 
   const statusNote = table.handOver
     ? getLocalizedString('game_state-info_wait')
-    : streetNote(table.roundState);
+    : streetNote(table.roundState, getLocalizedString);
 
   const toCall = seatId != null ? toCallAmount(table, seatId) : 0;
   const odds = seatId != null ? potOdds(table, seatId) : null;
   const heroStack = heroSeat?.stack ?? 0;
   const heroInvested = heroSeat?.totalBet ?? 0;
+  const heroTurn = !!heroSeat?.turn && !table.handOver;
+
+  /* 证明状态（真实事件流）：已验证条数 / 总条数。绿只在这里点亮。 */
+  const proofTotal = cryptoEvents?.length ?? 0;
+  const proofVerified = (cryptoEvents ?? []).filter((e) => e.verified).length;
+  const proofAllGreen = proofTotal > 0 && proofVerified === proofTotal;
+
+  /* 彩池增长的瞬间给筹码堆一次入场动效（只在真的涨池时播放） */
+  const prevPot = useRef(table.pot ?? 0);
+  const [potBump, setPotBump] = useState(false);
+  useEffect(() => {
+    if ((table.pot ?? 0) > prevPot.current) {
+      setPotBump(true);
+      const t = setTimeout(() => setPotBump(false), 420);
+      prevPot.current = table.pot ?? 0;
+      return () => clearTimeout(t);
+    }
+    prevPot.current = table.pot ?? 0;
+  }, [table.pot]);
 
   return (
     <Root>
@@ -555,69 +627,81 @@ export const PlayLedger: React.FC<PlayLedgerProps> = ({
         <StreetRail table={table} />
         <BarNote>
           <Chip $tone={table.handOver ? 'default' : 'play'}>
-            roundState · {table.roundState}
+            {getLocalizedString('game_shell_state-lbl')} ·{' '}
+            {/* 同一个 streetNote：这里以前直接印 `table.roundState`，德语界面
+                于是出现 "RUNDENSTATUS · WAITING" 这种原词回显（2026-10-10 实机
+                DOM 里看到，与 #48 的 "Settlement settled" 同一族）。 */}
+            {streetNote(table.roundState, getLocalizedString)}
           </Chip>
           {!table.handOver && (
             <Chip>
-              在座 {activeCount} / 5
+              {getLocalizedString('game_shell_seats-lbl')} {activeCount} /{' '}
+              {seatCount}
             </Chip>
           )}
           {toCall > 0 && !table.handOver && (
-            <Chip>
-              待跟 <b style={{ fontFamily: fontMono }}>{fmt(toCall)}</b>
-              {odds != null ? ` · 赔率 ${odds} : 1` : ''}
+            <Chip $tone="urgent">
+              {getLocalizedString('game_ui_to-call-lbl')}{' '}
+              <b style={{ fontFamily: fontMono }}>{fmt(toCall)}</b>
+              {odds != null
+                ? ` · ${getLocalizedString('game_ui_pot-odds-lbl')} ${odds} : 1`
+                : ''}
             </Chip>
           )}
         </BarNote>
       </StreetBar>
 
       <FeltBody>
-        <Rail>
-          <Stitch />
-          <Felt />
-        </Rail>
-        <FeltTag>公共区 · COMMON — 不归属任何玩家</FeltTag>
+        {/* 台面：皮轨 + 冰蓝绒面 + 庄位立绘（craft 组件 PokerTable） */}
+        <PokerTable />
         <FeltMark>
-          <b>SECRET POKER</b>
-          <span>PROVABLY FAIR · EVERY MOVE ON-CHAIN</span>
+          <b>PROOFPLAY</b>
+          <span>{getLocalizedString('game_shell_fairness-tag')}</span>
         </FeltMark>
-        <BlindDisks>
-          <BlindDisk>
-            <i>SB</i>
-            <b>{fmt(table.smallBlind)}</b>
-          </BlindDisk>
-          <BlindDisk>
-            <i>BB</i>
-            <b>{fmt(table.bigBlind)}</b>
-          </BlindDisk>
-        </BlindDisks>
 
-        {/* 环桌座位（含本人座；空位渲染虚线待填卡） */}
+        {/* 环桌座位（含本人座；空位渲染虚线待填卡）。座数 = maxPlayers 决定，
+            座 6-9 与 1-5 同环同规则，不写死 5 席。 */}
         <SeatsLayer>
-          {[1, 2, 3, 4, 5].map((n) => {
-            const pos = SEAT_POS[n];
+          {seatIds.map((n) => {
+            const pos = seatPos[n];
+            const betPoint = betPos[n];
             const seat = table.seats[n];
-            // 胜者账目行回填（T4）：牌型来自 showdownHandRanks，金额从
-            // winMessages 首条解析（"X wins $200 with Two Pair"）
+            // 胜者账目行回填：牌型来自 showdownHandRanks，金额优先取结构化
+            // winEvents（服务端 record_win_display 与散文同源）；只有旧服务端
+            // 不带结构化字段时才回落到对 winMessages 首条做正则解析
+            // （"X wins 200 chips"，兼容更早的 "X wins $200"）。
             const rank = table.showdownHandRanks?.find((h) => h.seat === n)?.rank;
             const isWinnerSeat =
               table.handOver && table.seats[n]?.lastAction === 'WINNER';
             const winAmount = (() => {
               if (!isWinnerSeat) return null;
+              const fromEvent = winAmountForSeat(table.winEvents, n);
+              if (fromEvent != null) return fromEvent;
               const msg = table.winMessages?.[0] ?? '';
-              const m = msg.match(/\$([\d,]+)/);
+              const m = msg.match(/wins\s+\$?([\d,]+)/);
               return m ? Number(m[1].replace(/,/g, '')) : null;
             })();
             const betPill = (() => {
               if (table.handOver) return null;
               if (!seat?.player || seat.folded || seat.sittingOut) return null;
               if (!(seat.bet > 0)) return null;
+              const allIn = seat.stack === 0;
               return (
-                <BetAnchor key={`bet-${n}`} $x={BET_POS[n].x} $y={BET_POS[n].y}>
-                  <BetChipPill $allin={seat.stack === 0}>
-                    <i />
-                    {fmt(seat.bet)}
-                  </BetChipPill>
+                <BetAnchor key={`bet-${n}`} $x={betPoint.x} $y={betPoint.y}>
+                  <BetWrap
+                    $allin={allIn}
+                    title={`${fmt(seat.bet)} ${getLocalizedString('game_shell_chips-unit')}`}
+                  >
+                    <ChipStack
+                      amount={seat.bet}
+                      label={getLocalizedString('game_shell_seat-bet-lbl')}
+                      animate
+                    />
+                    <b>{fmt(seat.bet)}</b>
+                    {allIn && (
+                      <AllInTag>{getLocalizedString('game_ui_all-in')}</AllInTag>
+                    )}
+                  </BetWrap>
                 </BetAnchor>
               );
             })();
@@ -644,7 +728,10 @@ export const PlayLedger: React.FC<PlayLedgerProps> = ({
         <CenterStack>
           <div>
             <BoardLabel>
-              公共牌 {boardCount} / 5 · {boardCount === 0 ? '未发' : '已上链开牌'}
+              {getLocalizedString('game_shell_board-lbl')} {boardCount} / 5 ·{' '}
+              {boardCount === 0
+                ? getLocalizedString('game_shell_board-sealed')
+                : getLocalizedString('game_shell_board-dealt')}
             </BoardLabel>
             <div style={{ height: 6 }} />
             <BoardRow>
@@ -653,36 +740,62 @@ export const PlayLedger: React.FC<PlayLedgerProps> = ({
                   <PaperCard
                     key={i}
                     card={communityCards[i] ?? table.board[i]}
+                    dealDelay={i * 70}
+                    flip
                   />
                 ) : (
                   <PaperCard key={i} sealedIndex={i + 1} />
                 ),
               )}
             </BoardRow>
+            <FeltTag>{getLocalizedString('game_shell_common-tag')}</FeltTag>
           </div>
-          <PotBlock table={table} />
+          {/* 盲注盘：公共牌与彩池卡之间的空档，随堆栈排版（不再绝对定位压字） */}
+          <BlindDisks>
+            <BlindDisk>
+              <i>SB</i>
+              <b>{fmt(table.smallBlind)}</b>
+            </BlindDisk>
+            <BlindDisk>
+              <i>BB</i>
+              <b>{fmt(table.bigBlind)}</b>
+            </BlindDisk>
+          </BlindDisks>
+          <PotBlock table={table} chipBump={potBump} />
+          {proofTotal > 0 && (
+            <ProofSeal $allVerified={proofAllGreen} role="status" aria-live="polite">
+              {proofAllGreen ? (
+                <BadgeCheck size={13} strokeWidth={2} aria-hidden="true" />
+              ) : (
+                <Timer size={13} strokeWidth={2} aria-hidden="true" />
+              )}
+              {getLocalizedString('game_shell_proof-lbl')} {proofVerified}/
+              {proofTotal}
+              {!proofAllGreen &&
+                ` · ${getLocalizedString('game_shell_proof-pending')}`}
+            </ProofSeal>
+          )}
         </CenterStack>
 
         <MsgStrip>
-          {table.winMessages && table.winMessages.length > 0 && (
-            <Msg $ok>{table.winMessages[table.winMessages.length - 1]}</Msg>
-          )}
+          {(() => {
+            // 结算条：有结构化 winEvents 就按界面语言拼（牌型名同样走
+            // game_handrank_*），否则退回服务端散文 —— 旧服务端宁可显示
+            // 英文也不能空着。取"最后一条"沿用原语义（多池时显示末位赢家）。
+            const evs = table.winEvents;
+            if (evs && evs.length > 0) {
+              return <Msg $ok>{winEventLine(evs[evs.length - 1], getLocalizedString)}</Msg>;
+            }
+            if (table.winMessages && table.winMessages.length > 0) {
+              return <Msg $ok>{table.winMessages[table.winMessages.length - 1]}</Msg>;
+            }
+            return null;
+          })()}
           {lastMessage && <Msg>{lastMessage}</Msg>}
           {table.handOver && (
             <Msg>
-              <button
-                onClick={onOpenReceipt}
-                style={{
-                  font: 'inherit',
-                  border: 'none',
-                  background: 'none',
-                  cursor: 'pointer',
-                  textDecoration: 'underline',
-                  color: 'inherit',
-                  padding: 0,
-                }}
-              >
-                查看本手凭证 →
+              <button onClick={onOpenReceipt}>
+                {getLocalizedString('game_shell_receipt-btn')}
               </button>
             </Msg>
           )}
@@ -691,19 +804,17 @@ export const PlayLedger: React.FC<PlayLedgerProps> = ({
 
       <Footer>
         {heroSeat ? (
-          <HeroCard $accent={table.handOver ? 'felt' : undefined}>
+          <HeroCard $accent={heroTurn ? 'turn' : 'idle'}>
             <HeroTop>
-              <HeroAv>你</HeroAv>
+              <HeroAv>{getLocalizedString('game_shell_hero-you')}</HeroAv>
               <b>{walletAddress ? `${walletAddress.slice(0, 6)}…${walletAddress.slice(-4)}` : '—'}</b>
               <span style={{ fontFamily: fontMono, fontWeight: 600 }}>{fmt(heroStack)}</span>
               {table.handOver && (
-                <HeroSeal>
-                  <ShieldCheck size={11} strokeWidth={2} /> 已结算
-                </HeroSeal>
+                <HeroSeal>{getLocalizedString('game_shell_settled-stamp')}</HeroSeal>
               )}
             </HeroTop>
             {/* 轮到自己行动：与对手座位同款 T-XX 倒计时（绑定服务端截止） */}
-            {heroSeat?.turn && !table.handOver && table.bettingStartedAt && table.bettingTimeoutMs ? (
+            {heroTurn && table.bettingStartedAt && table.bettingTimeoutMs ? (
               <SeatTimer
                 deadline={table.bettingStartedAt + table.bettingTimeoutMs}
                 totalMs={table.bettingTimeoutMs}
@@ -712,7 +823,7 @@ export const PlayLedger: React.FC<PlayLedgerProps> = ({
             <HeroHand>
               {heroHand.map((c, i) => (
                 <span key={i} style={{ marginLeft: i > 0 ? -11 : 0 }}>
-                  <PaperCard card={c} small />
+                  <PaperCard card={c} small dealDelay={i * 90} flip />
                 </span>
               ))}
               {heroEval && (
@@ -729,23 +840,25 @@ export const PlayLedger: React.FC<PlayLedgerProps> = ({
           <HeroCard>
             <HeroTop>
               <HeroAv>?</HeroAv>
-              <span style={{ fontSize: 12, color: '#5f5b50' }}>
+              <span style={{ fontSize: 12, color: 'var(--pp-ink-muted)' }}>
                 {canSit
                   ? `${getLocalizedString('game_sitdown-prompt')}`
-                  : '观战模式 · SPECTATOR'}
+                  : getLocalizedString('game_shell_spectator')}
               </span>
             </HeroTop>
-            <div style={{ fontSize: 11, color: '#5f5b50', marginTop: 6 }}>
+            <div style={{ fontSize: 11, color: 'var(--pp-ink-muted)', marginTop: 6 }}>
               {walletAddress ? (
                 <>
-                  已登录钱包{' '}
+                  {getLocalizedString('game_shell_wallet-lbl')}{' '}
                   <span style={{ fontFamily: fontMono }}>
                     {walletAddress.slice(0, 6)}…{walletAddress.slice(-4)}
                   </span>
-                  {` · 可用 ${fmt(chipsAmount ?? 0)} 筹码`}
+                  {` · ${getLocalizedString('game_shell_available-lbl')} ${fmt(
+                    chipsAmount ?? 0
+                  )} ${getLocalizedString('game_shell_chips-unit')}`}
                 </>
               ) : (
-                '连接钱包后可入座参与'
+                getLocalizedString('game_shell_connect-to-sit')
               )}
             </div>
           </HeroCard>
@@ -756,24 +869,40 @@ export const PlayLedger: React.FC<PlayLedgerProps> = ({
             {heroSeat ? (
               table.handOver ? (
                 <>
-                  本手已结算。你本手投入 <b>{fmt(heroInvested)}</b>，台费{' '}
-                  <b>{fmt(table.rakeCollected)}</b>（{table.rakeBps ? `${table.rakeBps / 100}%，上限 ${fmt(table.rakeCap ?? 0)}` : '本场免台费'}）。
+                  {getLocalizedString('game_shell_settled-lede')}{' '}
+                  <b>{fmt(heroInvested)}</b> ·{' '}
+                  {getLocalizedString('game_shell_rake-word')}{' '}
+                  <b>{fmt(table.rakeCollected)}</b>
+                  {' ('}
+                  {table.rakeBps
+                    ? `${table.rakeBps / 100}% · ${getLocalizedString(
+                        'game_shell_rake-cap'
+                      )} ${fmt(table.rakeCap ?? 0)}`
+                    : getLocalizedString('game_shell_rake-none')}
+                  {').'}
                 </>
               ) : (
                 <>
-                  等待他人行动。你已投入 <b>{fmt(heroInvested)}</b>
+                  {getLocalizedString('game_shell_waiting-lede')}{' '}
+                  <b>{fmt(heroInvested)}</b>
                   {toCall > 0 && (
                     <>
-                      ，当前需跟 <b>{fmt(toCall)}</b>
+                      {' · '}
+                      {getLocalizedString('game_shell_now-to-call')}{' '}
+                      <b>{fmt(toCall)}</b>
                     </>
                   )}
-                  ；超时将自动弃牌。
+                  {' · '}
+                  {getLocalizedString('game_shell_timeout-fold')}
                 </>
               )
             ) : (
               <>
-                入座即按盲注结构锁定买入，<b>{fmt(table.minBuyIn)} – {fmt(table.maxBuyIn)}</b>{' '}
-                步进 <b>1,000</b>；筹码由链上 vault 入账，余量与每一手结算都以等宽数字记账。
+                {getLocalizedString('game_shell_sit-lede')}{' '}
+                <b>
+                  {fmt(table.minBuyIn)} – {fmt(table.maxBuyIn)}
+                </b>{' '}
+                {getLocalizedString('game_shell_sit-tail')}
               </>
             )}
           </FootNote>

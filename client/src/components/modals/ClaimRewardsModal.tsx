@@ -39,6 +39,18 @@ import {
 } from '../../starknet/strk20';
 import { activeAccount } from '../../starknet/devAccount';
 import { CANONICAL_STRK_ADDRESS } from '../../starknet/starknetGameActions';
+import { isMonadSession, monadAddress } from '../../starknet/monadWallet';
+import { useGlobalContext } from '../../context/global/globalContext';
+import {
+  fetchSessionChips,
+  listWithdrawals,
+  newIdempotencyKey,
+  requestWithdrawal,
+  waitForPayout,
+  withdrawalErrorMessage,
+  WithdrawalApiError,
+  type WithdrawalRecord,
+} from '../../api/withdrawalClient';
 import { logger } from '../../helpers/logger';
 
 interface ClaimRewardsModalProps {
@@ -273,13 +285,93 @@ const SuccessRing = styled.div`
   background: ${({ theme }) => theme.colors.successAlpha12};
 `;
 
-/** '0.66' / '12' → wei（十进制字符串解析，最多 18 位小数）；非法返回 null。 */
+/** 等宽小字段（提现单 id / tx 哈希）：长哈希必须可断行，不能撑破弹窗 */
+const MonoLine = styled.div`
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.7rem;
+  line-height: 1.5;
+  word-break: break-all;
+  color: ${({ theme }) => theme.colors.mutedText};
+  background: rgba(0, 0, 0, 0.04);
+  border-radius: ${({ theme }) => theme.radius.md};
+  padding: 0.45rem 0.55rem;
+`;
+
+/** 键值行（左标签右值），出金面板的状态/记录列表用 */
+const KvRow = styled.div`
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.6rem;
+  font-size: 0.78rem;
+`;
+
+const KvKey = styled.span`
+  color: ${({ theme }) => theme.colors.softText};
+  flex: none;
+`;
+
+const KvVal = styled.span<{ $dim?: boolean }>`
+  color: ${({ $dim, theme }) => ($dim ? theme.colors.mutedText : theme.colors.fontColorDark)};
+  text-align: right;
+  word-break: break-word;
+`;
+
+/** 记录列表容器（历史提现单，最多显示若干条） */
+const HistoryBox = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  max-height: 8.5rem;
+  overflow-y: auto;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid ${({ theme }) => theme.colors.borderSubtle};
+  border-radius: ${({ theme }) => theme.radius.md};
+`;
+
+/**
+ * '0.66' / '12' → wei（十进制字符串解析，最多 18 位小数）；非法返回 null。
+ */
 function parseStrkToWei(s: string): bigint | null {
   const t = s.trim();
   if (!/^\d+(\.\d{1,18})?$/.test(t)) return null;
   const [int, dec = ''] = t.split('.');
   const wei = BigInt(int + dec.padEnd(18, '0'));
   return wei > 0n ? wei : null;
+}
+
+/**
+ * Monad 出金面板的金额解析：输入按 **chips 整数**（1 chip = 0.001 MON）。
+ * 空输入 = 全额；非空必须是 [1, available] 内的整数。
+ * 纯函数——与 parseStrkToWei 同款「字符串解析，不走浮点乘法」的口径。
+ */
+function monadChipsInput(s: string, available: number): { chips: number; invalid: boolean } {
+  const raw = s.trim();
+  if (raw === '') return { chips: Math.max(0, Math.floor(available)), invalid: false };
+  if (!/^\d+$/.test(raw)) return { chips: 0, invalid: true };
+  const n = Number(raw);
+  if (!Number.isSafeInteger(n) || n <= 0 || n > available) return { chips: 0, invalid: true };
+  return { chips: n, invalid: false };
+}
+
+/** 提现单状态 → 一行人读文本（on-chain / simulated / queued 三种诚实形态）。 */
+function monadStatusText(w: WithdrawalRecord, tm: (k: string, f: string) => string): string {
+  if (w.status === 'paid') {
+    if (w.payout.simulated) {
+      return tm(
+        'claim-monad-status-simulated',
+        'Credited (simulated payout — ledger marked paid, no on-chain transaction)',
+      );
+    }
+    return tm('claim-monad-status-paid', 'Paid on-chain');
+  }
+  if (w.payExhausted) {
+    return tm(
+      'claim-monad-status-stalled',
+      `Payout paused after ${w.payAttempts} failed attempts (needs operator attention)`,
+    );
+  }
+  return tm('claim-monad-status-queued', 'Queued for payout (custody ledger debited)');
 }
 
 const ClaimModal: React.FC<ClaimRewardsModalProps> = ({ isOpen, chipsAmount, onClose }) => {
@@ -335,6 +427,121 @@ const ClaimModal: React.FC<ClaimRewardsModalProps> = ({ isOpen, chipsAmount, onC
     const timer = window.setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000);
     return () => window.clearInterval(timer);
   }, []);
+
+  // ===== Monad（appchain / EVM）会话：出金腿在服务端托管账 =====
+  //
+  // 这条会话没有 Starknet 钱包（`useAccount().account` 是 undefined），原
+  // runChecks 第一行 `if (!account) return` 会在把 `checking` 留在 true 的
+  // 情况下直接退出 → 两行"检测中…"永远挂着，且「公开出金」点了没反应。
+  // 这里改走服务端 REST（POST /api/withdrawal/request），余额权威 =
+  // GET /api/auth 的 chipsAmount（appchain note 余额 − 在局锁定）。
+  const monadSession = React.useMemo(() => isMonadSession(), []);
+  const { setChipsAmount } = useGlobalContext();
+  // null = 还没读到（区别于 0 = 读到了但确实没钱）。
+  const [monadChips, setMonadChips] = useState<number | null>(null);
+  const [monadLoading, setMonadLoading] = useState(false);
+  const [monadAmountStr, setMonadAmountStr] = useState('');
+  const [monadSubmitting, setMonadSubmitting] = useState(false);
+  const [monadRecord, setMonadRecord] = useState<WithdrawalRecord | null>(null);
+  const [monadHistory, setMonadHistory] = useState<WithdrawalRecord[]>([]);
+  const [monadError, setMonadError] = useState('');
+  // 一次弹窗会话一个幂等键前缀；键 = 前缀 + 金额 → 同额重复点击（含网络
+  // 重试）落回同一张提现单，改额度则是新的一笔合法提现。
+  const monadKeySeed = React.useRef<string>('');
+
+  // 新面板文案：locale 收录了 claim-monad-* 就用收录值，未收录回退内置英文
+  // （getLocalizedString 对缺失键原样返回 key，裸 key 上屏比英文兜底更难看）。
+  const tm = React.useCallback(
+    (key: string, fallback: string) => {
+      const v = t(key);
+      return v === key ? fallback : v;
+    },
+    [t],
+  );
+
+  const readMonadBalance = React.useCallback(
+    async (syncGlobal: boolean) => {
+      setMonadLoading(true);
+      const chips = await fetchSessionChips();
+      if (chips) {
+        setMonadChips(chips.chipsAmount);
+        // 弹窗读到的权威余额顺手写回全局，导航栏那份"可领取"跟着一起变新
+        // （它平时只在登录时取一次，是这里 stale 值的来源）。
+        if (syncGlobal) setChipsAmount(chips.chipsAmount);
+      } else {
+        setMonadChips(null);
+      }
+      setMonadLoading(false);
+      return chips;
+    },
+    [setChipsAmount],
+  );
+
+  useEffect(() => {
+    if (!isOpen || !monadSession) return;
+    // 修死循环：Monad 分支不跑 Starknet 注册检查，checking 显式收掉。
+    setChecking(false);
+    setDone(null);
+    setError('');
+    setMonadError('');
+    setMonadRecord(null);
+    setMonadAmountStr('');
+    monadKeySeed.current = newIdempotencyKey('claim');
+    void (async () => {
+      await readMonadBalance(true);
+      setMonadHistory(await listWithdrawals());
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, monadSession]);
+
+  const handleMonadClaim = async () => {
+    if (monadSubmitting) return;
+    const available = Math.max(0, Math.floor(monadChips ?? 0));
+    const parsed = monadChipsInput(monadAmountStr, available);
+    const chips = parsed.invalid ? 0 : parsed.chips;
+    if (chips <= 0) {
+      setMonadError(tm(
+        'claim-monad-invalid-amount',
+        'Enter a whole number of chips between 1 and your claimable balance.',
+      ));
+      return;
+    }
+    setMonadSubmitting(true);
+    setMonadError('');
+    try {
+      const res = await requestWithdrawal({
+        amountChips: chips,
+        address: monadAddress() ?? undefined,
+        // 同额重放 → 同键 → 服务端返回同一张单（不会重复扣款）。
+        idempotencyKey: `${monadKeySeed.current || newIdempotencyKey('claim')}-${chips}`,
+      });
+      setMonadRecord(res.withdrawal);
+      // 服务端托管执行器异步打款（queued → paid），轮询到终局或超时。
+      const final =
+        res.withdrawal.status === 'paid'
+          ? res.withdrawal
+          : await waitForPayout(res.withdrawal.id, { onUpdate: setMonadRecord });
+      if (final) setMonadRecord(final);
+      // 余额与历史都从服务端重读（note 已在受理时烧毁，旧值必然偏大）。
+      await readMonadBalance(true);
+      setMonadHistory(await listWithdrawals());
+    } catch (e) {
+      const msg = withdrawalErrorMessage(e);
+      setMonadError(msg);
+      logger.warn('[ClaimModal] monad withdrawal failed:', msg);
+      if (e instanceof WithdrawalApiError && e.unsupported) {
+        setMonadError(tm(
+          'claim-monad-server-unsupported',
+          'This game server build has no withdrawal endpoint (restart it with the current binary).',
+        ));
+      }
+      // 失败即换种子：用户修好输入后再点是新的一笔，而不是被同一把
+      // 幂等键永久钉在失败的那张单上。
+      monadKeySeed.current = newIdempotencyKey('claim');
+    } finally {
+      setMonadSubmitting(false);
+    }
+  };
 
   const vaultAddr = starknetConfig.pokerVaultAddress || '';
   const flagsKey = `poker.claimReg:${(walletAddress || '').toLowerCase()}`;
@@ -708,6 +915,233 @@ const ClaimModal: React.FC<ClaimRewardsModalProps> = ({ isOpen, chipsAmount, onC
     }
     return null;
   })();
+
+  // ===== Monad（appchain note 余额）会话分支 =====
+  //
+  // 资金动作全在服务端托管账（note 烧毁 → CustodyLedger 队列 → VaultProvider
+  // 打款腿），本分支只做「读权威余额 → 收单 → 如实显示打款形态」。
+  // 下方的 StarkNet return 在这个会话里根本不渲染，其逻辑一行未改。
+  if (monadSession) {
+    const available = Math.max(0, Math.floor(monadChips ?? 0));
+    const parsed = monadChipsInput(monadAmountStr, available);
+    const claimChips = parsed.invalid ? 0 : parsed.chips;
+    const toMon = (chips: number) => (chips * Number(WEI_PER_CHIP)) / 1e18;
+    const sessionAddr = monadAddress() ?? walletAddress ?? '';
+    const rec = monadRecord;
+    const refresh = async () => {
+      await readMonadBalance(true);
+      setMonadHistory(await listWithdrawals());
+    };
+    return (
+      <ModalShell
+        width="md"
+        role="dialog"
+        ariaLabel={t('claim-title')}
+        onBackdropClick={monadSubmitting ? undefined : close}
+      >
+        <h2
+          style={{
+            margin: 0,
+            fontFamily: theme.fonts.fontFamilySansSerif,
+            fontSize: '1.2rem',
+            fontWeight: 700,
+            color: theme.colors.fontColorDark,
+            textAlign: 'center',
+          }}
+        >
+          {t('claim-title')}
+        </h2>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+          <Hero>
+            <HeroLeft>
+              <HeroLabel>{tm('claim-monad-hero-label', 'Claimable (appchain balance)')}</HeroLabel>
+              <HeroAmount>
+                {monadChips === null ? '…' : available.toLocaleString('en-US')}{' '}
+                <span style={{ fontSize: '0.95rem', fontWeight: 600 }}>
+                  {t('claim-chips-unit')}
+                </span>
+              </HeroAmount>
+              <HeroSub>≈ {toMon(available).toFixed(4)} MON</HeroSub>
+            </HeroLeft>
+            {sessionAddr && (
+              <HeroAddr title={sessionAddr}>
+                {sessionAddr.slice(0, 6)}…{sessionAddr.slice(-4)}
+              </HeroAddr>
+            )}
+          </Hero>
+
+          {monadLoading && (
+            <Notice $kind="info">
+              {tm('claim-monad-reading', 'Reading your claimable balance…')}
+            </Notice>
+          )}
+          {!monadLoading && monadChips === null && (
+            <Notice $kind="error">
+              {tm(
+                'claim-monad-unavailable',
+                'Claimable balance unavailable — sign in again and retry.',
+              )}
+            </Notice>
+          )}
+          {!monadLoading && monadChips !== null && (
+            <Notice $kind="info">
+              {tm(
+                'claim-monad-flow-hint',
+                'Withdrawing burns the matching appchain note on the server, queues it in the custody ledger, then the payout leg sends MON back to this wallet.',
+              )}
+            </Notice>
+          )}
+          {monadError && <Notice $kind="error">{monadError}</Notice>}
+
+          {rec && (
+            <CheckBlock aria-label={tm('claim-monad-result-aria', 'Withdrawal status')}>
+              <CheckHeader>
+                <CheckBlockTitle>{tm('claim-monad-result', 'Withdrawal status')}</CheckBlockTitle>
+                <StatusText $ok={rec.status === 'paid' ? true : null}>
+                  {monadStatusText(rec, tm)}
+                </StatusText>
+              </CheckHeader>
+              <KvRow>
+                <KvKey>{tm('claim-monad-amount', 'Amount')}</KvKey>
+                <KvVal>
+                  {rec.amountChips.toLocaleString('en-US')} {t('claim-chips-unit')} · ≈{' '}
+                  {toMon(rec.amountChips).toFixed(4)} MON
+                </KvVal>
+              </KvRow>
+              <KvRow>
+                <KvKey>{tm('claim-monad-to', 'Payout to')}</KvKey>
+                <KvVal>{rec.payoutAddress}</KvVal>
+              </KvRow>
+              <KvRow>
+                <KvKey>{tm('claim-monad-id', 'Withdrawal id')}</KvKey>
+                <KvVal $dim>{rec.id}</KvVal>
+              </KvRow>
+              {rec.payout.txHash ? (
+                <MonoLine>tx: {rec.payout.txHash}</MonoLine>
+              ) : rec.payout.simulatedRef ? (
+                <MonoLine>
+                  {`${tm('claim-monad-simulated', 'SIMULATED payout (not an on-chain tx)')}: ${
+                    rec.payout.simulatedRef
+                  }`}
+                </MonoLine>
+              ) : (
+                <MonoLine>{rec.payout.detail}</MonoLine>
+              )}
+              {rec.payAttempts > 0 && (
+                <KvRow>
+                  <KvKey>{tm('claim-monad-attempts', 'Payout attempts')}</KvKey>
+                  <KvVal $dim>
+                    {rec.payAttempts}
+                    {rec.payExhausted
+                      ? tm(
+                          'claim-monad-exhausted',
+                          ' · paused after MAX_PAY_ATTEMPTS, needs operator',
+                        )
+                      : ''}
+                  </KvVal>
+                </KvRow>
+              )}
+            </CheckBlock>
+          )}
+
+          {/* 金额：chips 整数，留空 = 全额可提 */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+            <label
+              htmlFor="claim-monad-amount"
+              style={{ fontSize: '0.72rem', fontWeight: 600, color: theme.colors.softText }}
+            >
+              {tm('claim-monad-amount-label', 'Amount (chips)')}{' '}
+              <span style={{ fontWeight: 400 }}>
+                (
+                {tm('claim-monad-amount-max', 'max {max}').replace(
+                  '{max}',
+                  available.toLocaleString('en-US'),
+                )}
+                )
+              </span>
+            </label>
+            <input
+              id="claim-monad-amount"
+              inputMode="numeric"
+              autoComplete="off"
+              value={monadAmountStr}
+              placeholder={String(available)}
+              onChange={(e) => setMonadAmountStr(e.target.value)}
+              style={{
+                padding: '0.45rem 0.6rem',
+                borderRadius: theme.radius.md,
+                border: `1px solid ${parsed.invalid ? theme.colors.danger : theme.colors.borderSubtle}`,
+                fontSize: '0.95rem',
+                fontVariantNumeric: 'tabular-nums',
+                background: 'rgba(0,0,0,0.03)',
+                color: theme.colors.fontColorDark,
+                outline: 'none',
+              }}
+            />
+            {parsed.invalid && (
+              <span style={{ fontSize: '0.7rem', color: theme.colors.danger }}>
+                {tm(
+                  'claim-monad-invalid-amount',
+                  'Enter a whole number of chips between 1 and your claimable balance.',
+                )}
+              </span>
+            )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <Button
+                type="button"
+                variant="secondary"
+                small
+                disabled={available <= 0 || monadSubmitting}
+                onClick={() => setMonadAmountStr(String(available))}
+              >
+                {tm('claim-monad-max', 'Max')}
+              </Button>
+              <ReverifyLink type="button" onClick={() => void refresh()} disabled={monadLoading}>
+                {monadLoading
+                  ? tm('claim-monad-refreshing-btn', 'Refreshing…')
+                  : tm('claim-monad-refresh', 'Refresh balance')}
+              </ReverifyLink>
+            </div>
+          </div>
+
+          <Button
+            type="button"
+            fullWidth
+            disabled={monadSubmitting || claimChips <= 0 || monadChips === null}
+            onClick={() => void handleMonadClaim()}
+            title={tm(
+              'claim-monad-submit-tip',
+              'Debits your appchain note balance now; MON arrives via the bridge payout leg.',
+            )}
+          >
+            {monadSubmitting
+              ? tm('claim-monad-submitting', 'Submitting…')
+              : tm('claim-monad-submit', 'Withdraw to wallet')}
+          </Button>
+          <ActionNote>
+            {tm(
+              'claim-monad-submit-note',
+              'The claim is accepted immediately; the payout leg runs on the server custody worker (a second or two). Status below is read back from the custody ledger.',
+            )}
+          </ActionNote>
+
+          {monadHistory.length > 0 && (
+            <HistoryBox aria-label={tm('claim-monad-history', 'Recent withdrawals')}>
+              {monadHistory.slice(0, 8).map((w) => (
+                <KvRow key={w.id}>
+                  <KvKey>
+                    {w.amountChips.toLocaleString('en-US')} {t('claim-chips-unit')}
+                  </KvKey>
+                  <KvVal $dim title={w.id}>{monadStatusText(w, tm)}</KvVal>
+                </KvRow>
+              ))}
+            </HistoryBox>
+          )}
+        </div>
+      </ModalShell>
+    );
+  }
 
   return (
     <ModalShell

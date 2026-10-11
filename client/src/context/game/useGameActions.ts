@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { useContext, useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { NavigateFunction } from 'react-router-dom';
 import type { Socket } from 'socket.io-client';
 import { extractC1, ownHoleC1Set } from './ownHoleCards';
@@ -9,6 +9,7 @@ import {
   CHECK,
   FOLD,
   JOIN_TABLE,
+  LEAVE_DEFERRED,
   LEAVE_TABLE,
   RAISE,
   REBUY,
@@ -17,11 +18,12 @@ import {
   SITTING_OUT,
   SITTING_IN,
   RECONSTRUCT_INITIATE,
+  TABLE_LEFT,
   TABLE_UPDATED,
 } from '../../pokergame/actions';
 import { getToken } from '../../helpers/getToken';
 import httpClient from '../../helpers/httpClient';
-import type { Table, Seat } from '../../types/game';
+import type { Table, Seat, RoundStateType } from '../../types/game';
 import { RoundState } from '../../types/game';
 import { TableUpdatedPayload, wrapCryptoOp } from './gameInternal';
 import authContext from '../../context/auth/authContext';
@@ -34,6 +36,30 @@ import { activeAccount } from '../../starknet/devAccount';
 import { isZChainSession, zchainSignBuyIn } from '../../starknet/zchainWallet';
 import { isMonadSession, monadBuyInDeposit } from '../../starknet/monadWallet';
 import { useGlobalContext } from '../global/globalContext';
+
+/** 离桌 ack 等待上限：超过它就按"服务端没回话"继续（不再无限挂着按钮）。 */
+const LEAVE_ACK_TIMEOUT_MS = 4000;
+
+/** 一次离桌调用的回执。 */
+type LeaveAck = 'TABLE_LEFT' | 'LEAVE_DEFERRED' | 'timeout';
+
+/**
+ * 「这手牌还在打」的 roundState 集合：四条下注街 + 各自的揭牌仪式窗口 +
+ * 摊牌（及其揭牌）。不在这个集合里的状态（waiting / shuffling / handComplete）
+ * 属于两手之间，离桌无需确认。
+ */
+const LIVE_HAND_STATES: RoundStateType[] = [
+  RoundState.PreFlop,
+  RoundState.Flop,
+  RoundState.Turn,
+  RoundState.River,
+  RoundState.Showdown,
+  RoundState.PreFlopReveal,
+  RoundState.FlopReveal,
+  RoundState.TurnReveal,
+  RoundState.RiverReveal,
+  RoundState.ShowdownReveal,
+];
 
 export interface UseGameActionsParams {
   socket: Socket | null;
@@ -56,6 +82,11 @@ export interface UseGameActionsParams {
 export interface UseGameActionsReturn {
   joinTable: (tableId: number, pkHex: string) => void;
   leaveTable: (shouldNavigate?: boolean, pkHex?: string, fireAndForget?: boolean) => Promise<void>;
+  /**
+   * 「离开牌桌」按钮的统一入口：牌局进行中（且本座还有活牌）→ 弹确认框，
+   * 由用户选 Fold & Leave 或取消；两手之间 → 直接走 `leaveTable`。
+   */
+  requestLeave: (shouldNavigate?: boolean, pkHex?: string) => Promise<void>;
   sitDown: (tableId: string, seatId: number, amount: number) => Promise<void>;
   rebuy: (tableId: string, seatId: number, amount: number) => void;
   standUp: () => Promise<void>;
@@ -68,8 +99,11 @@ export interface UseGameActionsReturn {
   expelInitiate: (tableId: string, targetPlayerPk: string) => void;
   /** 当玩家在手牌进行中且未 fold 时点击离开，置为 true 以触发确认弹窗（Task 7 渲染弹窗） */
   showFoldLeaveConfirm: boolean;
-  /** 用户确认 fold 并离开：调用 fold() 后进入 deferred leave 流程 */
-  confirmFoldLeave: (shouldNavigate?: boolean, pkHex?: string) => void;
+  /**
+   * 用户确认 fold 并离开：fold + STAND_UP 发出后**等服务器 ack**
+   * （TABLE_LEFT / LEAVE_DEFERRED）再进入 deferred 流程并按需导航。
+   */
+  confirmFoldLeave: (shouldNavigate?: boolean, pkHex?: string) => Promise<void>;
   /** 用户取消 fold 并离开 */
   cancelFoldLeave: () => void;
   /** 用户在 deferred banner 上取消离开：中断进行中的 performDeferredLeave */
@@ -168,16 +202,103 @@ export const useGameActions = (params: UseGameActionsParams): UseGameActionsRetu
     socket?.emit(JOIN_TABLE, { tableId, pkHex: pk });
   };
 
+  /**
+   * 等服务器对这次离桌的确认（TABLE_LEFT = 座位已移除；LEAVE_DEFERRED =
+   * 手牌进行中，服务端已弃牌并挂起手尾清理）。
+   *
+   * 为什么必须等（2026-10-09 验收缺陷 (b) 的客户端半程）：离桌按钮此前是
+   * `emit(LEAVE_TABLE)` 后**立刻** `navigate('/')`，卸载与 emit 抢同一个 tick，
+   * 服务端要么根本没收到这条离桌、要么收到了但客户端已经不知道结果——
+   * 于是玩家看到"已离开"，牌桌上那个座位却带着余码继续被摊派底池（ghost seat），
+   * 买入锁也悬在那儿。等到 ack 再导航，离桌才是一次有回执的操作。
+   *
+   * 只监听这一次调用需要的两个事件，超时兜底（默认 4s）保证 UI 不会卡死：
+   * 超时仍按 deferred 路径继续（服务端在下一个 tick 会自己把牌局推完并清理）。
+   */
+  const awaitLeaveAck = useCallback(
+    (tableId: number | string, timeoutMs = LEAVE_ACK_TIMEOUT_MS): Promise<LeaveAck> => {
+      if (!socket) return Promise.resolve<LeaveAck>('timeout');
+      return new Promise<LeaveAck>((resolve) => {
+        let settled = false;
+        const sameTable = (payload: { tableId?: number | string } | undefined) => {
+          const tid = payload?.tableId;
+          // 服务端两条 ack 都带 tableId；缺省视为本桌（旧构建），不误判为超时。
+          return tid == null || Number(tid) === Number(tableId);
+        };
+        const cleanup = () => {
+          settled = true;
+          socket.off(TABLE_LEFT, onTableLeft);
+          socket.off(LEAVE_DEFERRED, onDeferred);
+          clearTimeout(timer);
+        };
+        const onTableLeft = (payload?: { tableId?: number | string }) => {
+          if (!sameTable(payload)) return;
+          cleanup();
+          resolve('TABLE_LEFT');
+        };
+        const onDeferred = (payload?: { tableId?: number | string }) => {
+          if (!sameTable(payload)) return;
+          cleanup();
+          resolve('LEAVE_DEFERRED');
+        };
+        const timer = setTimeout(() => {
+          if (settled) return;
+          cleanup();
+          logger.warn(`[leave] no ${TABLE_LEFT}/${LEAVE_DEFERRED} ack within ${timeoutMs}ms (table ${tableId})`);
+          resolve('timeout');
+        }, timeoutMs);
+        socket.on(TABLE_LEFT, onTableLeft);
+        socket.on(LEAVE_DEFERRED, onDeferred);
+      });
+    },
+    [socket],
+  );
+
   const leaveTable = async (shouldNavigate = true, pk?: string, fireAndForget = false) => {
-    // 简化离桌：直接 emit LEAVE_TABLE——服务器 kick_player 处理手牌中离开
-    // （fold + side pot 保留），不发钱包交易、不做 deck 剥层。
-    // 页面卸载 fireAndForget 同理。
+    // 简化离桌：直接 emit LEAVE_TABLE——服务器对"手牌进行中离开"会 fold 手里的
+    // 活牌 + 标坐观 + 回 LEAVE_DEFERRED（座位与买入锁在手尾清理时释放），
+    // 对"两手之间离开"直接移除座位 + 回 TABLE_LEFT。不发钱包交易、不做 deck 剥层。
     const tid = currentTableRef.current?.id;
     if (tid != null) {
       socket?.emit(LEAVE_TABLE, { tableId: tid, pkHex: pk || '' });
+      // 页面卸载路径（fireAndForget）不能再 await——socket 正在关闭，导航也已完成。
+      if (!fireAndForget) {
+        await awaitLeaveAck(tid);
+      }
     }
     setLeaveDeferred(false);
     if (shouldNavigate) navigate('/');
+  };
+
+  /** 此刻这手牌是否还在打（含各街揭牌仪式窗口）。 */
+  const isHandLive = (roundState?: RoundStateType): boolean => {
+    if (!roundState) return false;
+    return LIVE_HAND_STATES.includes(roundState);
+  };
+
+  /** 本座在这手里还有活牌（未弃牌且还有码）——只有这种离开需要确认。 */
+  const seatHasLiveHand = (): boolean => {
+    const table = currentTableRef.current;
+    if (!table || seatId == null) return false;
+    const seat = table.seats?.[seatId];
+    if (!seat) return false;
+    return !seat.folded && (seat.stack ?? 0) > 0;
+  };
+
+  /**
+   * 离开牌桌按钮的统一入口。
+   *
+   * 牌局进行中 + 本座有活牌 → 弹 Fold & Leave 确认框（此前直接静默 emit 离桌，
+   * 玩家一手牌还在打就被"无声放弃"，即验收缺陷 (b1)）；
+   * 两手之间 / 已弃牌 / 全下 / 未入座 → 保持原路径直接离桌。
+   */
+  const requestLeave = async (shouldNavigate = true, pk?: string) => {
+    if (isPlayerSeated && isHandLive(currentTableRef.current?.roundState) && seatHasLiveHand()) {
+      pendingLeaveParamsRef.current = { shouldNavigate, pkHex: pk };
+      setShowFoldLeaveConfirm(true);
+      return;
+    }
+    await leaveTable(shouldNavigate, pk);
   };
 
   /**
@@ -200,6 +321,12 @@ export const useGameActions = (params: UseGameActionsParams): UseGameActionsRetu
         return;
       }
       socket?.emit(LEAVE_TABLE, { tableId: ctx.tableId, pkHex: ctx.pkHex || '' });
+      // 这条离桌同样等回执（此时牌局已 Waiting，正常是 TABLE_LEFT）：
+      // leaveDeferred 的清除以服务端确认为准，不靠本地猜测。
+      await awaitLeaveAck(ctx.tableId);
+      if (deferredLeaveCtxRef.current.cancelled) {
+        return;
+      }
       setLeaveDeferred(false);
     } catch (e) {
       logger.error('[performDeferredLeave] failed:', e);
@@ -224,21 +351,41 @@ export const useGameActions = (params: UseGameActionsParams): UseGameActionsRetu
 
   /**
    * 用户在确认弹窗中点击"确认 fold 并离开"。
-   * 调用 fold() 后进入 deferred leave 流程（与已 fold 路径相同）。
+   *
+   * 走既有的 deferred / fold-leave 通路（不是静默的直接 emit）：
+   *  1. `fold()` 落掉手里的活牌——服务端另有 fold-on-leave 兜底
+   *     （LEAVE_TABLE / STAND_UP 在手牌进行中都会真弃牌），两条腿不会互相漏；
+   *  2. `STAND_UP` 让服务端标坐观 + 把手尾清理（移除座位 + 释放买入锁）挂到本手结束；
+   *  3. **等服务端 ack**（TABLE_LEFT / LEAVE_DEFERRED）才导航——先导航会让 emit
+   *     与页面卸载抢跑，客户端"已经离开"而服务端座位还在牌局里（验收缺陷 (b)
+   *     的 ghost seat）。ack 缺失（超时）也继续走 deferred 流程，由 effect 在
+   *     Waiting 时补一次真正的 stand up + 离桌。
    */
-  const confirmFoldLeave = (shouldNavigate = true, pkHexArg?: string) => {
+  const confirmFoldLeave = async (shouldNavigate = true, pkHexArg?: string) => {
     setShowFoldLeaveConfirm(false);
     const table = currentTableRef.current;
     const tableId = table?.id;
     const usePkHex = pkHexArg ?? pkHex ?? '';
     if (!tableId) {
       setLeaveDeferred(false);
+      if (shouldNavigate) navigate('/');
       return;
     }
-    // 先 fold（后端会更新 seat.folded = true）
+    // 1. 先 fold（后端会更新 seat.folded = true）
     fold();
-    // 标记 sitting_out + deferred leave
+    // 2. 标记 sitting_out + deferred leave
     socket?.emit(STAND_UP, { tableId, pkHex: usePkHex || null, leaveRound: null });
+    // 3. 等回执再动导航
+    const ack = await awaitLeaveAck(tableId);
+    if (ack === 'TABLE_LEFT') {
+      // 服务端已经把人请出牌桌（例如这手恰好在期间打完了）：无需 deferred 流程。
+      setLeaveDeferred(false);
+      if (shouldNavigate) navigate('/');
+      return;
+    }
+    if (ack === 'timeout') {
+      addMessage('离桌确认超时，仍会在本手结束后为你离桌 / leave ack timed out, retrying after the hand');
+    }
     enterDeferredLeave(tableId, usePkHex, shouldNavigate);
   };
 
@@ -676,12 +823,32 @@ export const useGameActions = (params: UseGameActionsParams): UseGameActionsRetu
   const actionSkHex = () =>
     (playerKeys ?? getPlayerKeys())?.get_sk_hex?.() ?? null;
 
+  /**
+   * 动作出口的唯一路径。之前四个动作各自 `socket?.emit(...)`：一旦 socket 实例
+   * 已经断开（重连间隙 / 拿到的是旧实例），emit 会被 socket.io 静默吞掉，
+   * 玩家点了 Check 却什么都没发生，服务端也查不到任何痕迹
+   * （2026-10-09 1280×720 实机走查：客户端 `[action-sig] signed action=check seq=111`
+   * 已产出，服务端 0 条 [CHECK] 记录）。这里显式判连接态并留日志，把静默失败
+   * 变成可观测失败。
+   */
+  const emitAction = (event: string, payload: Record<string, unknown>): boolean => {
+    if (!socket || !socket.connected) {
+      console.warn(
+        `[action-emit] ${event} skipped: socket ${socket ? 'disconnected' : 'missing'}`,
+        payload
+      );
+      return false;
+    }
+    socket.emit(event, payload);
+    return true;
+  };
+
   const fold = () => {
     const t = currentTableRef?.current;
     if (!t || !socket) return;
     void (async () => {
       const sig = await signTableAction(actionSkHex(), t.id, (t.shuffleState?.hand_id ?? t.handId), 'fold');
-      socket?.emit(FOLD, { tableId: t.id, ...sigToPayloadFields(sig) });
+      emitAction(FOLD, { tableId: t.id, ...sigToPayloadFields(sig) });
     })();
   };
 
@@ -690,7 +857,7 @@ export const useGameActions = (params: UseGameActionsParams): UseGameActionsRetu
     if (!t || !socket) return;
     void (async () => {
       const sig = await signTableAction(actionSkHex(), t.id, (t.shuffleState?.hand_id ?? t.handId), 'check');
-      socket?.emit(CHECK, { tableId: t.id, ...sigToPayloadFields(sig) });
+      emitAction(CHECK, { tableId: t.id, ...sigToPayloadFields(sig) });
     })();
   };
 
@@ -699,7 +866,7 @@ export const useGameActions = (params: UseGameActionsParams): UseGameActionsRetu
     if (!t || !socket) return;
     void (async () => {
       const sig = await signTableAction(actionSkHex(), t.id, (t.shuffleState?.hand_id ?? t.handId), 'call');
-      socket?.emit(CALL, { tableId: t.id, ...sigToPayloadFields(sig) });
+      emitAction(CALL, { tableId: t.id, ...sigToPayloadFields(sig) });
     })();
   };
 
@@ -708,7 +875,7 @@ export const useGameActions = (params: UseGameActionsParams): UseGameActionsRetu
     if (!t || !socket) return;
     void (async () => {
       const sig = await signTableAction(actionSkHex(), t.id, (t.shuffleState?.hand_id ?? t.handId), 'raise', amount);
-      socket?.emit(RAISE, { tableId: t.id, amount, ...sigToPayloadFields(sig) });
+      emitAction(RAISE, { tableId: t.id, amount, ...sigToPayloadFields(sig) });
     })();
   };
 
@@ -733,6 +900,7 @@ export const useGameActions = (params: UseGameActionsParams): UseGameActionsRetu
   return {
     joinTable,
     leaveTable,
+    requestLeave,
     sitDown,
     rebuy,
     standUp,

@@ -92,7 +92,7 @@ pub async fn get_current_user(
     match auth::verify_token(&token, &state.config.jwt_secret) {
         Ok(claims) => {
             // tracing::debug!("[get_current_user] token verified, user_id={}", claims.user.id);
-            match state.db.find_user_by_id(&claims.user.id).await {
+            match state.db.session_user(&claims.user.id).await {
                 Some(user) => {
                     let vault_chips = fetch_vault_chips(&user.address).await;
                     (StatusCode::OK, Json(user_to_response(&user, vault_chips))).into_response()
@@ -380,7 +380,7 @@ pub async fn join_game(
     };
 
     // A2 修复：加载用户并验证 pk_hex 归属
-    let user = match state.db.find_user_by_id(&claims.user.id).await {
+    let user = match state.db.session_user(&claims.user.id).await {
         Some(u) => u,
         None => {
             tracing::warn!("[join_game] user not found, user_id={}", claims.user.id);
@@ -482,7 +482,7 @@ pub async fn player_action(
     };
 
     // Verify that the authenticated user owns the pk_hex
-    let _user = match state.db.find_user_by_id(&claims.user.id).await {
+    let _user = match state.db.session_user(&claims.user.id).await {
         Some(u) => u,
         None => {
             tracing::warn!("[player_action] user not found, user_id={}", claims.user.id);
@@ -561,7 +561,7 @@ pub async fn submit_reveal_token(
     };
 
     // A2 修复：验证请求中的 pk_hex 属于已认证用户
-    let _user = match state.db.find_user_by_id(&claims.user.id).await {
+    let _user = match state.db.session_user(&claims.user.id).await {
         Some(u) => u,
         None => {
             tracing::warn!("[submit_reveal_token] user not found, user_id={}", claims.user.id);

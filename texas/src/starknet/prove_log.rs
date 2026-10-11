@@ -173,30 +173,14 @@ pub(crate) fn next_hand_id(table_id: u32) -> u32 {
 /// 开局。重置牌局回 Waiting；可定位的肇事座位转 sitting_out（下一手
 /// 不再参与直到重新入座，否则 tick 自动开局会对同一失败无限重试）。
 fn abort_unprovable_hand(table: &mut Table, reason: &str, offender_seat: Option<u32>) {
-    tracing::warn!(
-        "[prove-log] table {} hand {} aborted (unprovable): {reason}",
-        table.summary.id,
-        table.current_hand_id
-    );
     if let Some(seat_id) = offender_seat {
         if let Some(seat) = table.local_seats.get_mut(&seat_id) {
             seat.sitting_out = true;
         }
     }
-    // 丢弃本手 VM 镜像：abort 后桌面立即重开下一手，若沿用上一手的镜像，
-    // 新手的全部下注/揭示都会撞在陈旧状态机上被拒（"not in betting
-    // round" / "reveal from unknown pk"），超时代打同样被拒 → 永久死锁
-    // （2026-09-18 500 手长跑首小时复现）。镜像只在 record_hand_start
-    // 成功时随新快照重建。
-    table.vm_session = None;
-    // 中止手永远不会有 settle——本手的挂起离桌释放在此触发，否则滞留到
-    // TTL（2026-09-19 主网：hand 1789784494 中止后两位离桌玩家的锁定
-    // 滞留，需 operator 手动 force_unlock）。
-    super::lock::abort_flush_leave_releases(table.current_hand_id);
-    table.reset_for_next_hand();
-    table.emit_event(crate::pokergame::table::events::TableEvent::TableUpdated {
-        message: Some("牌局已中止：本手无法证明（缺少有效入座证明），已重置".to_string()),
-    });
+    // 中止语义（退款 + 放锁 + 丢镜像 + 回 Waiting）由牌桌统一拥有，
+    // reveal/reconstruct 的失败分支走的是同一条通道（见 Table::abort_hand_unprovable）。
+    table.abort_hand_unprovable(reason);
 }
 
 pub fn record_hand_start(table: &mut Table) {

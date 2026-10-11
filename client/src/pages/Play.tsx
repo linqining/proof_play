@@ -15,7 +15,7 @@ import { useNavigate } from 'react-router-dom';
 import { GameUI } from '../components/game/GameUI';
 import { useContentContext } from '../context/content/contentContext';
 import { useGlobalContext } from '../context/global/globalContext';
-import { chipsToStrkText } from '../starknet/config';
+import { formatSessionMoney, nativeCurrencySymbol } from '../helpers/sessionCurrency';
 import { PlayerContext } from '../context/player/PlayerContext';
 import Loader from '../components/loading/Loader';
 import { logger } from '../helpers/logger';
@@ -34,10 +34,18 @@ import { CHIPS_PER_STRK, STRK_DECIMALS, WEI_PER_CHIP } from '../starknet/config'
 import { isZChainSession } from '../starknet/zchainWallet';
 import { isMonadSession, monadGetBalance, monadAddress } from '../starknet/monadWallet';
 import { ActionLoadingOverlay, LeavingOverlay, LeaveDeferredBanner } from './Play.styles';
+import { winEventLine } from '../helpers/actionLabels';
 
 // ProofPlay 钱包会话（appchain→zchain 结算的 dev 部署）不入账链上筹码，
 // 入座额度按服务端结余 + 该 dev 常量放行（与 Seat.tsx 同源）。
 const ZCHAIN_DEV_BUYIN_CHIPS = 5000;
+
+/**
+ * 竖屏手机的判定式，必须与 `components/game/RotateDevicePrompt.tsx` 里的
+ * 媒体查询逐字符同源：只有竖屏 **且** 窄到放不下牌桌（≤479px）才拦截牌桌，
+ * 宽而高的桌面窗口照样可玩（只提示不接管渲染树）。
+ */
+const PORTRAIT_PHONE_QUERY = '(orientation: portrait) and (max-width: 479px)';
 
 const Play: React.FC = () => {
   const navigate = useNavigate();
@@ -53,6 +61,7 @@ const Play: React.FC = () => {
     seatId,
     joinTable,
     leaveTable,
+    requestLeave,
     sitDown,
     rebuy,
     fold,
@@ -147,7 +156,7 @@ const Play: React.FC = () => {
       const availableChips = isZChainSession()
         ? Math.max(chipsAmount ?? 0, ZCHAIN_DEV_BUYIN_CHIPS)
         : Math.max(chipsAmount ?? 0, Number(strkBalanceWei / BigInt(WEI_PER_CHIP)));
-      const nativeSymbol = isMonadSession() ? 'MON' : 'STRK';
+      const nativeSymbol = nativeCurrencySymbol();
       const strkCostForChips = (chips: number): number => chips / CHIPS_PER_STRK;
       const shortAddress = walletAddress
         ? `${walletAddress.slice(0, 6)}...${walletAddress.slice(-4)}`
@@ -195,20 +204,41 @@ const Play: React.FC = () => {
   /**
    * Portrait detection: supplements the CSS-only <RotateDevicePrompt /> with
    * a runtime check so we can degrade the rendered tree to a minimal stub
-   * when the user is in portrait. The CSS prompt is still the primary
+   * when the user is on a portrait PHONE. The CSS prompt is still the primary
    * deterrent (full-screen overlay), but this hook lets us short-circuit
    * the seat/socket join logic in the rare case the overlay is dismissed
    * (e.g. via DevTools) — preventing the table from running in an
    * unusable layout.
+   *
+   * 门宽严格与 RotateDevicePrompt 的媒体查询同源（竖屏 ∧ ≤479px）。原先按纯
+   * `(orientation: portrait)` 短路，于是任何"高比宽大"的窗口（桌面分屏、
+   * 669×700 的浏览器、竖着的平板）都只能看到一个空壳——用户被叫去旋转设备，
+   * 而他的设备根本不需要旋转。牌桌走 TableStage 的 FIT 缩放，竖屏宽窗口照样
+   * 能玩，只是不够舒服，所以那一档只提示不拦截。
    */
   const [isPortrait, setIsPortrait] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
-    return window.matchMedia('(orientation: portrait)').matches;
+    return window.matchMedia(PORTRAIT_PHONE_QUERY).matches;
   });
+
+  /**
+   * 牌桌冷色画布：挂载期间给 body 打 `data-pp-canvas="cold"`（样式在
+   * `styles/Global.ts`），卸载即摘。实测 /play 此前一直坐在旧纸质背景上
+   * （body = rgb(255,253,247)，页面上没有任何 aurora/玻璃底），而大厅与首页
+   * 都已换成冷色玻璃语言——全站最该像产品的那块屏反而还带纸味。只作用于本
+   * 路由：规则页/白皮书等旧页面仍按纸色对比度配色，全局改 body 会把它们弄坏。
+   */
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.body.setAttribute('data-pp-canvas', 'cold');
+    return () => {
+      document.body.removeAttribute('data-pp-canvas');
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const mql = window.matchMedia('(orientation: portrait)');
+    const mql = window.matchMedia(PORTRAIT_PHONE_QUERY);
     const onChange = (e: MediaQueryListEvent) => setIsPortrait(e.matches);
     // matchMedia.addEventListener is the modern API; addListener is the
     // Safari < 14 fallback. Both are no-ops if already registered.
@@ -245,7 +275,8 @@ const Play: React.FC = () => {
   const waitingForNextHand =
     !!currentTable &&
     currentTable.roundState === 'waiting' &&
-    (!currentTable.winMessages || currentTable.winMessages.length === 0);
+    (!currentTable.winMessages || currentTable.winMessages.length === 0) &&
+    (!currentTable.winEvents || currentTable.winEvents.length === 0);
   useEffect(() => {
     if (!currentTable || !waitingForNextHand) return;
     const fetchKey = `${currentTable.id}-${currentTable.handId ?? 0}`;
@@ -259,11 +290,16 @@ const Play: React.FC = () => {
         const last = records[0];
         if (!last) return;
         const parts = [`#${last.handSeq}`];
-        const win = last.winMessages?.[0];
-        if (win) parts.push(win);
+        // 上一手结果：优先结构化 winEvents（本地化），旧记录才用服务端散文。
+        const winEv = last.winEvents?.[0];
+        if (winEv) parts.push(winEventLine(winEv, getLocalizedString));
+        else if (last.winMessages?.[0]) parts.push(last.winMessages[0]);
         if (last.rakeCollected > 0) {
+          // 台费口径：牌桌内所有金额都是**筹码**（真钱在桥/那侧），这里以前
+          // 拼 `$` + 两位小数，读起来像美元账单——服务端同口径已在
+          // 2026-10-09 改掉，这是剩下的最后一处。
           parts.push(
-            `${getLocalizedString('game_rake-collected_lbl')}: $${Number(last.rakeCollected).toFixed(2)}`,
+            `${getLocalizedString('game_rake-collected_lbl')}: ${Number(last.rakeCollected).toLocaleString('en-US')} ${getLocalizedString('game_shell_chips-unit')}`,
           );
         }
         setLastHandSummary(`${getLocalizedString('game_last-hand-lbl')} ${parts.join(' · ')}`);
@@ -306,7 +342,12 @@ const Play: React.FC = () => {
     );
   }
 
-  // Socket exists but disconnected - show reconnecting overlay
+  // Socket exists but disconnected - show reconnecting overlay.
+  // 这里必须留**可操作的出口**：重连是客户端自己的状态机，它可能仍在退避重试，
+  // 也可能（历史形态）已经把额度用光永久停手（2026-10-10：服务端重启两分钟后
+  // /play 只剩「加载中 / 重新连接中…」两行字、`button` 数为 0，用户既等不到
+  // 恢复也没有任何可点的 affordance）。所以「正在重试」与「你能自己做点什么」
+  // 要同屏出现——死屏不算加载态。
   if (!isConnected) {
     return (
       <Container fullHeight contentCenteredMobile>
@@ -314,6 +355,25 @@ const Play: React.FC = () => {
         <Text textAlign="center" style={{ marginTop: '1rem' }}>
           {getLocalizedString('play_reconnecting')}
         </Text>
+        <Text textAlign="center" style={{ marginTop: '0.5rem', maxWidth: '30rem' }}>
+          {getLocalizedString('play_reconnecting_hint')}
+        </Text>
+        <div
+          style={{
+            display: 'flex',
+            gap: '0.75rem',
+            marginTop: '1.25rem',
+            flexWrap: 'wrap',
+            justifyContent: 'center',
+          }}
+        >
+          <Button variant="primary" onClick={() => window.location.reload()}>
+            {getLocalizedString('play_retry-connection')}
+          </Button>
+          <Button variant="secondary" onClick={() => navigate('/lobby')}>
+            {getLocalizedString('play_back-to-lobby')}
+          </Button>
+        </div>
       </Container>
     );
   }
@@ -400,7 +460,7 @@ const Play: React.FC = () => {
                 }}
               >
                 {getLocalizedString('funds-leave_prefix')}
-                {chipsToStrkText(chipsAmount ?? 0)} STRK
+                {formatSessionMoney(chipsAmount ?? 0)}
                 {getLocalizedString('funds-leave_suffix')}
               </Text>
             )}
@@ -530,9 +590,14 @@ const Play: React.FC = () => {
                     if (isLeaving) return;
                     setIsLeaving(true);
                     try {
-                      await leaveTable(true, pkHex || undefined);
+                      // requestLeave：牌局进行中且本座还有活牌 → 弹 Fold & Leave
+                      // 确认框（静默离桌会把还在打的一手无声放弃）；两手之间
+                      // 走原来的直接离桌，且两条路径都会等服务器 ack 再导航。
+                      await requestLeave(true, pkHex || undefined);
                     } catch (e) {
                       logger.error('[Play] leaveTable failed:', e);
+                    } finally {
+                      // 导航成功后本组件已卸载，这里只是防御 unhandled state update
                       setIsLeaving(false);
                     }
                   }}

@@ -43,6 +43,10 @@ pub struct HandHistoryRecord {
     pub hole_cards: std::collections::HashMap<u32, Vec<Card>>,
     /// 赢家消息（净额，与前端展示一致）。
     pub win_messages: Vec<String>,
+    /// 赢家消息的结构化版本（与 `win_messages` 同源同序；客户端本地化用）。
+    /// `#[serde(default)]` 让既有的落盘记录（无此字段）照样能反序列化。
+    #[serde(default)]
+    pub win_events: Vec<crate::pokergame::table_summary::WinEvent>,
     /// 座位快照（钱包、用户名、下注、筹码，见 `Table::clean_seats_for_history`）。
     pub seats: serde_json::Value,
     /// 手内过程快照（发牌/各街/结算，见 `Table::update_history`）。
@@ -181,7 +185,17 @@ mod tests {
             side_pots: vec![],
             board: vec![],
             hole_cards: std::collections::HashMap::new(),
-            win_messages: vec!["A wins $95.00".into()],
+            // 展示口径与 `Table::record_win_display` 同形：净额 + "chips"
+            //（不是美元，2026-10-09 走查已把服务端文案统一），散文与结构化
+            // 事件成对出现。
+            win_messages: vec!["A wins 95 chips with Two Pair".into()],
+            win_events: vec![crate::pokergame::table_summary::WinEvent {
+                seat: 3,
+                player_name: "A".into(),
+                amount: 95,
+                hand_rank: Some("Two Pair".into()),
+                showdown: true,
+            }],
             seats: serde_json::json!({}),
             streets: vec![],
             hand_started_at: 0,

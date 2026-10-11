@@ -3,11 +3,46 @@ use std::sync::Arc;
 use super::*;
 pub(crate) use crate::pokergame::table::events::CryptoEventType;
 
+/// 广播一桌快照。`message` 是服务端散文（日志与旧客户端兜底），
+/// 桌况文案（谁进桌/离桌/暂离）请改走 [`broadcast_to_table_with_event`] 的
+/// 结构化事件，别指望客户端翻译这句话。
 pub(crate) async fn broadcast_to_table(io: &SocketIo, state: &Arc<SocketState>, table_id: u32, message: Option<&str>) {
-    let (table_views, spectator_sids, spectator_view) = {
+    broadcast_to_table_with_event(io, state, table_id, message, None).await
+}
+
+/// 同 `broadcast_to_table`，额外携带一条结构化桌况事件（`tableEvent`）。
+///
+/// 围观者过去拿的是 `action_event: None`——他们只能看到服务端英文散文，
+/// 同一个事实对玩家和围观者给出两种语言。现在两者都收到同一份结构化事件，
+/// 语言由客户端决定。
+pub(crate) async fn broadcast_to_table_with_event(
+    io: &SocketIo,
+    state: &Arc<SocketState>,
+    table_id: u32,
+    message: Option<&str>,
+    table_event: Option<serde_json::Value>,
+) {
+    let (table_views, spectator_sids, spectator_view, action_event) = {
         let gs = state.state.read().await;
         let Some(table) = gs.tables.get(&table_id) else { return };
         let base_client_table = table.to_client();
+        // 最新一条被接受的动作（含服务器代打 auto）→ 结构化事件。
+        // 名字从**已隐藏对手手牌**的客户端视图里取，避免在这里另开一条数据源。
+        let action_event = table.action_log.last().map(|e| {
+            let player_name = base_client_table
+                .seats
+                .get(&e.seat)
+                .and_then(|s| s.player.as_ref())
+                .map(|p| p.name.clone());
+            serde_json::json!({
+                "seat": e.seat,
+                "seq": e.seq,
+                "action": e.action,
+                "amount": e.amount,
+                "auto": e.auto,
+                "playerName": player_name,
+            })
+        });
         let table_views = table.players().iter()
             .flat_map(|(_game_pk, wallet_addr)| {
                 // 同一钱包可能残留多条 players 条目（旧会话 socket 未清理），
@@ -33,7 +68,7 @@ pub(crate) async fn broadcast_to_table(io: &SocketIo, state: &Arc<SocketState>, 
             .map(|s| s.id.to_string())
             .filter(|sid| !player_sids.contains(sid))
             .collect::<Vec<_>>();
-        (table_views, spectator_sids, spectator_view)
+        (table_views, spectator_sids, spectator_view, action_event)
     };
 
     for (sid_str, table_view) in table_views {
@@ -43,6 +78,8 @@ pub(crate) async fn broadcast_to_table(io: &SocketIo, state: &Arc<SocketState>, 
             from: None,
             readable_cards: None,
             deck_plaintext: None,
+            action_event: action_event.clone(),
+            table_event: table_event.clone(),
         };
         if let Ok(sid) = sid_str.parse::<socketioxide::socket::Sid>() {
             if let Some(socket) = io.get_socket(sid) {
@@ -65,6 +102,10 @@ pub(crate) async fn broadcast_to_table(io: &SocketIo, state: &Arc<SocketState>, 
         from: None,
         readable_cards: None,
         deck_plaintext: None,
+        // 围观者与玩家收同一份结构化事件：同一个事实不该因为"你坐在桌上"
+        // 还是"站在旁边看"而显示成两种语言。
+        action_event,
+        table_event,
     };
     for sid_str in spectator_sids {
         if let Ok(sid) = sid_str.parse::<socketioxide::socket::Sid>() {
@@ -126,6 +167,8 @@ pub(crate) async fn broadcast_to_table_with_snapshot(
             from: None,
             readable_cards: if is_reconnector { snapshot_cards.clone() } else { None },
             deck_plaintext: if is_reconnector { Some(deck_plaintext.clone()) } else { None },
+            action_event: None,
+            table_event: None,
         };
         if let Ok(sid) = sid_str.parse::<socketioxide::socket::Sid>() {
             if let Some(socket) = io.get_socket(sid) {
@@ -145,6 +188,8 @@ pub(crate) async fn broadcast_to_table_with_snapshot(
         from: None,
         readable_cards: None,
         deck_plaintext: None,
+        action_event: None,
+        table_event: None,
     };
     for sid_str in spectator_sids {
         if let Ok(sid) = sid_str.parse::<socketioxide::socket::Sid>() {
@@ -157,21 +202,35 @@ pub(crate) async fn broadcast_to_table_with_snapshot(
     }
 }
 
-pub(crate) async fn join_table_push(io: &SocketIo, state: &Arc<SocketState>, table_id: u32, wallet: WalletAddress) {
+pub(crate) async fn join_table_push(
+    io: &SocketIo,
+    state: &Arc<SocketState>,
+    table_id: u32,
+    wallet: WalletAddress,
+    joining_socket_id: &str,
+) {
     // G18 修复：原实现使用 io.emit 广播给所有 socket，但 table_view 是为该 wallet
     // 定制的（hide_opponent_cards 隐藏对手手牌），广播会导致其他玩家看到错误的 view。
     // 改为只 emit 给加入的 socket。
     tracing::info!("[join_table_push] enter, table_id={}, wallet={}", table_id, wallet.0);
 
-    let (socket_id_opt, table_view, snapshot_cards, deck_plaintext) = {
+    let (socket_id_opt, player_name, table_view, snapshot_cards, deck_plaintext) = {
         let gs = state.state.read().await;
         let Some(table) = gs.tables.get(&table_id) else { return };
         let base_client_table = table.to_client();
         let view = hide_opponent_cards(&base_client_table, &wallet);
-        // 找到该 wallet 对应的 socket_id
-        let sid = gs.players.values()
+        // 找到该 wallet 对应的 socket_id（顺带取显示名给 TABLE_JOINED 的 message）；
+        // 钱包查不到时回退到本条 socket 自己的注册项（进桌未买入/钱包字段为空的场景）。
+        let seated = gs
+            .players
+            .values()
             .find(|p| p.wallet_address.0.eq_ignore_ascii_case(&wallet.0))
-            .map(|p| p.socket_id.clone());
+            .or_else(|| gs.players.get(joining_socket_id))
+            .map(|p| (p.socket_id.clone(), p.name.clone()));
+        let (sid, name) = match seated {
+            Some((sid, name)) => (Some(sid), Some(name)),
+            None => (None, None),
+        };
         // 进桌单次快照：该玩家的私人可读底牌（在局中重进桌时恢复显示），
         // 与重连快照同一条单推送原则。
         let snapshot_cards = table
@@ -179,29 +238,52 @@ pub(crate) async fn join_table_push(io: &SocketIo, state: &Arc<SocketState>, tab
             .and_then(|pk| table.mental_poker_game.get_player_residual_carriers().remove(&pk.0))
             .map(|cards| cards.iter().map(ElGamalCiphertextJson::from_ciphertext).collect::<Vec<_>>());
         let deck_plaintext = table.deck_plaintext().iter().map(ecpoint_to_hex).collect::<Vec<String>>();
-        (sid, view, snapshot_cards, deck_plaintext)
+        (sid, name, view, snapshot_cards, deck_plaintext)
     };
 
     let payload = TableUpdatePayload {
-        table: table_view,
+        table: table_view.clone(),
         message: Some("".to_string()),
         from: None,
         readable_cards: snapshot_cards,
         deck_plaintext: Some(deck_plaintext),
+        action_event: None,
+        table_event: None,
     };
 
-    let Some(sid_str) = socket_id_opt else {
-        tracing::debug!("[join_table_push] socket not found for wallet {}", wallet.0);
+    // 加入者的 socket：优先按 wallet 反查（既有语义），查不到时回退到触发本次
+    // 进桌的 socket——TABLE_JOINED 是加入者的进桌回执，不能因为 players 注册表
+    // 里查不到该钱包（进桌未买入的围观者）而整条丢失。
+    let sid_str = socket_id_opt.unwrap_or_else(|| joining_socket_id.to_string());
+    let Ok(sid) = sid_str.parse::<socketioxide::socket::Sid>() else {
+        tracing::debug!("[join_table_push] socket id {} 不可解析 (wallet {})", sid_str, wallet.0);
         return;
     };
-    if let Ok(sid) = sid_str.parse::<socketioxide::socket::Sid>() {
-        if let Some(socket) = io.get_socket(sid) {
-            if let Err(e) = socket.emit(actions::TABLE_UPDATED, &payload) {
-                tracing::warn!("[join_table_push] emit failed for {}: {:?}", sid_str, e);
-            }
-        } else {
-            tracing::debug!("[join_table_push] socket {} not found", sid_str);
-        }
+    let Some(socket) = io.get_socket(sid) else {
+        tracing::debug!("[join_table_push] socket {} not found", sid_str);
+        return;
+    };
+
+    // TABLE_JOINED（进桌回执，只发加入者）：载荷与 TABLE_UPDATED 同源
+    // `{ table, message, from }`，客户端据此建立当前桌视图。先发回执、后发
+    // 带私人快照的 TABLE_UPDATED，保证最终状态由信息更全的那条决定。
+    let joined_name = player_name.clone();
+    let joined_payload = TableUpdatePayload {
+        table: table_view,
+        message: player_name.map(|name| format!("{name} joined the table.")),
+        from: None,
+        readable_cards: None,
+        deck_plaintext: None,
+        action_event: None,
+        // 进桌回执同样带结构化事件，语言由客户端定（这里继续下发散文，
+        // 给日志与旧客户端兜底）。
+        table_event: Some(table_event("joined", joined_name)),
+    };
+    if let Err(e) = socket.emit(actions::TABLE_JOINED, &joined_payload) {
+        tracing::warn!("[join_table_push] TABLE_JOINED emit failed for {}: {:?}", sid_str, e);
+    }
+    if let Err(e) = socket.emit(actions::TABLE_UPDATED, &payload) {
+        tracing::warn!("[join_table_push] emit failed for {}: {:?}", sid_str, e);
     }
 }
 

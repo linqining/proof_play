@@ -16,8 +16,9 @@ interface CryptoPanelProps {
   settlementReceipts?: Record<number, SettlementReceipt>;
 }
 
-// ZK 密码学事件浮动面板（可收起，位于右上角，不遮挡牌桌核心区域）。
-// 账簿语言：纸卡 + 细线桌沿 + 方角，零玻璃零渐变；标签走 .ch 小型章语言。
+// ZK 密码学事件浮动面板（可收起，位于右上，不遮挡牌桌核心区域）。
+// 方案 C 里的角色 = 设计稿 ProofMiniRail（证明侧条）：玻璃面 + 细亮边，
+// 数据全部来自真实 cryptoEvents 流（含已验证计数徽标）。
 const PanelContainer = styled.div`
   position: fixed;
   top: 10.4rem;
@@ -34,23 +35,28 @@ const ToggleButton = styled.button<{ $expanded: boolean }>`
   gap: 0.4rem;
   width: 100%;
   justify-content: space-between;
-  /* 折叠态也用卡白（cd）贴纸面（pg）：#f8f5ec 与页面底几乎同色会隐形 */
-  background: ${({ theme }) => theme.colors.lightestBg};
-  color: ${({ theme }) => theme.colors.fontColorDark};
-  border: 1px solid ${({ theme }) => theme.colors.borderMuted};
-  border-radius: ${({ $expanded }) => ($expanded ? '3px 3px 0 0' : '3px')};
-  padding: 0.45rem 0.7rem;
+  background: var(--pp-glass-strong);
+  backdrop-filter: blur(18px) saturate(1.15);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
+  color: var(--pp-ink);
+  border: 1px solid var(--pp-glass-border);
+  border-radius: ${({ $expanded }) => ($expanded ? '10px 10px 0 0' : 'var(--pp-radius-full)')};
+  padding: 0.45rem 0.75rem;
   font-size: 0.68rem;
   font-weight: 600;
   letter-spacing: 0.09em;
   text-transform: uppercase;
   cursor: pointer;
-  box-shadow: ${({ theme }) => theme.other.cardDropShadow};
-  font-family: ${({ theme }) => theme.fonts.fontFamilySansSerif};
-  transition: background-color 0.15s ease;
+  box-shadow: var(--pp-shadow-glass);
+  font-family: var(--pp-font-heading);
+  transition: background-color var(--pp-dur-fast) var(--pp-ease);
 
   &:hover {
-    background: ${({ theme }) => theme.colors.surfaceMutedPlain};
+    background: #fff;
+  }
+  &:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.35);
   }
 `;
 
@@ -60,24 +66,27 @@ const ToggleLabel = styled.span`
   gap: 0.35rem;
 `;
 
+/* 已验证计数：绿色在此处是「已验证」语义（非装饰），符合令牌纪律 */
 const EventCountBadge = styled.span`
   font-family: ${fontMono};
   font-variant-numeric: tabular-nums;
-  background: rgba(11, 107, 69, 0.06);
-  border: 1px solid rgba(11, 107, 69, 0.4);
-  color: ${({ theme }) => theme.colors.success};
-  border-radius: 2px;
-  padding: 0 0.35rem;
+  background: var(--pp-verification-wash);
+  border: 1px solid rgba(24, 166, 106, 0.4);
+  color: var(--pp-verification-strong);
+  border-radius: var(--pp-radius-full);
+  padding: 0 0.4rem;
   font-size: 0.62rem;
 `;
 
 const PanelContent = styled.div`
-  background: ${({ theme }) => theme.colors.lightestBg};
-  border: 1px solid ${({ theme }) => theme.colors.borderMuted};
+  background: var(--pp-glass-strong);
+  backdrop-filter: blur(22px) saturate(1.2);
+  -webkit-backdrop-filter: blur(22px) saturate(1.2);
+  border: 1px solid var(--pp-glass-border);
   border-top: none;
-  border-radius: 0 0 3px 3px;
+  border-radius: 0 0 var(--pp-radius-md) var(--pp-radius-md);
   padding: 0.5rem;
-  box-shadow: ${({ theme }) => theme.other.cardDropShadow};
+  box-shadow: var(--pp-shadow-glass);
   /* 舞台设计像素（900 高）：40vh 的视口等量改为固定值，保持等比缩放一致 */
   max-height: 360px;
   overflow-y: auto;
@@ -92,17 +101,17 @@ const SettlementStamp = styled.div<{ $status: 'settled' | 'refused' | 'failed' }
   align-items: center;
   gap: 0.4rem;
   padding: 0.4rem 0.55rem;
-  border-radius: 3px;
+  border-radius: var(--pp-radius-md);
   font-size: 0.7rem;
   font-family: ${fontMono};
   font-variant-numeric: tabular-nums;
   border: 1px solid
     ${({ $status }) =>
-      $status === 'settled' ? 'rgba(11, 107, 69, 0.4)' : 'rgba(168, 50, 38, 0.4)'};
+      $status === 'settled' ? 'rgba(24, 166, 106, 0.45)' : 'rgba(220, 38, 38, 0.4)'};
   background: ${({ $status }) =>
-    $status === 'settled' ? 'rgba(11, 107, 69, 0.06)' : 'rgba(168, 50, 38, 0.06)'};
-  color: ${({ $status, theme }) =>
-    $status === 'settled' ? theme.colors.success : theme.colors.danger};
+    $status === 'settled' ? 'var(--pp-verification-wash)' : 'rgba(220, 38, 38, 0.06)'};
+  color: ${({ $status }) =>
+    $status === 'settled' ? 'var(--pp-verification-strong)' : 'var(--pp-danger)'};
   flex-wrap: wrap;
 `;
 

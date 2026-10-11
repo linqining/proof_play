@@ -18,6 +18,7 @@ import { useGameActions } from './useGameActions';
 import { useGameSocket } from './useGameSocket';
 import { useActionLoading } from '../../hooks/useActionLoading';
 import { logger } from '../../helpers/logger';
+import { useContentContext } from '../content/contentContext';
 
 const GameState: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const navigate = useNavigate();
@@ -107,6 +108,10 @@ const GameState: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     setKickNotification(null);
   }, []);
 
+  // 事件流文案要跟着界面语言走，t 由 contentContext 提供（useCryptoOperations 不是
+  // 组件，拿不到 context，只能由这里注入）。
+  const { getLocalizedString } = useContentContext();
+
   const {
     handleShuffleNotice,
     handleRevealNotice,
@@ -115,6 +120,7 @@ const GameState: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     handleReconstructNotice,
     resetRevealDedup,
   } = useCryptoOperations({
+    t: getLocalizedString,
     socket,
     playerKeys,
     pkHex,
@@ -253,6 +259,7 @@ const GameState: React.FC<{ children: React.ReactNode }> = ({ children }) => {
         cancelDeferredLeave: gameActions.cancelDeferredLeave,
         joinTable: gameActions.joinTable,
         leaveTable: gameActions.leaveTable,
+        requestLeave: gameActions.requestLeave,
         sitDown: gameActions.sitDown,
         standUp: gameActions.standUp,
         addMessage,

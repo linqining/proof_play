@@ -1,41 +1,54 @@
-import React from 'react';
-import styled from 'styled-components';
+import React, { useContext } from 'react';
+import styled, { keyframes, css } from 'styled-components';
+import contentContext from '../../../context/content/contentContext';
 import { Table } from '../../../types/game';
+import ChipStack from '../ChipStack';
 
 /**
- * 彩池合计块（design/table .pot）：合计大数 + 两栏拆解
- * （主池 / 边池 / 待跟 / 你已投入 / 台费），像资产负债表。
+ * 彩池胶囊（design/proofplay-table PotPill 的迁移版，保留账簿的拆解行）。
+ *
+ * 绑定真实字段：table.pot（合计）/ mainPot（主池）/ sidePots（边池，含可争人数）
+ * / callAmount（待跟）/ rakeCollected + rakeBps + rakeCap（台费口径）。
+ * 金色只出现在筹码堆（资金语义）；验证绿不进这里（绿只表已验证）。
  */
-const Wrap = styled.div`
+
+const potPop = keyframes`
+  0%   { transform: scale(1); }
+  40%  { transform: scale(1.045); }
+  100% { transform: scale(1); }
+`;
+
+const Wrap = styled.div<{ $bump: boolean }>`
   position: relative;
-  background: ${({ theme }) => theme.colors.lightestBg};
-  border: 1px solid ${({ theme }) => theme.colors.borderMuted};
-  border-radius: 3px;
-  padding: 8px 13px 9px;
+  background: var(--pp-glass-strong, rgba(255, 255, 255, 0.88));
+  backdrop-filter: blur(22px) saturate(1.2);
+  -webkit-backdrop-filter: blur(22px) saturate(1.2);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  border-radius: var(--pp-radius-lg);
+  padding: 8px 14px 9px;
   overflow: hidden;
-  box-shadow: 0 8px 20px rgba(4, 30, 20, 0.4);
+  box-shadow: var(--pp-shadow-glass-strong);
   width: 316px;
   max-width: 90%;
-  &::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: repeating-linear-gradient(
-      180deg,
-      transparent 0 25px,
-      rgba(20, 19, 15, 0.045) 25px 26px
-    );
-    pointer-events: none;
-  }
+  ${({ $bump }) =>
+    $bump &&
+    css`animation: ${potPop} var(--pp-dur-base) var(--pp-ease);
+     @media (prefers-reduced-motion: reduce) { animation: none; }`}
+`;
+
+const HeadRow = styled.div`
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
 `;
 
 const Label = styled.div`
-  position: relative;
-  font-family: ${({ theme }) => theme.fonts.fontFamilySerif};
+  font-family: var(--pp-font-heading);
   font-size: 9px;
   letter-spacing: 0.15em;
   text-transform: uppercase;
-  color: ${({ theme }) => theme.colors.softerText};
+  color: var(--pp-ink-faint);
   display: flex;
   align-items: center;
   gap: 7px;
@@ -43,28 +56,29 @@ const Label = styled.div`
 
 const Amount = styled.div`
   position: relative;
-  font-family: ${({ theme }) => theme.fonts.fontFamilySerif};
+  font-family: var(--pp-font-heading);
   font-variant-numeric: tabular-nums;
-  font-size: 25px;
+  font-size: 24px;
   font-weight: 700;
-  letter-spacing: -0.5px;
+  letter-spacing: -0.4px;
   line-height: 1.15;
   margin: 1px 0 0;
   display: flex;
   align-items: baseline;
   gap: 5px;
+  color: var(--pp-ink);
   .u {
-    font-size: 10.5px;
+    font-size: 10px;
     font-weight: 500;
     letter-spacing: 0.08em;
-    color: ${({ theme }) => theme.colors.softerText};
+    color: var(--pp-ink-faint);
   }
 `;
 
 const Break = styled.div`
   position: relative;
   margin-top: 4px;
-  border-top: 1px solid ${({ theme }) => theme.colors.borderSubtle};
+  border-top: 1px solid rgba(226, 232, 240, 0.9);
   padding-top: 1px;
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -78,54 +92,87 @@ const Row = styled.div`
   padding: 3px 0;
   font-size: 11px;
   .k {
-    color: ${({ theme }) => theme.colors.mutedText};
+    color: var(--pp-ink-muted);
     font-size: 10.5px;
     min-width: 0;
   }
   .v {
     margin-left: auto;
-    font-family: ${({ theme }) => theme.fonts.fontFamilySerif};
+    font-family: var(--pp-font-heading);
     font-variant-numeric: tabular-nums;
     text-align: right;
-    color: ${({ theme }) => theme.colors.fontColorDark};
+    color: var(--pp-ink);
     white-space: nowrap;
   }
   .v.dim {
-    color: ${({ theme }) => theme.colors.softerText};
+    color: var(--pp-ink-faint);
   }
   .v.bad {
-    color: ${({ theme }) => theme.colors.danger};
+    color: var(--pp-danger);
   }
 `;
 
 const fmt = (n: number) => new Intl.NumberFormat().format(n);
 
-export const PotBlock: React.FC<{ table: Table }> = ({ table }) => {
+export interface PotBlockProps {
+  table: Table;
+  /** 本轮涨池时由父级置真，播放一次筹码入池的弹动 */
+  chipBump?: boolean;
+}
+
+export const PotBlock: React.FC<PotBlockProps> = ({ table, chipBump = false }) => {
+  const { getLocalizedString: t } = useContext(contentContext)!;
   const seatBet = table.callAmount ?? 0;
   const rows: Array<{ k: string; v: string; cls?: string }> = [];
-  rows.push({ k: '主池 MAIN', v: fmt(table.mainPot ?? 0) });
+  rows.push({ k: t('game_pot_main'), v: fmt(table.mainPot ?? 0) });
   table.sidePots.forEach((sp, i) => {
     const eligible = sp.players?.length;
     rows.push({
-      k: eligible ? `边池 ${i + 1}（${eligible} 家可争）` : `边池 ${i + 1}`,
+      k: eligible
+        ? `${t('game_pot_side')} ${i + 1} (${eligible} ${t('game_pot_side-eligible')})`
+        : `${t('game_pot_side')} ${i + 1}`,
       v: fmt(sp.amount),
     });
   });
   if (seatBet > 0 && !table.handOver) {
-    rows.push({ k: '待跟 CALL', v: fmt(seatBet) });
+    rows.push({ k: t('game_pot_to-call'), v: fmt(seatBet) });
   }
+  // 台费拆两行：费率跟在标签后（"Rake 5%"），上限单独一行。
+  // 合成一行时 142px 的拆解列会把标签折成三行（1280×720 实机走查）。
   rows.push({
-    k: `台费 RAKE${table.rakeBps ? `（${table.rakeBps / 100}%，上限 ${fmt(table.rakeCap ?? 0)}）` : ''}`,
-    v: table.rakeCollected > 0 ? fmt(table.rakeCollected) : table.rakeBps ? '摊牌时收' : '0',
+    k: `${t('game_pot_rake-lbl')}${table.rakeBps ? ` ${table.rakeBps / 100}%` : ''}`,
+    v:
+      table.rakeCollected > 0
+        ? fmt(table.rakeCollected)
+        : table.rakeBps
+          ? t('game_pot_rake-at-showdown')
+          : '0',
     cls: table.rakeCollected > 0 ? 'bad' : 'dim',
   });
+  if (table.rakeBps && table.rakeCap) {
+    rows.push({
+      k: t('game_pot_rake-cap-lbl'),
+      v: fmt(table.rakeCap),
+      cls: 'dim',
+    });
+  }
 
   return (
-    <Wrap aria-label="total pot">
-      <Label>彩池 TOTAL POT{!table.handOver && seatBet > 0 ? ' · 含当前下注轮' : ''}</Label>
-      <Amount>
-        {fmt(table.pot ?? 0)} <span className="u">CHIPS</span>
-      </Amount>
+    <Wrap $bump={chipBump} role="group" aria-label={t('game_pot_total')}>
+      <HeadRow>
+        <div>
+          <Label>
+            {t('game_pot_total')}
+            {!table.handOver && seatBet > 0 ? ` · ${t('game_pot_incl-round')}` : ''}
+          </Label>
+          <Amount>
+            {fmt(table.pot ?? 0)} <span className="u">{t('game_shell_chips-unit')}</span>
+          </Amount>
+        </div>
+        <div style={{ marginLeft: 'auto' }}>
+          <ChipStack amount={table.pot ?? 0} label={t('game_pot_total')} animate={chipBump} />
+        </div>
+      </HeadRow>
       <Break>
         {rows.map((r) => (
           <Row key={r.k}>

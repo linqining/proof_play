@@ -68,9 +68,16 @@ const WebSocketProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           transports: ['websocket', 'polling'],
           upgrade: true,
           reconnection: true,
-          reconnectionAttempts: 10,
+          // 重连次数**不设上限**（2026-10-10 实机缺陷：原先 reconnectionAttempts:10，
+          // 服务端重启 >35s 就把 10 次额度用光，socket.io manager 从此永久停手，
+          // 而应用侧没有任何东西会重建它——/play 只剩「重新连接中…」且一个按钮都没有，
+          // 用户被永久困住。`useTableJoin` 的手动重连是往已死的 manager 上 emit，
+          // 等于对空气喊话；丢线弹窗条件是 `!socket`，对象还在所以也不弹）。
+          // 退避仍保留 1s→5s 上限并用 randomization 打散，避免同批客户端同步重试。
+          reconnectionAttempts: Infinity,
           reconnectionDelay: 1000,
           reconnectionDelayMax: 5000,
+          randomizationFactor: 0.3,
         });
 
         newSocket.on(RECEIVE_LOBBY_INFO, ({ tables, players, socketId }: ReceiveLobbyInfoPayload) => {

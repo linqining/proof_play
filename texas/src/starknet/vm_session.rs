@@ -998,6 +998,14 @@ impl crate::pokergame::table::Table {
         self.vm_session.as_ref().map(|sh| sh.reconstruct_context())
     }
 
+    /// 镜像揭牌窗口只读视图（不 dispatch、不改状态）：游戏层 reveal 编排的
+    /// 单一真相来源——窗口是否仍开着、镜像还在等哪些 pk 交份额、镜像已物化
+    /// 几张公共牌。用于 (1) 阶段快照与镜像窗口成员对齐，(2) 本地 pending
+    /// 清空后确认镜像同样收口（否则绝不越前推进下注轮）。
+    pub fn vm_peek_reveal_view(&self) -> Option<crate::starknet::vm_session::RevealView> {
+        self.vm_session.as_ref().map(|sh| sh.current_reveal_view())
+    }
+
     /// 强制弃牌接受点（手牌进行中移除玩家）。
     pub fn vm_force_fold(&mut self, wallet: &str) {
         if let Some(sh) = self.vm_session.as_mut() {
@@ -1482,6 +1490,11 @@ impl VmSession {
     /// [`Self::current_view`] 是对外只读入口（refresh_from_vm 的数据源）。
     pub(crate) fn current_view(&self) -> BettingView {
         self.betting_view()
+    }
+
+    /// 揭牌窗口只读视图（对外入口，见 `Table::vm_peek_reveal_view`）。
+    pub(crate) fn current_reveal_view(&self) -> RevealView {
+        self.reveal_view()
     }
 
     /// 本手控制轨迹只读视图（canonical witness 生产者的数据源）。

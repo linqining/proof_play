@@ -1,5 +1,6 @@
 import httpClient from '../helpers/httpClient';
 import type { AxiosError, AxiosRequestConfig } from 'axios';
+import type { TableSnapshotSummary, WinEvent } from '../types/game';
 
 export interface GameConfig {
   num_players: number;
@@ -327,6 +328,14 @@ class ApiClient {
     return this.request(`/tables/${tableId}/history`);
   }
 
+  /**
+   * 桌台快照（服务端 ClientTable）。大厅摘要在旧服务端构建里不带买入区间
+   * （minBuyIn/maxBuyIn），按桌从这里补一次；新构建摘要自带，就不必再来。
+   */
+  async getTableSnapshot(tableId: number | string): Promise<TableSnapshotSummary> {
+    return this.request<TableSnapshotSummary>(`/tables/${tableId}`);
+  }
+
   /** 牌局记录看板：单手详情 */
   async getHandRecord(tableId: number | string, handSeq: number): Promise<HandHistoryRecord> {
     return this.request(`/tables/${tableId}/history/${handSeq}`);
@@ -380,7 +389,11 @@ export interface HandSettleReceipt {
   handId: number;
   handSeq?: number;
   status: 'settled' | 'refused' | 'failed';
-  exit: 'appchain' | 'dual' | 'legacy';
+  /** dev 模式服务端带后缀（如 `legacy(dev)`），故容忍未知值 */
+  exit: 'appchain' | 'dual' | 'legacy' | 'appchain(dev)' | 'legacy(dev)' | (string & {});
+  /** 链上提交腿是否本地模拟（dev = true，txDigests 为 SIMSETT1 合成标识） */
+  simulated?: boolean;
+  simulatedNote?: string;
   handBinding?: string;
   aggregateDigest?: string;
   txDigests: string[];
@@ -430,6 +443,8 @@ export interface HandHistoryRecord {
   /** 已亮出的玩家手牌（seat → 两张底牌；仅摊牌亮牌座位） */
   holeCards: Record<string, { suit: string; rank: string }[]>;
   winMessages: string[];
+  /** `winMessages` 的结构化版本（服务端与散文成对写入；旧记录缺省） */
+  winEvents?: WinEvent[];
   seats: Record<string, {
     player: { id: string | null; username: string | null };
     bet: number;

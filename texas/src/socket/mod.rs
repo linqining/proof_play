@@ -60,8 +60,15 @@ pub(crate) struct TableSummary {
     pub limit: u64,
     pub max_players: u32,
     pub current_number_players: usize,
+    /// 盲注**金额**（小盲 = min_bet、大盲 = 2×min_bet）——与牌桌快照
+    /// `ClientTable.smallBlind/bigBlind` 同源（`Table::blind_amounts`），
+    /// 两头各自推导过一次（曾出现大厅 50/100、牌桌报座位号的分歧）。
     pub small_blind: u64,
     pub big_blind: u64,
+    /// 买入区间（与 `ClientTable.minBuyIn/maxBuyIn` 同源）：大厅渲染买入
+    /// 引导、新 UI 数座位点（maxPlayers）都读这里。
+    pub min_buy_in: u64,
+    pub max_buy_in: u64,
     /// 桌台已关闭（终态）：大厅据此置灰入口，客户端不再引导入座。
     pub closed: bool,
 }
@@ -102,6 +109,29 @@ pub(crate) struct TableUpdatePayload {
     pub readable_cards: Option<Vec<ElGamalCiphertextJson>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub deck_plaintext: Option<Vec<String>>,
+    /// 结构化动作事件（本手**最新一条** action_log 条目 + 该座位显示名）：
+    /// 让客户端按界面语言自己渲染行动文案，而不是把服务端英文散文再翻一遍。
+    /// 以前 TABLE_UPDATED 只带 `message: String`，中文界面上就常年显示
+    /// "bot-5 calls 50 chips" 这种英文行（2026-10-10 走查发现）。
+    /// 数据源是 `Table.action_log`（回执/审计链同源），这里只是把它推给在线端。
+    /// 缺省时不序列化，围观/快照等旧路径零影响。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub action_event: Option<serde_json::Value>,
+    /// 结构化**桌况**事件：`{ kind, playerName }`，kind 是闭合枚举
+    /// `joined` / `left` / `sitting_out`。
+    ///
+    /// 与 `action_event` 同一个思路：这一类广播以前只有服务端英文散文
+    /// （"{n} joined the table."、"player joined"、"{n} is sitting out."、
+    /// "{n} left the table."），客户端拿到就原样进事件流，于是中文/德文界面
+    /// 里混着一排英文行，而 "player joined" 连主语都没有。结构化后客户端
+    /// 按界面语言自己拼；`message` 继续下发，作为日志与旧客户端兜底。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub table_event: Option<serde_json::Value>,
+}
+
+/// 构造一条桌况事件（见 `TableUpdatePayload::table_event`）。
+pub(crate) fn table_event(kind: &str, player_name: Option<String>) -> serde_json::Value {
+    serde_json::json!({ "kind": kind, "playerName": player_name })
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -400,6 +430,13 @@ pub struct SocketState {
     /// 覆盖 seq 强制校验关闭的迁移窗口——该窗口内同 seq 的签名重放
     /// 本会被二次接受；接受点标记 + 入口查重封堵此缺口。
     pub processed_actions: std::sync::Arc<std::sync::RwLock<HashMap<String, ()>>>,
+    /// 逐桌**入座串行锁**（按 table_id 惰性创建）：入座的「读牌组 → 出 remask+
+    /// shuffle 轮 → 提交」整段必须一次只跑一个 join——两个并发 join 会读到同一
+    /// 份 `deck_encrypted`、对同一个聚合公钥出证明，先提交者把牌组前移，后提交者
+    /// 的 remask proof 与 `input_cards` 对不上，被 `Table::join_player_and_shuffle`
+    /// 判 `InvalidRemaskProof`（pokergame/table/shuffle.rs:259-269）。
+    /// 纯排他，不改任何密码学行为。
+    join_locks: std::sync::Mutex<HashMap<u32, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 impl SocketState {
@@ -414,7 +451,22 @@ impl SocketState {
             config,
             game_loop_registry: RwLock::new(GameLoopRegistry::new()),
             processed_actions: std::sync::Arc::new(std::sync::RwLock::new(HashMap::new())),
+            join_locks: std::sync::Mutex::new(HashMap::new()),
         }
+    }
+
+    /// 取该桌的入座串行锁（惰性创建，按 table_id 分桌互不阻塞）。
+    ///
+    /// 用法：持有返回的 guard 跨越「读牌组 → 出 join 轮 → 提交」整段，
+    /// 然后释放再去做广播等副作用。`join_player_and_shuffle` 本身不取该锁
+    /// （调用方已在锁内，tokio Mutex 不可重入），由调用方在锁内调用。
+    pub async fn table_join_lock(&self, table_id: u32) -> Arc<tokio::sync::Mutex<()>> {
+        // 临界区只有 map 读写（无 await），std Mutex 足够且不会跨 await 持有。
+        let mut locks = self.join_locks.lock().unwrap_or_else(|e| e.into_inner());
+        locks
+            .entry(table_id)
+            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+            .clone()
     }
 
     /// C2：该 `(table_id, pk, seq)` 的动作是否已被接受过（入口查重）。
@@ -480,15 +532,22 @@ impl SocketState {
         let gs = self.state.read().await;
         gs.tables
             .values()
-            .map(|t| TableSummary {
-                id: t.summary.id,
-                name: t.name().to_string(),
-                limit: t.summary.limit,
-                max_players: t.max_players(),
-                current_number_players: t.players().len(),
-                small_blind: t.summary.min_bet,
-                big_blind: t.summary.min_bet * 2,
-                closed: t.is_closed(),
+            .map(|t| {
+                // 盲注/买入区间与牌桌快照（`Table::to_client`）同一个推导源，
+                // 两端不再有量纲分歧。
+                let (small_blind, big_blind) = t.blind_amounts();
+                TableSummary {
+                    id: t.summary.id,
+                    name: t.name().to_string(),
+                    limit: t.summary.limit,
+                    max_players: t.max_players(),
+                    current_number_players: t.players().len(),
+                    small_blind,
+                    big_blind,
+                    min_buy_in: t.min_buy_in(),
+                    max_buy_in: t.max_buy_in(),
+                    closed: t.is_closed(),
+                }
             })
             .collect()
     }
@@ -719,6 +778,118 @@ impl SocketState {
         }
     }
 
+    /// 由座位牌局公钥反查钱包地址（socket→player 映射不可用时的权威来源）。
+    ///
+    /// 离桌路径上的资金动作必须以**座位**为锚：`players[socket_id]` 在玩家导航
+    /// 离开 / 重连换 sid 后会落空（2026-10-09 实测 `leave_table: … None` 分支），
+    /// 只靠它会把解锁整段跳过。
+    pub async fn seat_wallet_by_pk(&self, table_id: u32, pk_hex: &GamePkHex) -> Option<WalletAddress> {
+        let gs = self.state.read().await;
+        gs.tables.get(&table_id).and_then(|t| t.players().get(pk_hex).cloned())
+    }
+
+    /// 承诺离桌时弃掉手里的活牌（服务端权威，见 `Table::fold_for_leave`）。
+    ///
+    /// 与 `mark_player_sitting_out` 配套：先弃牌、再标坐观，座位保留到本手结束
+    /// 供边池计算，手尾清理负责移除与解锁。返回 true = 实际执行了弃牌。
+    pub async fn fold_live_hand_for_leave(&self, table_id: u32, pk_hex: &GamePkHex) -> bool {
+        let mut gs = self.state.write().await;
+        match gs.tables.get_mut(&table_id) {
+            Some(table) => table.fold_for_leave(pk_hex).is_some(),
+            None => false,
+        }
+    }
+
+    /// 离桌资金释放（#33 在 appchain/note 记账模式下的等价路径）。
+    ///
+    /// 买入时 `db.lock_chips(uid, amount)` 把买入额记成「在座持有」，`/api/auth`
+    /// 的 `chipsAmount` = 余额（note 账 / vault）− `locked_chips`。离桌必须按
+    /// **买入额**（`seat.buyin`）释放：按离桌瞬间的余 stack 释放会把输掉的那截
+    /// 永久锁成幽灵额度（实测买入 1000 / 余 425 → 只解 425，575 再也还不回来）。
+    ///
+    /// 用户 id 解析顺序：socket → 在线玩家按钱包 → DB 按钱包地址反查；三者都
+    /// 落空才放弃（并 warn），否则就是「座位移除了、钱没回来」。
+    ///
+    /// 收尾兜底：该钱包已不在任何座位上时把 `locked_chips` 清零——这是它唯一的
+    /// 不变量（锁定额只覆盖在座筹码），残留一律视为漏解并修复。
+    ///
+    /// 返回 `(user_id, 释放额)`；None = 无法定位用户（调用方无需处理，已告警）。
+    pub async fn release_leave_locks(
+        &self,
+        table_id: u32,
+        wallet: &str,
+        socket_id: Option<&str>,
+        seat_buyin: i64,
+        seat_stack: i64,
+    ) -> Option<(String, i64)> {
+        let want = if seat_buyin > 0 { seat_buyin } else { seat_stack };
+        // 锁内只取身份，DB await 全部在锁外（state 是全局单锁，跨 await 持写/读
+        // 锁会冻结全服 tick 与其他 socket handler）。
+        let resolved = {
+            let gs = self.state.read().await;
+            let by_socket = socket_id
+                .and_then(|sid| gs.players.get(sid))
+                .filter(|p| p.wallet_address.0 == wallet)
+                .map(|p| p.id.clone());
+            let by_online = gs
+                .players
+                .values()
+                .find(|p| p.wallet_address.0 == wallet)
+                .map(|p| p.id.clone());
+            by_socket.or(by_online)
+        };
+        let uid = match resolved {
+            Some(id) => id,
+            None => match self.db.find_user_by_address(wallet).await {
+                Some(u) => u.id,
+                None => {
+                    tracing::warn!(
+                        "[leave-release] table {table_id} wallet {wallet}: no user record — lock NOT released"
+                    );
+                    return None;
+                }
+            },
+        };
+        // 只释放本座位该还的那截，且不超过用户当前锁定总额（同钱包可能还坐在
+        // 另一张桌上，超额释放会吃掉那张桌的持有）。
+        //
+        // 这里**故意**不用 `session_user`：那是会话读（缺行按已验签 JWT 补），
+        // 这是资金账读——`locked_chips` 是服务端记的"已被座位占用的筹码"，
+        // 为一笔释放动作凭空造一行会把它读成 0 之外还留下行，把不存在的
+        // 持有当成事实。缺行 = 该钱包在本进程没有锁定额，release 走 0，
+        // 下面的 unseated 清账分支照跑，仍是如实口径。
+        let locked_now = self
+            .db
+            .find_user_by_id(&uid)
+            .await
+            .map(|u| u.locked_chips.max(0))
+            .unwrap_or(0);
+        let release = want.min(locked_now).max(0);
+        let mut released = 0i64;
+        if release > 0 {
+            self.db.unlock_chips(&uid, release).await;
+            released = release;
+        }
+        // 座位移除已由调用方完成：此刻起若该钱包不在任何座位，剩余锁定额即幽灵。
+        let seated_elsewhere = {
+            let gs = self.state.read().await;
+            gs.tables.values().any(|t| t.find_player_by_wallet(wallet).is_some())
+        };
+        let mut cleared = 0i64;
+        if !seated_elsewhere {
+            cleared = self.db.clear_locked_chips(&uid).await;
+        }
+        tracing::info!(
+            "[leave-release] table {table_id} user {uid}: released {released} chips (buyin={seat_buyin}, stack={seat_stack}){}",
+            if cleared > 0 {
+                format!(" + cleared {cleared} residual locked chips (unseated invariant)")
+            } else {
+                String::new()
+            }
+        );
+        Some((uid, released + cleared))
+    }
+
     pub async fn is_player_in_seat(&self, pk_hex: &GamePkHex) -> bool {
         let gs = self.state.read().await;
         gs.tables.values().any(|table| {
@@ -754,6 +925,14 @@ impl SocketState {
         }
     }
 
+    /// 入座提交（牌桌层 `Table::join_player_and_shuffle` 的状态层包装）。
+    ///
+    /// 并发约束：**并发入口（WS `SIT_DOWN_V2`、dev bot 注入）的调用方必须先取该桌的
+    /// [`SocketState::table_join_lock`] 守卫**，并让守卫覆盖「读牌组 → 出 join 轮 →
+    /// 本调用」整段——本函数不自己取锁（tokio Mutex 不可重入，调用方已持锁时再取即
+    /// 死锁）。两个 join 并发读同一 `deck_encrypted` 出轮时，后提交者会被判
+    /// `InvalidRemaskProof`。顺序驱动的测试路径（starknet::e2e_tests 逐个 join）
+    /// 没有并发，不需要取锁。
     pub async fn join_player_and_shuffle(
         &self,
         table_id: u32,
@@ -997,11 +1176,15 @@ pub(crate) async fn send_action_with_timeout(
 }
 
 /// #16：带（可选）动作签名的简单动作发送。
+/// 动作进游戏循环通道的唯一入口（FOLD/CHECK/CALL/RAISE 共用）。
+/// `amount` 只有 raise 用得到，其余传 None；三条丢弃路径各自留痕并回 `error`，
+/// 调用方不再自己复制这套 if-let（RAISE 原先就是复制版，且连 WARN 都没有）。
 pub(crate) async fn send_simple_action_signed(
     socket: &SocketRef,
     state: &Arc<SocketState>,
     table_id: u32,
     action: &str,
+    amount: Option<u64>,
     seq: Option<u64>,
     sig: Option<ActionSigPayload>,
 ) {
@@ -1011,23 +1194,404 @@ pub(crate) async fn send_simple_action_signed(
         gs.players.get(&socket_id)
             .and_then(|p| gs.tables.get(&table_id).and_then(|t| t.get_pk_hex_by_wallet_address(&p.wallet_address.0)))
     };
-    if let (Some(pk_hex), Some(sender)) = (pk_hex, state.get_action_sender(table_id).await) {
-        let req = ActionRequest {
-            pk_hex,
-            action: action.to_string(),
-            amount: None,
-            seq,
-            sig: sig.map(|s| crate::pokergame::actions::ActionSig { r_hex: s.r_hex, s_hex: s.s_hex }),
-        };
-        if let Err(reason) = send_action_with_timeout(&sender, req).await {
-            tracing::warn!("[ACTION] {action} dropped: game loop {reason} (table {table_id})");
+    // 三条丢弃路径必须全部留痕：原来 `if let (Some, Some)` 没有 else 分支，
+    // pk 查不到 / 游戏循环通道为 None 时动作被静默吞掉——服务端与客户端
+    // 双方都查不到任何痕迹（2026-10-09 实机走查：浏览器点 Check，客户端
+    // `[action-sig] signed action=check seq=111` 已产出，服务端 0 条记录）。
+    let sender = state.get_action_sender(table_id).await;
+    match (pk_hex, sender) {
+        (Some(pk), Some(sender)) => {
+            let req = build_action_request(pk, action, amount, seq, sig);
+            if let Err(reason) = send_action_with_timeout(&sender, req).await {
+                tracing::warn!("[ACTION] {action} dropped: game loop {reason} (table {table_id})");
+                let _ = socket.emit("error", &serde_json::json!({
+                    "code": "GAME_LOOP_UNRESPONSIVE",
+                    "msg": "桌面无响应，请稍后重试",
+                    "detail": reason,
+                    "action": action,
+                    "table_id": table_id
+                }));
+            }
+            return;
+        }
+        (None, _) => {
+            tracing::warn!(
+                "[ACTION] {action} dropped: no seat for socket {socket_id} (table {table_id})"
+            );
             let _ = socket.emit("error", &serde_json::json!({
-                "code": "GAME_LOOP_UNRESPONSIVE",
-                "msg": "桌面无响应，请稍后重试",
-                "detail": reason,
+                "code": "NOT_SEATED",
+                "msg": "该桌面上没有你的座位，动作未提交",
                 "action": action,
                 "table_id": table_id
             }));
+            return;
         }
+        (Some(_), None) => {
+            tracing::warn!("[ACTION] {action} dropped: no game-loop channel (table {table_id})");
+            let _ = socket.emit("error", &serde_json::json!({
+                "code": "GAME_LOOP_NOT_RUNNING",
+                "msg": "牌桌未在运行（换局间隙），动作未提交，请稍后重试",
+                "action": action,
+                "table_id": table_id
+            }));
+            return;
+        }
+    };
+}
+
+/// 动作请求构造（从 `send_simple_action_signed` 抽出来，好让 RAISE 的
+/// amount/seq/sig 映射有单测可钉——socket 层本身没法在单测里造 SocketRef）。
+fn build_action_request(
+    pk_hex: GamePkHex,
+    action: &str,
+    amount: Option<u64>,
+    seq: Option<u64>,
+    sig: Option<ActionSigPayload>,
+) -> ActionRequest {
+    ActionRequest {
+        pk_hex,
+        action: action.to_string(),
+        amount,
+        seq,
+        sig: sig.map(|s| crate::pokergame::actions::ActionSig { r_hex: s.r_hex, s_hex: s.s_hex }),
+    }
+}
+
+#[cfg(test)]
+/// 状态层下发面（socket 视图）钉板：入座串行锁 + 大厅/牌桌快照同源 +
+/// TABLE_JOINED 载荷形状。
+mod socket_surface_tests {
+    use super::*;
+    use crate::config::Config;
+    use crate::models::Database;
+
+    fn fresh_state() -> Arc<SocketState> {
+        // Rust 2024 下 set_var 是 unsafe；测试进程独占环境（同 starknet::e2e_tests）。
+        unsafe { std::env::set_var("JWT_SECRET", "test-secret") };
+        Arc::new(SocketState::new(Database::new(), HashMap::new(), Config::from_env()))
+    }
+
+    #[test]
+    fn action_request_keeps_raise_amount_and_drops_it_for_the_rest() {
+        // 四个动作共用一条出口后，唯一的差别就是 amount：raise 必须带上，
+        // fold/check/call 必须为 None（服务端按 amount 判非法加注）。
+        let pk = GamePkHex("00".repeat(32));
+        let sig = Some(ActionSigPayload { r_hex: "0x1".into(), s_hex: "0x2".into() });
+        let r = build_action_request(pk.clone(), "raise", Some(250), Some(7), sig.clone());
+        assert_eq!(r.amount, Some(250));
+        assert_eq!(r.seq, Some(7));
+        assert_eq!(r.action, "raise");
+        assert_eq!(r.sig.as_ref().map(|s| (s.r_hex.as_str(), s.s_hex.as_str())), Some(("0x1", "0x2")));
+        for a in ["fold", "check", "call"] {
+            let q = build_action_request(pk.clone(), a, None, Some(8), None);
+            assert_eq!(q.amount, None, "{a} must not carry an amount");
+            assert!(q.sig.is_none(), "{a} without a client sig stays unsigned");
+        }
+    }
+
+    /// 逐桌入座锁：同表复用同一把、异表互相独立；持锁期间第二个 join 必须
+    /// 排队——这是 InvalidRemaskProof 竞态（两个 join 读同一 `deck_encrypted`
+    /// 各出一轮 remask）的闸门。
+    #[tokio::test]
+    async fn table_join_lock_is_per_table_and_exclusive() {
+        let state = fresh_state();
+        let a = state.table_join_lock(1).await;
+        let again = state.table_join_lock(1).await;
+        assert!(Arc::ptr_eq(&a, &again), "同表拿到同一把锁");
+        let other = state.table_join_lock(2).await;
+        assert!(!Arc::ptr_eq(&a, &other), "逐桌独立加锁，桌间不互阻");
+
+        let guard = a.lock().await;
+        assert!(a.try_lock().is_err(), "持锁期间后续 join 排队");
+        assert!(other.try_lock().is_ok(), "别的桌不受影响");
+        drop(guard);
+        assert!(a.try_lock().is_ok(), "释放后可再次入座");
+    }
+
+    /// 大厅（RECEIVE_LOBBY_INFO）与牌桌快照（GET /api/tables/:id、
+    /// TABLE_UPDATED）的盲注/买入/人数两头同源，且不随 `set_blinds` 把
+    /// meta 盲注字段改写成座位号而漂移。
+    #[tokio::test]
+    async fn lobby_and_table_snapshot_agree() {
+        use crate::pokergame::table::Table;
+        let state = fresh_state();
+        {
+            let mut gs = state.state.write().await;
+            gs.tables.insert(
+                1,
+                Table::new(1, "Table 1".to_string(), 10000, 9, String::new()),
+            );
+        }
+        let check = |lobby: Vec<TableSummary>, view: ClientTable| {
+            let t = &lobby[0];
+            assert_eq!((t.small_blind, t.big_blind), (50, 100), "盲注金额口径");
+            assert_eq!(view.small_blind, Some(50));
+            assert_eq!(view.big_blind, Some(100));
+            assert_eq!(t.max_players, view.max_players);
+            assert_eq!(t.min_buy_in, view.min_buy_in);
+            assert_eq!(t.max_buy_in, view.max_buy_in);
+        };
+        check(state.get_current_tables().await, state.get_client_table(1).await.unwrap());
+
+        // 模拟 set_blinds 之后（phases.rs 把 meta 盲注写成交盲座位号）：
+        // 两头仍必须报 50/100——这正是旧 to_client 报 smallBlind:1 的那类漂移。
+        {
+            let mut gs = state.state.write().await;
+            let table = gs.tables.get_mut(&1).unwrap();
+            table.set_small_blind(Some(1));
+            table.set_big_blind(Some(2));
+        }
+        check(state.get_current_tables().await, state.get_client_table(1).await.unwrap());
+
+        // 线格式：新 UI 数座位点要 maxPlayers，买入引导要 min/maxBuyIn。
+        let json = serde_json::to_value(LobbyInfo {
+            tables: state.get_current_tables().await,
+            players: Vec::new(),
+            socket_id: "sid".to_string(),
+        })
+        .unwrap();
+        assert_eq!(json["tables"][0]["maxPlayers"], serde_json::json!(9));
+        assert_eq!(json["tables"][0]["smallBlind"], serde_json::json!(50));
+        assert_eq!(json["tables"][0]["bigBlind"], serde_json::json!(100));
+        assert_eq!(json["tables"][0]["minBuyIn"], serde_json::json!(1000));
+        assert_eq!(json["tables"][0]["maxBuyIn"], serde_json::json!(10000));
+    }
+
+    /// TABLE_JOINED 载荷 = 客户端 `TableJoinedPayload { table, message, from }`
+    /// （client/src/context/game/gameInternal.ts:81、常量名 client/src/pokergame/
+    /// actions.ts:10），与 TABLE_UPDATED 共用同一 struct（camelCase）。
+    #[test]
+    fn table_joined_payload_shape_matches_client() {
+        use crate::pokergame::table::Table;
+        assert_eq!(actions::TABLE_JOINED, "TABLE_JOINED");
+        let table = Table::new(1, "Table 1".to_string(), 10000, 9, String::new());
+        let payload = TableUpdatePayload {
+            table: table.to_client(),
+            message: Some("bot-2 joined the table.".to_string()),
+            from: None,
+            readable_cards: None,
+            deck_plaintext: None,
+            action_event: None,
+            table_event: None,
+        };
+        let v = serde_json::to_value(&payload).unwrap();
+        for key in ["table", "message", "from"] {
+            assert!(v.get(key).is_some(), "客户端读 {key}");
+        }
+        assert!(v.get("readableCards").is_none() && v.get("deckPlaintext").is_none(),
+            "私人快照缺省不上线（skip_serializing_if）");
+        assert!(v.get("actionEvent").is_none(), "行动事件缺省不上线");
+        assert!(v.get("tableEvent").is_none(), "桌况事件缺省不上线");
+        assert!(v["table"].get("winEvents").is_some(),
+            "winEvents 是表快照的常规字段（缺省也上线，客户端按数组读）");
+        assert_eq!(v["table"]["maxPlayers"], serde_json::json!(9));
+
+        // 结构化行动事件的线上契约（客户端 actionEventLine 就吃这几个字段）：
+        // 有值时以 camelCase `actionEvent` 出现，且带渲染所需的原料。
+        let with_event = TableUpdatePayload {
+            action_event: Some(serde_json::json!({
+                "seat": 5,
+                "seq": 12,
+                "action": "call",
+                "amount": 100,
+                "auto": false,
+                "playerName": "bot-5",
+            })),
+            // 桌况事件由 `table_event()` 统一构造，形状在这里钉住：
+            // kind 是闭合枚举（joined/left/sitting_out），playerName 可以为
+            // null（围观者进桌没有座位名）。
+            table_event: Some(table_event("joined", Some("bot-9".to_string()))),
+            ..payload
+        };
+        let wire = serde_json::to_value(&with_event).unwrap();
+        let e = wire["actionEvent"].clone();
+        for key in ["seat", "seq", "action", "amount", "auto", "playerName"] {
+            assert!(e.get(key).is_some(), "actionEvent.{key} 是客户端渲染原料，必须在");
+        }
+        assert_eq!(e["action"], serde_json::json!("call"));
+        assert_eq!(e["playerName"], serde_json::json!("bot-5"));
+        assert_eq!(wire["tableEvent"]["kind"], serde_json::json!("joined"));
+        assert_eq!(wire["tableEvent"]["playerName"], serde_json::json!("bot-9"));
+
+        // 无名加入者（进桌未买入）：playerName 上线为 null，客户端据此选
+        // 「有人加入了牌桌」这条文案，而不是拼出一个没有主语的句子。
+        let nameless = serde_json::to_value(table_event("left", None)).unwrap();
+        assert_eq!(nameless["kind"], serde_json::json!("left"));
+        assert_eq!(nameless["playerName"], serde_json::Value::Null);
+    }
+}
+
+#[cfg(test)]
+/// 离桌解锁（#33 在 note 记账模式下的等价路径）钉板：2026-10-09 验收缺陷
+/// (a)/(b) 的两个失败模式——
+/// 1. 身份只从 `players[socket_id]` 取，玩家导航离开后是 None → 一次都不解锁；
+/// 2. 解锁额按离桌瞬间的余 stack 算 → 买入与余额之差永久压在 `locked_chips`
+///    里（幽灵锁定，`/api/auth` 的 chipsAmount 永远回不来）。
+mod leave_release_tests {
+    use super::*;
+    use crate::config::Config;
+    use crate::models::{Database, User};
+    use crate::pokergame::player::GamePlayer;
+
+    const WALLET_CHECKSUM: &str = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
+    const WALLET_LOWER: &str = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266";
+
+    fn fresh() -> Arc<SocketState> {
+        // Rust 2024 下 set_var 是 unsafe；测试进程独占环境（同 socket_surface_tests）。
+        unsafe { std::env::set_var("JWT_SECRET", "test-secret") };
+        Arc::new(SocketState::new(Database::new(), HashMap::new(), Config::from_env()))
+    }
+
+    /// 建一张带一个座位的桌：`buyin` = 该座位的买入锁，`stack` = 此刻余码。
+    async fn seeded_table(state: &Arc<SocketState>, table_id: u32, seat_id: u32, buyin: u64, stack: u64) -> GamePkHex {
+        let mut table = Table::new(table_id, "leave".to_string(), 10_000, 9, String::new());
+        let pk = GamePkHex::new(format!("pk-{table_id}-{seat_id}"));
+        table.sit_player(
+            GamePlayer {
+                name: format!("p{seat_id}"),
+                bankroll: stack as i64,
+                pk_hex: pk.clone(),
+                readable_hands: vec![],
+                wallet_address: WalletAddress::new(WALLET_LOWER),
+            },
+            seat_id,
+            buyin,
+            false,
+        );
+        if let Some(seat) = table.local_seats.get_mut(&seat_id) {
+            seat.stack = stack;
+        }
+        state.state.write().await.tables.insert(table_id, table);
+        pk
+    }
+
+    /// 离桌流程里的"移除座位"那一步（解锁必须排在它之后，否则
+    /// seated-elsewhere 判定会把本座算进去）。
+    async fn drop_seat(state: &Arc<SocketState>, table_id: u32, pk: &GamePkHex) {
+        state
+            .state
+            .write()
+            .await
+            .tables
+            .get_mut(&table_id)
+            .unwrap_or_else(|| panic!("table {table_id} missing"))
+            .leave_talbe_and_clear_shuffle(pk);
+    }
+
+    async fn seed_user(state: &Arc<SocketState>, locked: i64) {
+        state
+            .db
+            .save_user(&User {
+                id: format!("wallet:{WALLET_CHECKSUM}"),
+                name: "hero".to_string(),
+                address: WALLET_CHECKSUM.to_string(),
+                created: String::new(),
+                locked_chips: 0,
+            })
+            .await
+            .expect("用户入库");
+        if locked > 0 {
+            state.db.lock_chips(&format!("wallet:{WALLET_CHECKSUM}"), locked).await;
+        }
+    }
+
+    async fn locked_of(state: &Arc<SocketState>) -> i64 {
+        state
+            .db
+            .find_user_by_address(WALLET_LOWER)
+            .await
+            .expect("小写钱包也查得到（大小写不敏感）")
+            .locked_chips
+    }
+
+    /// (a) 的实锤复现：socket 已不在会话表（`players[socket_id]` = None）时，
+    /// 买入锁必须照样释放，且释放额 = 买入 1000（不是余码 425）。
+    #[tokio::test]
+    async fn releases_full_buy_in_without_the_socket_session() {
+        let state = fresh();
+        seed_user(&state, 1_000).await;
+        let pk = seeded_table(&state, 1, 1, 1_000, 425).await;
+        drop_seat(&state, 1, &pk).await;
+
+        let released = state
+            .release_leave_locks(1, WALLET_LOWER, Some("stale-socket-id"), 1_000, 425)
+            .await
+            .expect("按座位钱包解析到了用户");
+        assert_eq!(released.1, 1_000, "释放整笔买入锁");
+        assert_eq!(locked_of(&state).await, 0, "不再持有任何锁定额");
+    }
+
+    /// 旧口径（按余 stack 解）会把买入与余额之差永久锁住；新口径一次解干净。
+    #[tokio::test]
+    async fn never_leaves_the_buy_in_minus_stack_phantom() {
+        let state = fresh();
+        seed_user(&state, 1_000).await;
+        let pk = seeded_table(&state, 2, 3, 1_000, 100).await;
+        drop_seat(&state, 2, &pk).await;
+        state.release_leave_locks(2, WALLET_LOWER, None, 1_000, 100).await.expect("释放");
+        assert_eq!(locked_of(&state).await, 0, "900 那截不能留在锁里");
+    }
+
+    /// (b) 的账实修复：历史漏解留下的残留锁定（两笔买入 2000，其中一桌从未
+    /// 解锁）。玩家离开最后一张桌后必须归零——不在座就不该有任何锁定。
+    #[tokio::test]
+    async fn sweeps_phantom_locks_once_the_player_is_unseated() {
+        let state = fresh();
+        seed_user(&state, 2_000).await;
+        let pk = seeded_table(&state, 4, 1, 1_000, 900).await;
+        drop_seat(&state, 4, &pk).await;
+        let released = state
+            .release_leave_locks(4, WALLET_LOWER, None, 1_000, 900)
+            .await
+            .expect("释放");
+        assert_eq!(released.1, 2_000, "本座 1000 + 幽灵 1000 全部归还");
+        assert_eq!(locked_of(&state).await, 0);
+    }
+
+    /// 同钱包还坐在别的桌：只放本桌这一截，别桌的持有必须留着。
+    #[tokio::test]
+    async fn releases_only_this_seat_when_still_seated_elsewhere() {
+        let state = fresh();
+        seed_user(&state, 1_300).await;
+        let leaving = seeded_table(&state, 5, 1, 1_000, 425).await;
+        // 另一张桌的座位（买入 300）继续持锁。
+        seeded_table(&state, 6, 1, 300, 300).await;
+        drop_seat(&state, 5, &leaving).await;
+        state.release_leave_locks(5, WALLET_LOWER, None, 1_000, 425).await.expect("释放");
+        assert_eq!(locked_of(&state).await, 300, "另一桌的 300 仍在锁内");
+    }
+
+    /// 被打空（stack 0）的座位同样释放整笔买入锁。
+    #[tokio::test]
+    async fn felted_seat_releases_full_buy_in() {
+        let state = fresh();
+        seed_user(&state, 800).await;
+        let pk = seeded_table(&state, 7, 2, 800, 0).await;
+        drop_seat(&state, 7, &pk).await;
+        state.release_leave_locks(7, WALLET_LOWER, None, 800, 0).await.expect("释放");
+        assert_eq!(locked_of(&state).await, 0, "破产离桌同样解锁");
+    }
+
+    /// 历史座位没有 buyin 记账 → 兜底按余码释放，且不误伤别的桌的持有
+    /// （而不是静默跳过）。
+    #[tokio::test]
+    async fn zero_buyin_falls_back_to_stack_and_keeps_other_seat_holding() {
+        let state = fresh();
+        seed_user(&state, 500).await;
+        let pk = seeded_table(&state, 8, 1, 0, 300).await;
+        seeded_table(&state, 9, 1, 200, 200).await;
+        drop_seat(&state, 8, &pk).await;
+        state.release_leave_locks(8, WALLET_LOWER, None, 0, 300).await.expect("兜底释放");
+        assert_eq!(locked_of(&state).await, 200, "只兜底解 300，另一桌的 200 仍在锁内");
+    }
+
+    /// 钱包对不上任何用户记录 → 明确报失败，不假装已解锁。
+    #[tokio::test]
+    async fn unknown_wallet_reports_failure_instead_of_silently_skipping() {
+        let state = fresh();
+        seed_user(&state, 1_000).await;
+        let released = state.release_leave_locks(10, "0xdeadbeef", None, 1_000, 100).await;
+        assert!(released.is_none(), "查不到用户必须报出来");
+        assert_eq!(locked_of(&state).await, 1_000, "别人的锁定额不受影响");
     }
 }

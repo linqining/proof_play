@@ -6,6 +6,7 @@ import {
   TABLE_JOINED,
   TABLE_LEFT,
   TABLE_UPDATED,
+  JOIN_TABLE,
   LEAVE_DEFERRED,
   SHUFFLE_NOTICE,
   SHUFFLE_SUBMIT,
@@ -39,6 +40,7 @@ import { observeServerSeq } from './actionSigning';
 import { useContentContext } from '../content/contentContext';
 import { useContext } from 'react';
 import authContext from '../auth/authContext';
+import { actionEventLine, tableEventLine } from '../../helpers/actionLabels';
 
 export interface UseGameSocketParams {
   socket: Socket | null;
@@ -117,6 +119,11 @@ export const useGameSocket = (params: UseGameSocketParams): void => {
   const lastShuffleNoticeRef = useRef<{ sig: string; at: number } | null>(null);
   // TABLE_UPDATED reconstruct fallback 去重：同一 reconstruct 轮（coefficient + pending 数）只补交一次。
   const reconstructFallbackKeyRef = useRef<string | null>(null);
+  // 重连补入房（见下方 socket.io 'reconnect' 监听）：句柄与去抖时间戳必须挂在
+  // 组件级 ref 上，才能在 effect 反复重跑之间共享——闭包内变量每个重复监听器
+  // 各持一份，等于既没摘掉旧监听也没去抖。
+  const rejoinHandlerRef = useRef<(() => void) | null>(null);
+  const lastRejoinRef = useRef(0);
 
   useEffect(() => {
     // pagehide 取代已废弃的 unload（ unload 在移动端/前进后退缓存下不可靠，
@@ -131,11 +138,52 @@ export const useGameSocket = (params: UseGameSocketParams): void => {
         reg: Date.now(),
         sid: (socket as unknown as { id?: string }).id ?? null,
       };
+      // 重连后补一次入房（2026-10-10 实机缺陷 #57）。
+      //
+      // 服务端进程重启会清空 socket.io 的房间成员，而 JOIN_TABLE 只在挂载时由
+      // useTableJoin 发一次。socket.io 自己会无限重连（WebsocketProvider 里
+      // reconnectionAttempts: Infinity），于是"连上了但不在房里"：一条 table 广播
+      // 都收不到，界面停在旧快照上，而且因为 socket.connected 为真，Play.tsx 的
+      // 断连遮罩也不出现。实机取证：可见标签页（visibilityState=visible）25 秒内
+      // 手牌号零推进，服务端同期已多跑数百手；手动重载立刻恢复并逐手对上 REST 的
+      // handId —— 所以缺的就是这一条 re-join，不是数据也不是推送。
+      //
+      // 用 manager 的 'reconnect'（只在重连成功时触发，首次 connect 不算）。
+      // 服务端 JOIN_TABLE 对已在房内的连接是幂等的（再 join + 回一条快照），
+      // 这条快照顺带把断连期间漏掉的状态一次补齐。
+      //
+      // 监听器必须先摘后装（2026-10-10 自查）：本 effect 会随 socket 身份变化
+      // 反复重跑，而 manager 上的 'reconnect' 不在它的清理列表里。实机日志证明
+      // 一次重连打了 59 条 "reconnected → re-joining table"——即 59 个历史监听器
+      // 各自 emit 一次 JOIN_TABLE。ref 留住上一个句柄并在注册前 off，同时把去抖
+      // 时间戳提到 ref 上（闭包内变量的话，每个重复监听器各有一份，等于没去抖）。
+      if (rejoinHandlerRef.current) {
+        socket.io.off('reconnect', rejoinHandlerRef.current);
+        rejoinHandlerRef.current = null;
+      }
+      const onReconnected = () => {
+        const tableId = currentTableRef.current?.id;
+        const now = Date.now();
+        if (tableId == null || now - lastRejoinRef.current < 3000) return;
+        lastRejoinRef.current = now;
+        logger.log('[socket] reconnected → re-joining table', { tableId });
+        socket.emit(JOIN_TABLE, { tableId, pkHex: pkHex ?? undefined });
+      };
+      socket.io.on('reconnect', onReconnected);
+      rejoinHandlerRef.current = onReconnected;
       // 围观者/重连者的房间状态同步（docs/design/SETTLEMENT_PRIVACY_PLAN.md 修复项）：
       // 公共牌、亮牌清理、winMessage 都以服务器 TABLE_UPDATED 为准补齐——
       // 仅靠事件流（COMMUNITY_REVEAL_RESULT 等）会让中途进桌的围观者看不到。
       const lastWinMessagesRef = { current: [] as string[] };
-      socket.on(TABLE_UPDATED, ({ table, message, from, readableCards, deckPlaintext }: TableUpdatedPayload) => {
+      // 结构化赢池事件与散文各存一份"保持显示"的快照：服务端在新一手开局时
+      // 同时清空两者，而界面要让结算结果停留到下一手开始，缺一边就会出现
+      // 「筹码条还在、文案没了」或反之的分叉。
+      const lastWinEventsRef = { current: undefined as unknown[] | undefined };
+      // 事件流去重键（见下方三条 key 的注释）。局部变量而非 ref：监听器随
+      // socket 重建，重连后第一条事件应当重新可见，所以状态天然归零。
+      let lastActionKey = '';
+      let lastMessageKey = '';
+      socket.on(TABLE_UPDATED, ({ table, message, from, readableCards, deckPlaintext, actionEvent, tableEvent }: TableUpdatedPayload) => {
         (window as unknown as Record<string, unknown>).__sockDebug = {
           ...(window as unknown as Record<string, unknown>).__sockDebug as object,
           tu: Date.now(),
@@ -147,6 +195,9 @@ export const useGameSocket = (params: UseGameSocketParams): void => {
           // 这里只做 dedup 重置——自己的底牌保留到下一手 SHUFFLE_NOTICE
           // 才清空，否则摊牌/结算画面上自己的牌会消失（2026-09-25 线上）。
           resetRevealDedup();
+          // 行动 seq 是**每手**从本手 action_log 起点计的，新一手会出现同名
+          // 事件键（a:3:1），不清就会把新一手的第一条动作吞掉。
+          lastActionKey = '';
         }
         // 注意：本手结束（handOver）不清自己的底牌——摊牌比牌阶段正是
         // 需要看牌的时刻（页脚英雄卡 + 牌型标注）；底牌在下一手开始时
@@ -168,9 +219,48 @@ export const useGameSocket = (params: UseGameSocketParams): void => {
         if (lastWinMessagesRef.current.length > 0 && !(winMsgs?.length)) {
           (table as { winMessages?: string[] }).winMessages = lastWinMessagesRef.current;
         }
+        // 结构化赢池事件与散文同步保持/清空（服务端两本账同源同时清零，
+        // 客户端也必须成对处理，否则座位金额与文案会各说各话）。
+        const winEvents = (table as { winEvents?: unknown[] }).winEvents;
+        const hasWinEvents = Array.isArray(winEvents) && winEvents.length > 0;
+        if (hasWinEvents) {
+          lastWinEventsRef.current = winEvents;
+        } else if (lastWinEventsRef.current?.length &&
+          table.roundState !== 'waiting' && table.roundState !== 'showdown') {
+          lastWinEventsRef.current = undefined;
+        }
+        if (lastWinEventsRef.current?.length && !hasWinEvents) {
+          (table as { winEvents?: unknown[] }).winEvents = lastWinEventsRef.current;
+        }
         setCurrentTable(table);
         logger.log("table updated:", table);
-        message && addMessage(message);
+        // 事件流文案：行动事件与桌况事件**各自一条键、各自去重**，散文只在
+        // 两者都缺时兜底。
+        //
+        // 为什么不能"三选一"（本行第一版就是这么写的，实机 2026-10-10 复验
+        // 失败）：一条 TABLE_UPDATED 可以**同时**带 actionEvent 和 tableEvent
+        // ——`broadcast_to_table` 每次都把本手最后一条动作塞进 action_event，
+        // 于是"有人进桌"那条广播里 actionEvent 是早就显示过的那条，按优先级
+        // 取它就等于把新事件整条吞掉（进桌行永远出不来）。
+        // 去重本身必须留：快照推送会把"最后一条动作"反复带出来。
+        if (actionEvent) {
+          const key = `a:${actionEvent.seat}:${actionEvent.seq}`;
+          if (key !== lastActionKey) {
+            addMessage(actionEventLine(actionEvent, getLocalizedString));
+            lastActionKey = key;
+          }
+        }
+        if (tableEvent) {
+          // 桌况事件**不需要去重**：它只出现在触发它的那一条广播里
+          // （actionEvent 则每条快照都从 action_log 末条重新带出来，必须去重）。
+          // 这里以前也拿"上一条"的键挡它，于是两个围观者连着进桌只显示一行。
+          addMessage(tableEventLine(tableEvent, getLocalizedString));
+        }
+        if (!actionEvent && !tableEvent && message) {
+          const key = `m:${message}`;
+          if (key !== lastMessageKey) addMessage(message);
+          lastMessageKey = key;
+        }
 
         // 重连单次快照：私人可读底牌随 TABLE_UPDATED 直达（错过
         // HAND_REVEAL_RESULT 即永久不可见，2026-09-08 线上），走同一

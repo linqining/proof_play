@@ -274,11 +274,18 @@ impl Table {
     pub fn rebuy_player(&mut self, seat_id: u32, amount: u64) {
         if let Some(seat) = self.local_seats.get_mut(&seat_id) {
             seat.stack += amount;
+            // buyin = 该座位累计买入额，同时是 `db.lock_chips` 累计锁定的额度
+            // （handlers 的 REBUY 分支按 amount 加锁）。离桌按 buyin 释放锁定，
+            // 所以续买必须把它记进来，否则续买那截会变成幽灵锁定。
+            seat.buyin += amount;
         }
     }
 
     pub fn stand_player_by_pk(&mut self, pk: &GamePkHex) {
         self.pk_to_seat.remove(pk);
+        // 离桌即丢密钥档案：登记只认在座座位，档案留着也无害，但必须与座位
+        // 同生命周期，否则玩家换 pk 重进时旧档案会被误用。
+        self.player_credentials.remove(pk);
         let mut seat_to_remove: Option<u32> = None;
         for (id, seat) in self.seats().iter() {
             if seat.player.as_ref().map_or(false, |p| &p.pk_hex == pk) {

@@ -565,6 +565,36 @@ mod seat_management {
         t.rebuy_player(1, 1000);
         assert_eq!(t.local_seats.get(&1).unwrap().stack, 1000);
     }
+
+    /// 被打空（stack==0）的座位在 `finish_showdown` 里被钉成 `sitting_out`
+    /// （lifecycle.rs:13-19），而手尾清理的谓词是 `stack == 0 || sitting_out`
+    /// （game_loop.rs:571-580）——**只补码不坐回照样被踢**。dev bot 的买入维护
+    /// （dev_bot.rs `maintain_buy_in`）两件一起做，这里钉住该组合的必要性。
+    #[test]
+    fn broke_seat_needs_rebuy_and_sit_in_to_stay_active() {
+        let mut t = make_table(30_606);
+        seat_fake(&mut t, 1, 0);
+        seat_fake(&mut t, 2, 1_000);
+        t.sit_out_felted_players();
+        assert!(t.local_seats.get(&1).unwrap().sitting_out, "felted 座位被钉 sitting_out");
+        assert_eq!(t.active_players().len(), 1, "sitting_out 不计入 active（开局人数门槛）");
+
+        // 手尾清理谓词等价类（stack==0 || sitting_out）
+        let evictable = |t: &Table| {
+            t.local_seats
+                .values()
+                .filter(|s| s.stack == 0 || s.sitting_out)
+                .count()
+        };
+        assert_eq!(evictable(&t), 1);
+
+        t.rebuy_player(1, 2_000);
+        assert_eq!(evictable(&t), 1, "补码不坐回仍被 sitting_out 命中");
+
+        t.local_seats.get_mut(&1).unwrap().sitting_out = false;
+        assert_eq!(evictable(&t), 0, "补码 + 坐回才真正保住座位");
+        assert_eq!(t.active_players().len(), 2, "重新计入 MIN_START_NUM 门槛");
+    }
 }
 
 // ============================================================
@@ -622,5 +652,103 @@ mod fold_win_and_splits {
         t.determine_winner_by_ids(200, &[3]);
         assert_eq!(t.local_seats.get(&3).unwrap().stack, 1200);
         assert_eq!(t.local_seats.get(&1).unwrap().stack, 1000);
+    }
+}
+
+// ============================================================
+// 审计流水：auto 标记 + street 标签（2026-10-09 验收缺陷 (c)）
+// ============================================================
+/// 动作行的两条口径：
+/// - `auto` = 服务端代打/代打窗口内的补发（真人按时落子为 false）；
+/// - `street` = **动作发生时**那条街，不是记账那一刻的 round_state——
+///   终局弃牌会在记账前把状态机推到 Waiting，旧实现因此把所有超时弃牌
+///   写成了 `"street":"Waiting"`。
+mod action_audit_rows {
+    use super::*;
+
+    /// 取最后一行展示流水（`summary.actions`）。
+    fn last_row(t: &Table) -> serde_json::Value {
+        t.summary.actions.last().cloned().unwrap_or(serde_json::Value::Null)
+    }
+
+    /// `record_action_at` 用调用方给的街，不受之后状态迁移影响。
+    #[test]
+    fn explicit_street_survives_the_hand_ending() {
+        let mut t = make_table(30_801);
+        seat_fake(&mut t, 1, 1000);
+        seat_fake(&mut t, 2, 1000);
+        t.transition_to(RoundState::PreFlop);
+        // 代打决策发生在翻前……
+        t.record_action_at(1, 7, "fold", 0, true, false, None, RoundState::PreFlop);
+        // ……落地时牌局已经终结（Waiting）。
+        t.transition_to(RoundState::Waiting);
+        assert_eq!(t.round_state(), RoundState::Waiting, "前置条件：记账点在迁移之后");
+        let row = last_row(&t);
+        assert_eq!(row["street"], serde_json::json!("PreFlop"), "街必须钉在动作发生时");
+        assert_eq!(row["auto"], serde_json::json!(true));
+        assert_eq!(row["action"], serde_json::json!("fold"));
+        // 审计链（#18）同源：auto 标记进 ActionLogEntry。
+        let entry = t.action_log.last().expect("action_log 有该条");
+        assert!(entry.auto, "ActionLogEntry.auto 与展示行同值");
+        assert_eq!(entry.seq, 7);
+    }
+
+    /// 硬超时（`check_betting_timeout`）的代打必须有审计行：旧实现只广播消息、
+    /// 不记账，服务端代打在流水里凭空消失。
+    #[test]
+    fn hard_timeout_fold_is_recorded_as_auto_on_its_street() {
+        let mut t = make_table(30_802);
+        seat_fake(&mut t, 1, 1000);
+        seat_fake(&mut t, 2, 1000);
+        t.transition_to(RoundState::PreFlop);
+        t.set_turn(Some(1));
+        // 回合锚点早已跑完 30s（无镜像 → handle_fold 被 fail-closed 拒绝，
+        // 走降级强吃 fold 分支）。
+        t.set_betting_started_at(now_ms().saturating_sub(60_000));
+        let before = t.summary.actions.len();
+        let res = t.check_betting_timeout(30).expect("超时代打返回结果");
+        assert!(res.message.contains("fold") || res.message.contains("forced fold"));
+        assert!(t.local_seats.get(&1).unwrap().folded, "代打必须弃牌");
+        assert_eq!(t.summary.actions.len(), before + 1, "代打必须留下一条审计行");
+        let row = last_row(&t);
+        assert_eq!(row["auto"], serde_json::json!(true), "服务端代打 auto:true");
+        assert_eq!(row["street"], serde_json::json!("PreFlop"), "不能写成 Waiting");
+        assert_eq!(row["action"], serde_json::json!("fold"));
+        assert_eq!(row["seat"], serde_json::json!(1));
+    }
+
+    /// 承诺离桌的弃牌（`fold_for_leave`）：真人意志 → auto:false，街取当下。
+    /// 非当前行动者 / 无镜像时必须降级强吃 fold，绝不能"只标坐观不弃牌"。
+    #[test]
+    fn fold_for_leave_folds_the_live_hand_and_marks_human_auto_false() {
+        let mut t = make_table(30_803);
+        let p1 = seat_fake(&mut t, 1, 900);
+        seat_fake(&mut t, 2, 1000);
+        t.transition_to(RoundState::PreFlop);
+        t.set_turn(Some(2)); // 离桌者此刻不是行动者
+        let seat_id = t.fold_for_leave(&p1).expect("活牌被弃掉");
+        assert_eq!(seat_id, 1);
+        let seat = t.local_seats.get(&1).unwrap();
+        assert!(seat.folded, "ghost seat 修复：离桌必须真弃牌");
+        assert_eq!(seat.stack, 900, "弃牌不动筹码（离桌不罚款）");
+        let row = last_row(&t);
+        assert_eq!(row["auto"], serde_json::json!(false), "玩家承诺弃牌不是代打");
+        assert_eq!(row["street"], serde_json::json!("PreFlop"));
+        // 幂等：已弃牌不再产生第二条 fold 行。
+        let rows = t.summary.actions.len();
+        assert_eq!(t.fold_for_leave(&p1), None, "已弃牌 → 无操作");
+        assert_eq!(t.summary.actions.len(), rows);
+    }
+
+    /// all-in（stack==0）的手不能弃：离桌必须放行，交给摊牌/边池。
+    #[test]
+    fn fold_for_leave_leaves_all_in_seats_alone() {
+        let mut t = make_table(30_804);
+        let p1 = seat_fake(&mut t, 1, 0);
+        seat_fake(&mut t, 2, 1000);
+        t.transition_to(RoundState::PreFlop);
+        t.set_turn(Some(2));
+        assert_eq!(t.fold_for_leave(&p1), None, "全下座位不弃");
+        assert!(t.summary.actions.is_empty(), "无操作即无审计行");
     }
 }

@@ -1,66 +1,68 @@
-import React from 'react';
+import React, { useContext } from 'react';
 import styled from 'styled-components';
+import contentContext from '../../../context/content/contentContext';
 import { Table } from '../../../types/game';
 
 /**
- * 五节点街段状态轨（design/table .rail）：翻前/翻牌/转牌/河牌/摊牌。
- * done=翡翠实心 / cur=琥珀实心（外圈光环）/ 待=空心。由 roundState + 公共牌数推导。
+ * 街段进度轨（方案 C 版）—— 设计稿 flow1-game-loop 的 PHASE_STEPS 玻璃药丸条：
+ * 翻前 / 翻牌 / 转牌 / 河牌 / 摊牌，由 roundState + 公共牌数推导。
+ *
+ * 配色纪律：当前街 = 冰蓝实底（主色），已过 = slate 文字，待 = 更淡 slate。
+ * 旧的「done = 翡翠实心」换掉了——绿色在本产品里只表示「已验证」，
+ * 阶段进度不是验证语义。
  */
 const Rail = styled.div`
-  display: flex;
-  align-items: flex-start;
-  padding-top: 3px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 8px;
+  border-radius: var(--pp-radius-full);
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(16px) saturate(1.15);
+  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.06);
 `;
 
-const Node = styled.div<{ $state: 'done' | 'cur' | 'todo' }>`
-  display: flex;
-  flex-direction: column;
+const Step = styled.span<{ $state: 'done' | 'cur' | 'todo' }>`
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  flex: none;
-  width: 64px;
+  gap: 5px;
+  border-radius: var(--pp-radius-full);
+  padding: 3px 10px;
+  font-family: var(--pp-font-heading);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  transition:
+    background-color var(--pp-dur-base) var(--pp-ease),
+    color var(--pp-dur-base) var(--pp-ease);
+  /* 当前街：实底 + 白字 + 前置圆点；已过 slate；待 = 更淡。形状 + 底色双通道，
+     不单靠颜色区分（读字即可判断进度）。 */
+  ${({ $state }) => {
+    if ($state === 'cur')
+      return `background: var(--pp-primary); color: #fff; font-weight: 600;`;
+    if ($state === 'done') return `color: var(--pp-ink-muted);`;
+    return `color: rgba(148, 163, 184, 0.85);`;
+  }}
   i {
-    width: 11px;
-    height: 11px;
-    border: 1.5px solid ${({ theme }) => theme.colors.borderMuted};
-    background: ${({ theme }) => theme.colors.lightestBg};
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
     display: block;
     flex: none;
-    border-radius: 2px;
-    box-shadow: ${({ $state, theme }) =>
-      $state === 'cur' ? `0 0 0 3px rgba(130, 85, 16, 0.18)` : 'none'};
-    ${({ $state, theme }) =>
-      $state === 'done'
-        ? `background: ${theme.colors.success}; border-color: ${theme.colors.success};`
-        : $state === 'cur'
-          ? `background: ${theme.colors.warning}; border-color: ${theme.colors.warning};`
-          : ''}
-  }
-  span {
-    font-family: ${({ theme }) => theme.fonts.fontFamilySerif};
-    font-size: 9.5px;
-    letter-spacing: 0.08em;
-    color: ${({ theme }) => theme.colors.softerText};
-    text-transform: uppercase;
-    text-align: center;
-    ${({ $state, theme }) =>
-      $state === 'done'
-        ? `color: ${theme.colors.success};`
-        : $state === 'cur'
-          ? `color: ${theme.colors.warning}; font-weight: 600;`
-          : ''}
+    background: currentColor;
+    opacity: ${({ $state }) => ($state === 'cur' ? 1 : 0.5)};
   }
 `;
 
-const Line = styled.div<{ $done: boolean }>`
-  flex: 1;
-  height: 1.5px;
-  background: ${({ $done, theme }) => ($done ? theme.colors.success : theme.colors.borderMuted)};
-  margin-top: 9px;
-  min-width: 8px;
-`;
-
-const STREETS = ['翻前', '翻牌', '转牌', '河牌', '摊牌'] as const;
+const STREET_KEYS = [
+  'game_rail_preflop',
+  'game_rail_flop',
+  'game_rail_turn',
+  'game_rail_river',
+  'game_rail_showdown',
+] as const;
 
 export function currentStreetIndex(table: Table): number {
   // reveal 子阶段与其下注街同节点；showdown* → 摊牌
@@ -75,19 +77,23 @@ export function currentStreetIndex(table: Table): number {
 }
 
 export const StreetRail: React.FC<{ table: Table }> = ({ table }) => {
+  const { getLocalizedString } = useContext(contentContext)!;
   const cur = currentStreetIndex(table);
   return (
-    <Rail aria-label="street rail">
-      {STREETS.map((label, i) => {
+    <Rail role="group" aria-label={getLocalizedString('game_rail_aria')}>
+      {STREET_KEYS.map((key, i) => {
+        const label = getLocalizedString(key);
         const state = i < cur ? 'done' : i === cur ? 'cur' : 'todo';
         return (
-          <React.Fragment key={label}>
-            {i > 0 && <Line $done={i <= cur} />}
-            <Node $state={state}>
-              <i />
-              <span>{label}</span>
-            </Node>
-          </React.Fragment>
+          <Step
+            key={key}
+            as="span"
+            $state={state}
+            aria-current={state === 'cur' ? 'step' : undefined}
+          >
+            <i aria-hidden="true" />
+            {label}
+          </Step>
         );
       })}
     </Rail>

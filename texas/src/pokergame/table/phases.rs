@@ -61,6 +61,32 @@ impl Table {
         // 初始化洗牌状态（对齐 Move start_preflop_shuffle + Rust 特有的玩家登记/清理）
         self.start_preflop_shuffle();
 
+        // no-deal 死循环闸（2026-10-09 线上桌 1：234 次 "no deal this hand,
+        // waits for next shuffle"）：座位上有 N 个人、本手洗牌参与者却是 0，
+        // 说明这些人全都没有可登记的密钥档案。继续开局只会是
+        // Waiting → PreFlop（无人可发）→ 计划 0 人 → abort → Waiting 的 6 秒一轮
+        // 空转，永不自愈。这里直接不开这手，留在 Waiting 等玩家重新入座
+        // （重新 join 会带档案回来）。
+        if self.mental_poker_game.players.len() < MIN_START_NUM as usize {
+            tracing::warn!(
+                "[start_hand] table {} has {} shuffle-eligible registered player(s) of {} seat(s) \
+                 — hand not started, waiting for re-join",
+                self.summary.id,
+                self.mental_poker_game.players.len(),
+                self.seats()
+                    .values()
+                    .filter(|s| s.player.is_some() && !s.sitting_out)
+                    .count()
+            );
+            self.shuffle_state.reset();
+            self.reveal_token_state.reset();
+            self.set_ready_at(0);
+            if self.round_state() != RoundState::Waiting {
+                self.transition_to(RoundState::Waiting);
+            }
+            return;
+        }
+
         // 推进洗牌流程（对齐 Move advance_shuffle）
         self.advance_shuffle();
     }
@@ -258,6 +284,8 @@ impl Table {
         self.set_pot(self.pot() + sb_amount + bb_amount);
         self.summary.call_amount = Some(self.summary.min_bet * 2);
         self.set_min_raise(self.summary.min_bet * 2); // = big_blind; minimum re-raise equals the big blind
+        // 注意：这里写进 meta 的是**座位号**（建桌时同名字段存的是金额）——
+        // 下发客户端的盲注金额请走 `Table::blind_amounts`，勿直接读这两个字段。
         self.set_small_blind(sb);
         self.set_big_blind(Some(bb));
 
@@ -529,12 +557,15 @@ impl Table {
             return;
         }
 
-        let player_pks = self
-            .mental_poker_game
-            .players
-            .keys()
-            .cloned()
-            .collect::<Vec<String>>();
+        // 换牌窗口的成员同样以镜像为准（原先取 mental_poker 全集：跨手残留
+        // 注册、已弃牌/坐出者都进了 pending，他们永不再交份额 → 换牌死局）。
+        let fallback = self.reveal_fallback_pks();
+        let player_pks: Vec<GamePkHex> = self
+            .reveal_window_pks(fallback)
+            .into_iter()
+            .filter(|pk| pk != redealt_player_pk)
+            .collect();
+        let player_pk_strs: Vec<String> = player_pks.iter().map(|p| p.0.clone()).collect();
         let mut player_assignments = HashMap::new();
 
         // 只需要为重新发牌的玩家收集 reveal token，其他玩家需要为新牌生成 token
@@ -546,7 +577,7 @@ impl Table {
                 .filter(|(slot, _)| redealt_indices.contains(slot))
                 .map(|(_, c)| c.encrypted_card.clone())
                 .collect();
-            for pk in &player_pks {
+            for pk in &player_pk_strs {
                 if pk == &**redealt_player_pk {
                     continue;
                 }
@@ -569,11 +600,7 @@ impl Table {
             last_notice_at: Some(std::time::Instant::now()),
             timeout_seconds: 45,
             completed_players: Vec::new(),
-            pending_players: player_pks
-                .iter()
-                .filter(|pk| *pk != &**redealt_player_pk)
-                .map(|pk| GamePkHex::new(pk.clone()))
-                .collect(),
+            pending_players: player_pks,
             player_assignments,
         };
 

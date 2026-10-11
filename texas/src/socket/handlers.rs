@@ -221,6 +221,14 @@ async fn validate_sit_down_request(
         Ok(pk) => pk,
         Err(e) => {
             tracing::warn!("[SIT_DOWN_V2] Invalid pk_hex: {}", e);
+            let _ = s.emit(
+                "error",
+                &serde_json::json!({
+                    "code": "INVALID_GAME_KEY",
+                    "msg": "牌局密钥无效，请刷新页面后重试",
+                    "detail": e.to_string(),
+                }),
+            );
             return None;
         }
     };
@@ -234,29 +242,52 @@ async fn validate_sit_down_request(
         Some(p) if p.id == user_id => p,
         Some(p) => {
             tracing::warn!("[SIT_DOWN_V2] Player id mismatch: socket_id={}, token_user_id={}, player_id={}", socket_id, user_id, p.id);
+            // 不静默：这条路径以前只 return None，客户端点「入座」永远没有任何反馈。
+            let _ = s.emit(
+                "error",
+                &serde_json::json!({
+                    "code": "SESSION_IDENTITY_MISMATCH",
+                    "msg": "该连接已绑定另一个账号，请刷新页面后重新登录",
+                    "detail": format!("socket={socket_id} token={}", p.id),
+                }),
+            );
             return None;
         }
+        // **JWT 有效但进程里没有这条用户行**（2026-10-10 实机：服务端重启
+        // 之后浏览器点入座，日志只有 `User not found in DB` 然后什么都不发
+        // 生——座位不填、无错误、无提示）。根因是用户表纯内存
+        // （`models::Database.users` 是 `HashMap`，不落盘），而 JWT 用固定
+        // HS256 secret 签名，重启后依然验得过：于是"已登录"和"库里有人"
+        // 在重启那一刻分叉了。
+        //
+        // 补行规则只有一份实现：`Database::session_user`（#46 这里曾内联
+        // 复制过一遍，已删——两处规则会漂移）。筹码权威本来就不在这张表里
+        // （`get_available_chips` 读链上 note 余额），表只多带一个
+        // `locked_chips` 计数，而重启后它确实归零，所以按已验签的 JWT
+        // claim 如实重建而不是伪造身份。非 `wallet:` 命名空间不补 → 显式报错。
         None => {
-            let db_user = state.db.find_user_by_id(&user_id).await;
-            match db_user {
-                Some(user) => {
-                    let bankroll = get_available_chips(&state, &user).await;
-                    let mut gs = state.state.write().await;
-                    let p = Player {
-                        socket_id: socket_id.clone(),
-                        id: user.id,
-                        name: user.name,
-                        bankroll,
-                        wallet_address: WalletAddress::new(user.address.clone()),
-                    };
-                    gs.players.insert(socket_id.clone(), p.clone());
-                    p
-                }
-                None => {
-                    tracing::warn!("[SIT_DOWN_V2] User not found in DB for user_id: {}", user_id);
-                    return None;
-                }
-            }
+            let Some(user) = state.db.session_user(&user_id).await else {
+                tracing::warn!("[SIT_DOWN_V2] User not found in DB for user_id: {user_id}");
+                let _ = s.emit(
+                    "error",
+                    &serde_json::json!({
+                        "code": "SESSION_NOT_FOUND",
+                        "msg": "会话已失效，请重新登录后再入座",
+                    }),
+                );
+                return None;
+            };
+            let bankroll = get_available_chips(&state, &user).await;
+            let mut gs = state.state.write().await;
+            let p = Player {
+                socket_id: socket_id.clone(),
+                id: user.id,
+                name: user.name,
+                bankroll,
+                wallet_address: WalletAddress::new(user.address.clone()),
+            };
+            gs.players.insert(socket_id.clone(), p.clone());
+            p
         }
     };
 
@@ -270,7 +301,7 @@ async fn validate_sit_down_request(
         .deposit_tx_hash
         .as_deref()
         .is_some_and(|h| !h.trim().is_empty());
-    let db_user = state.db.find_user_by_id(&player_id).await;
+    let db_user = state.db.session_user(&player_id).await;
     if let Some(ref user) = db_user {
         if !has_deposit_tx {
             let available = get_available_chips(&state, user).await;
@@ -424,12 +455,6 @@ async fn handle_stand_up_local(
     table_id: u32,
     socket_id: &str,
 ) {
-    // Verify LeaveProof and remove player
-    let player_id = {
-        let gs = state.state.read().await;
-        gs.players.get(socket_id).map(|p| p.id.clone())
-    };
-
     // 幂等检查：若玩家已不在 table.players 和 pk_to_seat 中，说明已被移除
     // （relayer 已同步 PlayerLeft 事件、或 reset_for_next_hand 清理、或重复 STAND_UP）。
     // 直接返回成功，避免 "Player not found" 警告。
@@ -458,20 +483,23 @@ async fn handle_stand_up_local(
     // 注：on-chain 模式已在上方提前 return，以下为 off-chain 模式的本地处理路径。
     // 持写锁块内禁止 await：state 是覆盖所有桌的全局单锁，跨 await 会冻结
     // 全服的 tick 与 socket handler。DB 退还筹码移到锁外执行，锁内只同步
-    // 收集待退还额度（必须在 remove_player 之前读取 seat.stack）。
-    let (stand_msg, need_clear, leave_proof_verified, chips_to_unlock) = {
+    // 收集待释放额度（必须在移除座位之前读取 seat.buyin / seat.stack）。
+    // 锁内只取**名字**，散文与结构化事件都在锁外构造：广播给客户端的是
+    // `tableEvent{kind:"left"}`，散文 `message` 只作日志/旧客户端兜底。
+    let (stand_name, need_clear, leave_proof_verified, leave_context) = {
         let mut gs = state.state.write().await;
         if let Some(table) = gs.tables.get_mut(&table_id) {
             let msg = table.find_player_by_pk(pk_hex)
                 .and_then(|seat| {
-                    seat.player.as_ref().map(|p| format!("{} left the table", p.name))
+                    seat.player.as_ref().map(|p| p.name.clone())
                 });
 
-            // Return chips before removing（锁内仅记录额度，锁外执行 DB await）
-            let chips_to_unlock = match (&player_id, table.find_player_by_pk(pk_hex)) {
-                (Some(pid), Some(seat)) => Some((pid.clone(), seat.stack as i64)),
-                _ => None,
-            };
+            // 待释放额度（锁内只读，锁外 await）：按座位买入额，不是余 stack。
+            let leave_context = table.find_player_by_pk(pk_hex).and_then(|seat| {
+                seat.player
+                    .as_ref()
+                    .map(|p| (p.wallet_address.0.clone(), seat.buyin as i64, seat.stack as i64))
+            });
 
             // Verify leave proof and remove player
             // off-chain 模式下 leave_round 可能为 None（例如客户端未生成 proof），
@@ -496,14 +524,29 @@ async fn handle_stand_up_local(
             };
 
             let clear = table.active_players().len() == 1;
-            (msg, clear, verified, chips_to_unlock)
+            (msg, clear, verified, leave_context)
         } else { (None, false, false, None) }
     };
-    if let Some((pid, stack)) = chips_to_unlock {
-        let _ = state.db.unlock_chips(&pid, stack).await;
+    // 座位已移除：释放该座位的买入锁（玩家在别的桌还坐着时只放这一桌那截）。
+    if let Some((wallet, buyin, stack)) = leave_context.as_ref() {
+        state
+            .release_leave_locks(table_id, wallet, Some(socket_id), *buyin, *stack)
+            .await;
+    } else {
+        tracing::warn!(
+            "[STAND_UP] table {table_id} pk {pk_hex}: no seat wallet resolved — buy-in lock NOT released"
+        );
     }
 
-    broadcast::broadcast_to_table(io, state, table_id, stand_msg.as_deref()).await;
+    let stand_msg = stand_name.as_ref().map(|n| format!("{n} left the table"));
+    broadcast::broadcast_to_table_with_event(
+        io,
+        state,
+        table_id,
+        stand_msg.as_deref(),
+        Some(table_event("left", stand_name.clone())),
+    )
+    .await;
 
     // ZK 可视化：leave 证明验证结果
     state.broadcast_crypto_event(
@@ -602,8 +645,10 @@ fn on_connect(socket: SocketRef, _io: SocketIo, _state: Arc<SocketState>) {
                 ids
             };
 
-            let db_user = state.db.find_user_by_id(&user_id).await;
-            if let Some(user) = db_user {
+            // 会话行缺失走 session_user（唯一的补行实现），重启后重连仍能
+            // 拿到 Player 行——否则这里 `if let Some` 直接落空，socket 上线
+            // 却没有任何玩家身份，后续所有按 socket 取人的处理都会 404。
+            if let Some(user) = state.db.session_user(&user_id).await {
                 let bankroll = get_available_chips(&state, &user).await;
                 let mut gs = state.state.write().await;
                 gs.players.insert(new_socket_id.clone(), Player {
@@ -663,7 +708,7 @@ fn on_connect(socket: SocketRef, _io: SocketIo, _state: Arc<SocketState>) {
         }
 
         if !is_reconnect {
-            let db_user = state.db.find_user_by_id(&claims.user.id).await;
+            let db_user = state.db.session_user(&claims.user.id).await;
             if let Some(user) = db_user {
                 // tracing::info!("on_connect FETCH_LOBBY_INFO: {} user={:?}", claims.user.id.clone(), user);
                 let bankroll = get_available_chips(&state, &user).await;
@@ -696,66 +741,63 @@ fn on_connect(socket: SocketRef, _io: SocketIo, _state: Arc<SocketState>) {
         // 上一手结算失败后进房即触发补偿）。
         tokio::spawn(crate::starknet::hooks::retry_pending_settlement(table_id));
         let socket_id = s.id.to_string();
-        // let join_msg = {
-        //     let mut gs = state.state.write().await;
-
-        //     let player_data = gs.players.get(&socket_id).map(|p| (p.clone(), truncate_name(&p.name, 12)));
-
-        //     if let Some(table) = gs.tables.get_mut(&table_id) {
-        //         if let Some((player_clone, player_name)) = player_data {
-        //             table.add_player(payload.pk_hex.clone(), player_clone.wallet_address.clone());
-        //             tracing::info!("add_player: {}", socket_id);
-        //             Some(format!("{} joined the table.", player_name))
-        //         } else { None }
-        //     } else { None }
-        // };
-
-        // let tables_info = state.get_current_tables().await;
-        // {
-        //     let gs = state.state.read().await;
-        //     if let Some(table) = gs.tables.get(&table_id) {
-        //         let wallet_addr = gs.players.get(&socket_id).map(|p| p.wallet_address.clone());
-        //         let table_view = wallet_addr.map(|wa| hide_opponent_cards(&table.to_client(), &wa));
-        //         if let Some(table_view) = table_view {
-        //             let _ = s.emit(actions::TABLE_JOINED, &TableUpdatePayload {
-        //                 table: table_view,
-        //                 message: join_msg.clone(),
-        //                 from: None,
-        //             });
-        //         }
-        //     }
-        // }
-        // let _ = io.emit(actions::TABLES_UPDATED, &tables_info).await;
+        // 进桌不注册 seats/players——注册发生在买入入座（SIT_DOWN_V2）；
+        // 这里只给加入者推「进桌回执 + 定制快照」，见 broadcast::join_table_push
+        // （TABLE_JOINED 的发射点，载荷 {table, message, from}）。
 
         let wallet = {
             let gs = state.state.write().await;
             gs.players.get(&socket_id).map(|p| p.wallet_address.clone()).unwrap_or_else(|| WalletAddress::new("".to_string()))
         };
 
-        broadcast::join_table_push(&io, &state, table_id, wallet).await;
+        let joined_wallet = wallet.0.clone();
+        broadcast::join_table_push(&io, &state, table_id, wallet, &socket_id).await;
         // 通知桌上所有已有玩家：新玩家加入后刷新各自的 table view
         // broadcast_to_table 会为每个玩家定制 view（hide_opponent_cards），
         // join_table_push 只发给新加入的 socket，已有玩家不会收到更新。
-        broadcast::broadcast_to_table(&io, &state, table_id, Some("player joined")).await;
+        //
+        // 加入者的显示名按座位钱包反查：进桌 ≠ 入座（围观者没有座位也没有
+        // players 注册），查不到就是 None —— 客户端会渲染「有人加入了牌桌」，
+        // 而不是留一个没有主语的句子。散文 "player joined" 继续下发，
+        // 但它既没有主语也不可本地化，只作日志与旧客户端兜底。
+        let joined_name = {
+            let gs = state.state.read().await;
+            gs.tables
+                .get(&table_id)
+                .and_then(|t| t.find_player_by_wallet(&joined_wallet))
+                .and_then(|s| s.player.as_ref().map(|p| p.name.clone()))
+        };
+        broadcast::broadcast_to_table_with_event(
+            &io,
+            &state,
+            table_id,
+            Some("player joined"),
+            Some(table_event("joined", joined_name)),
+        )
+        .await;
     });
 
     socket.on(actions::LEAVE_TABLE, async move |s: SocketRef, Data::<serde_json::Value>(payload_raw), io: SocketIo, State(state): State<Arc<SocketState>>| {
         let payload = parse_payload!(actions::LEAVE_TABLE, payload_raw, LeaveTablePayload);
         let socket_id = s.id.to_string();
         let table_id = payload.table_id;
-        let wallet_address = { state.state.read().await.players.get(&socket_id).map(|p| p.wallet_address.clone()) };
-        tracing::info!("leave_table: {} {} {:?}", payload.pk_hex, table_id, wallet_address);
+        tracing::info!("[LEAVE_TABLE] recv pk={} table={} socket={}", payload.pk_hex, table_id, socket_id);
+        // 玩家身份优先取在线映射；拿不到时**必须**回落到座位本身（手尾/离桌的
+        // 资金动作都以座位为锚）。此前只读 players[socket_id]，玩家导航离开或
+        // 重连换 sid 后这里就是 None，解锁整段被跳过（2026-10-09 实测：
+        // `leave_table: 051a… 1 None` 后 chipsAmount 三分钟不动）。
+        let wallet_from_session = { state.state.read().await.players.get(&socket_id).map(|p| p.wallet_address.clone()) };
         // Derive pk_hex: prefer client-provided value, fallback to wallet_address lookup
         let pk_hex: Option<GamePkHex> = {
             let gs = state.state.read().await;
             if payload.pk_hex.0.is_empty() {
                 // Client didn't provide pk_hex, lookup from table.players
-                wallet_address.as_ref().and_then(|wa| {
+                wallet_from_session.as_ref().and_then(|wa| {
                     gs.tables.get(&table_id).and_then(|t| t.get_pk_hex_by_wallet_address(&wa.0))
                 })
             } else {
                 // Verify client-provided pk_hex matches wallet_address
-                if let Some(ref wa) = wallet_address {
+                if let Some(ref wa) = wallet_from_session {
                     if let Some(table) = gs.tables.get(&table_id) {
                         if let Some(looked_up) = table.get_pk_hex_by_wallet_address(&wa.0) {
                             if looked_up != payload.pk_hex {
@@ -766,6 +808,22 @@ fn on_connect(socket: SocketRef, _io: SocketIo, _state: Arc<SocketState>) {
                 }
                 Some(payload.pk_hex.clone())
             }
+        };
+        // 会话映射缺失时用座位反查钱包（pk 已在牌桌上，是权威身份来源）。
+        let wallet_address = match wallet_from_session {
+            Some(wa) => Some(wa),
+            None => match pk_hex.as_ref() {
+                Some(pk) => {
+                    let wa = state.seat_wallet_by_pk(table_id, pk).await;
+                    if wa.is_some() {
+                        tracing::info!(
+                            "[LEAVE_TABLE] table {table_id}: socket {socket_id} not in session map, wallet resolved from seat {pk}"
+                        );
+                    }
+                    wa
+                }
+                None => None,
+            },
         };
 
         let (is_playing, player_name) = {
@@ -778,13 +836,28 @@ fn on_connect(socket: SocketRef, _io: SocketIo, _state: Arc<SocketState>) {
         };
 
         if is_playing {
-            tracing::info!("[LEAVE_TABLE] Table {}: {} is leaving while hand in progress, marking sitting_out", table_id, socket_id);
+            tracing::info!("[LEAVE_TABLE] Table {}: {} is leaving while hand in progress, folding + marking sitting_out", table_id, socket_id);
+            // 承诺离桌 = 当场弃掉这手。只标 sitting_out 会让座位掉进
+            // 「行动被 process_action 拒绝 + 代打被 check_betting_timeout 跳过」
+            // 的缝里，带着筹码继续被摊派底池（2026-10-09 ghost seat）。
+            if let Some(ref pk) = pk_hex {
+                state.fold_live_hand_for_leave(table_id, pk).await;
+            }
             if let Some(ref wallet_address) = wallet_address {
                 state.mark_player_sitting_out(table_id, wallet_address).await;
             }
+            let sitting_name = player_name.clone();
             let msg = player_name.map(|n| format!("{} is sitting out.", n));
-            broadcast::broadcast_to_table(&io, &state, table_id, msg.as_deref()).await;
-            // 通知客户端：手牌进行中，离开已延迟到手牌结束后再处理
+            broadcast::broadcast_to_table_with_event(
+                &io,
+                &state,
+                table_id,
+                msg.as_deref(),
+                Some(table_event("sitting_out", sitting_name)),
+            )
+            .await;
+            // 通知客户端：手牌进行中，座位移除与解锁延迟到手牌结束后再处理。
+            // 这条 ack 也是客户端「等确认再导航」的锚点（离桌不能 fire-and-forget）。
             let _ = s.emit(actions::LEAVE_DEFERRED, &LeaveDeferredPayload {
                 table_id,
                 reason: "hand_in_progress".to_string(),
@@ -793,21 +866,24 @@ fn on_connect(socket: SocketRef, _io: SocketIo, _state: Arc<SocketState>) {
         }
         s.leave(table_room_name(table_id));
 
-        let chips_update = {
+        // 离桌前要读的额度：座位买入锁（seat.buyin）与余 stack——移除后就没了。
+        // 身份同样从座位取（`players[socket_id]` 可能为 None）。
+        let leave_context = {
             let gs = state.state.read().await;
-            if let Some(table) = gs.tables.get(&table_id) {
-                pk_hex.as_ref().and_then(|pk| table.find_player_by_pk(pk))
-                    .and_then(|seat| {
-                        gs.players.get(&socket_id).map(|p| (p.id.clone(), seat.stack))
-                    })
-            } else { None }
+            let table = gs.tables.get(&table_id);
+            let seat = pk_hex.as_ref().and_then(|pk| table.and_then(|t| t.find_player_by_pk(pk)));
+            seat.map(|seat| {
+                let wallet = seat
+                    .player
+                    .as_ref()
+                    .map(|p| p.wallet_address.0.clone())
+                    .or_else(|| wallet_address.as_ref().map(|w| w.0.clone()))
+                    .unwrap_or_default();
+                (wallet, seat.buyin as i64, seat.stack as i64)
+            })
         };
 
-        if let Some((pid, stack)) = chips_update {
-            let _ = state.db.unlock_chips(&pid, stack as i64).await;
-        }
-
-        let (leave_msg, need_clear, last_hand_id) = {
+        let (leave_msg, leave_name, need_clear, last_hand_id) = {
             let mut guard = state.state.write().await;
             let gs = &mut *guard;
             let name = gs.players.get(&socket_id).map(|p| p.name.clone());
@@ -818,11 +894,32 @@ fn on_connect(socket: SocketRef, _io: SocketIo, _state: Arc<SocketState>) {
                 } else {
                     tracing::warn!("[LEAVE_TABLE] No pk_hex found for socket_id={}, cannot remove player", socket_id);
                 }
-                let msg = name.map(|n| format!("{n} left the table."));
+                let msg = name.as_ref().map(|n| format!("{n} left the table."));
                 let clear = table.active_players().len() == 1;
-                (msg, clear, table.current_hand_id)
-            } else { (None, false, 0) }
+                (msg, name, clear, table.current_hand_id)
+            } else { (None, None, false, 0) }
         };
+
+        // 释放该座位的买入锁（按 buyin 而非余 stack；socket 映射缺失也能解）。
+        if let Some((wallet, buyin, stack)) = leave_context.as_ref() {
+            if !wallet.is_empty() {
+                state
+                    .release_leave_locks(
+                        table_id,
+                        wallet,
+                        Some(&socket_id),
+                        *buyin,
+                        *stack,
+                    )
+                    .await;
+            } else {
+                tracing::warn!("[LEAVE_TABLE] table {table_id}: seat without wallet address — lock NOT released");
+            }
+        } else if pk_hex.is_none() {
+            tracing::warn!(
+                "[LEAVE_TABLE] table {table_id} socket {socket_id}: no seat resolved — nothing removed, nothing unlocked"
+            );
+        }
 
         let tables_info = state.get_current_tables().await;
         let players_info = state.get_current_players().await;
@@ -831,7 +928,14 @@ fn on_connect(socket: SocketRef, _io: SocketIo, _state: Arc<SocketState>) {
         let _ = s.emit(actions::TABLE_LEFT, &TableLeftPayload { tables: tables_info, table_id, reason: None });
 
         if let Some(msg) = &leave_msg {
-            broadcast::broadcast_to_table(&io, &state, table_id, Some(msg)).await;
+            broadcast::broadcast_to_table_with_event(
+                &io,
+                &state,
+                table_id,
+                Some(msg),
+                Some(table_event("left", leave_name.clone())),
+            )
+            .await;
         }
 
         // #33 离桌快解锁：不在其他桌 + 最后一手已结算 → 立即 force_unlock；
@@ -861,41 +965,35 @@ fn on_connect(socket: SocketRef, _io: SocketIo, _state: Arc<SocketState>) {
         // #16：兼容两种载荷（裸 tableId / 带 seq+sig 的对象）
         let simple = parse_payload!(actions::FOLD, payload_raw, SimpleActionPayload);
         let table_id = simple.table_id;
-        send_simple_action_signed(&s, &state, table_id, "fold", simple.seq, simple.sig).await;
+        send_simple_action_signed(&s, &state, table_id, "fold", None, simple.seq, simple.sig).await;
     });
 
     socket.on(actions::CHECK, async move |s: SocketRef, Data::<serde_json::Value>(payload_raw), _io: SocketIo, State(state): State<Arc<SocketState>>| {
         let simple = parse_payload!(actions::CHECK, payload_raw, SimpleActionPayload);
         let table_id = simple.table_id;
-        send_simple_action_signed(&s, &state, table_id, "check", simple.seq, simple.sig).await;
+        send_simple_action_signed(&s, &state, table_id, "check", None, simple.seq, simple.sig).await;
     });
 
     socket.on(actions::CALL, async move |s: SocketRef, Data::<serde_json::Value>(payload_raw), _io: SocketIo, State(state): State<Arc<SocketState>>| {
         let simple = parse_payload!(actions::CALL, payload_raw, SimpleActionPayload);
         let table_id = simple.table_id;
-        send_simple_action_signed(&s, &state, table_id, "call", simple.seq, simple.sig).await;
+        send_simple_action_signed(&s, &state, table_id, "call", None, simple.seq, simple.sig).await;
     });
 
     socket.on(actions::RAISE, async move |s: SocketRef, Data::<serde_json::Value>(payload_raw), _io: SocketIo, State(state): State<Arc<SocketState>>| {
         let payload = parse_payload!(actions::RAISE, payload_raw, RaisePayload);
-        let socket_id = s.id.to_string();
-        let pk_hex = {
-            let gs = state.state.read().await;
-            gs.players.get(&socket_id)
-                .and_then(|p| gs.tables.get(&payload.table_id).and_then(|t| t.get_pk_hex_by_wallet_address(&p.wallet_address.0)))
-        };
-        if let (Some(pk_hex), Some(sender)) = (pk_hex, state.get_action_sender(payload.table_id).await) {
-            let req = ActionRequest { pk_hex, action: "raise".to_string(), amount: Some(payload.amount), seq: payload.seq, sig: payload.sig.map(|s| crate::pokergame::actions::ActionSig { r_hex: s.r_hex, s_hex: s.s_hex }) };
-            if let Err(reason) = crate::socket::send_action_with_timeout(&sender, req).await {
-                let _ = s.emit("error", &serde_json::json!({
-                    "code": "GAME_LOOP_UNRESPONSIVE",
-                    "msg": "桌面无响应，请稍后重试",
-                    "detail": reason,
-                    "action": "raise",
-                    "table_id": payload.table_id
-                }));
-            }
-        }
+        // 与 fold/check/call 同一条出口：之前这里是复制版，pk 查不到或通道
+        // 为 None 时静默丢弃，且超时也没有 WARN。
+        send_simple_action_signed(
+            &s,
+            &state,
+            payload.table_id,
+            "raise",
+            Some(payload.amount),
+            payload.seq,
+            payload.sig,
+        )
+        .await;
     });
 
     socket.on(actions::TABLE_MESSAGE, async move |_s: SocketRef, Data::<serde_json::Value>(payload_raw), io: SocketIo, State(state): State<Arc<SocketState>>| {
@@ -922,6 +1020,8 @@ fn on_connect(socket: SocketRef, _io: SocketIo, _state: Arc<SocketState>) {
                 };
                 if let Some(table_view) = table_view {
                     let update = TableUpdatePayload {
+                            action_event: None,
+                            table_event: None,
                         table: table_view,
                         message: Some(payload.message.clone()),
                         from: Some(payload.from.clone()),
@@ -1039,17 +1139,31 @@ fn on_connect(socket: SocketRef, _io: SocketIo, _state: Arc<SocketState>) {
         // 3. Local mode: init seat and shuffle
         let player_id = player.id.clone();
         let player_name = truncate_name(&player.name, 12);
-        let result = state.join_player_and_shuffle(
-            payload.table_id,
-            player,
-            player_pk,
-            payload.pk_proof,
-            payload.mask_and_shuffle_round,
-            payload.seat_id,
-            payload.amount,
-        ).await;
+        // 逐桌入座串行：入座的 remask 轮是客户端按「它此刻看到的牌组」出的，
+        // 并发入座只对同一牌组/同一聚合钥出证——后提交者必被 InvalidRemaskProof
+        // 拒。提交排队处理，锁只覆盖提交段（广播在锁外，见下）。
+        let result = {
+            let join_lock = state.table_join_lock(payload.table_id).await;
+            let _join_guard = join_lock.lock().await;
+            state.join_player_and_shuffle(
+                payload.table_id,
+                player,
+                player_pk,
+                payload.pk_proof,
+                payload.mask_and_shuffle_round,
+                payload.seat_id,
+                payload.amount,
+            ).await
+        };
 
         // 4. Broadcast result
+        // 房间成员必须跟座位走：真人被服务端踢出过（洗牌/行动超时 →
+        // `cleanup_player_sockets` 里 `socket.leave(table_room)`）之后重新入座时，
+        // 客户端不会重发 JOIN_TABLE（它只在进页/换桌时发一次），于是**座位建好了
+        // 却收不到任何 TABLE_UPDATED**——玩家看着一张永远不动的牌桌，既没有行动钮
+        // 也没有空位可坐（2026-10-09 实机：入座后 `__sockDebug` 只有 reg/sid，
+        // 没有 tu，15 秒内一次推送都没收到）。join 幂等，重复调用无副作用。
+        s.join(table_room_name(payload.table_id));
         broadcast_sit_down(
             &io, &s, &state, payload.table_id, payload.seat_id, &payload.pk_hex,
             payload.amount, &player_id, &player_name, result,
@@ -1092,37 +1206,56 @@ fn on_connect(socket: SocketRef, _io: SocketIo, _state: Arc<SocketState>) {
         };
 
         if let Some(pid) = chips_deduct {
-            // E3 修复：检查余额（PokerVault 链上筹码 - locked_chips）
-            let db_user = state.db.find_user_by_id(&pid).await;
-            if let Some(ref user) = db_user {
-                let available = get_available_chips(&state, user).await;
-                if available < payload.amount as i64 {
-                    tracing::warn!(
-                        "[REBUY] Insufficient chips: user_id={}, available={}, required={}",
-                        pid,
-                        available,
-                        payload.amount
-                    );
-                    let _ = s.emit("error", &serde_json::json!({
-                        "code": "INSUFFICIENT_CHIPS",
-                        "msg": crate::pokergame::errors::user_message("INSUFFICIENT_CHIPS"),
-                        "detail": format!("available={available}, required={}", payload.amount)
-                    }));
-                    // 余额不足，回滚 rebuy_player 的座位状态变更
-                    let mut gs = state.state.write().await;
-                    if let Some(table) = gs.tables.get_mut(&payload.table_id) {
-                        // 简单回滚：从 seat stack 中减去刚加的 amount
-                        if let Some(seat) = table.local_seats.get_mut(&payload.seat_id) {
-                            seat.stack = seat.stack.saturating_sub(payload.amount);
-                        }
+            // E3 修复：检查余额（PokerVault 链上筹码 - locked_chips）。
+            // 拒绝理由算成一个值，让"余额不足"与"会话行取不到"共用同一条
+            // 回滚+广播出口。原来这里是 `if let Some(user)`——行缺失时**整段
+            // 余额检查被跳过**，筹码照样加进座位且一次都没拒绝，属于资金侧的
+            // fail-open；现在会话行统一走 `session_user`，取不到即显式拒绝。
+            let deny: Option<serde_json::Value> = match state.db.session_user(&pid).await {
+                Some(user) => {
+                    let available = get_available_chips(&state, &user).await;
+                    if available < payload.amount as i64 {
+                        tracing::warn!(
+                            "[REBUY] Insufficient chips: user_id={}, available={}, required={}",
+                            pid,
+                            available,
+                            payload.amount
+                        );
+                        Some(serde_json::json!({
+                            "code": "INSUFFICIENT_CHIPS",
+                            "msg": crate::pokergame::errors::user_message("INSUFFICIENT_CHIPS"),
+                            "detail": format!("available={available}, required={}", payload.amount)
+                        }))
+                    } else {
+                        None
                     }
-                    // 必须先释放写锁再广播：broadcast_to_table 内部会对同一
-                    // RwLock 取读锁，tokio RwLock 不可重入，持写锁广播会
-                    // 永久自锁且该桌写锁永不释放（实锤死锁点）。
-                    drop(gs);
-                    broadcast::broadcast_to_table(&io, &state, payload.table_id, None).await;
-                    return;
                 }
+                None => {
+                    tracing::warn!(
+                        "[REBUY] no session row for {pid} — re-buy refused (fail-closed)"
+                    );
+                    Some(serde_json::json!({
+                        "code": "SESSION_NOT_FOUND",
+                        "msg": "会话已失效，请重新登录后再补筹码",
+                    }))
+                }
+            };
+            if let Some(err) = deny {
+                let _ = s.emit("error", &err);
+                // 已扣的余额不足/身份不成立，回滚 rebuy_player 的座位状态变更
+                let mut gs = state.state.write().await;
+                if let Some(table) = gs.tables.get_mut(&payload.table_id) {
+                    // 简单回滚：从 seat stack 中减去刚加的 amount
+                    if let Some(seat) = table.local_seats.get_mut(&payload.seat_id) {
+                        seat.stack = seat.stack.saturating_sub(payload.amount);
+                    }
+                }
+                // 必须先释放写锁再广播：broadcast_to_table 内部会对同一
+                // RwLock 取读锁，tokio RwLock 不可重入，持写锁广播会
+                // 永久自锁且该桌写锁永不释放（实锤死锁点）。
+                drop(gs);
+                broadcast::broadcast_to_table(&io, &state, payload.table_id, None).await;
+                return;
             }
             // 锁定筹码（rebuy 时扣除可用余额）
             let _ = state.db.lock_chips(&pid, payload.amount as i64).await;
@@ -1160,21 +1293,36 @@ fn on_connect(socket: SocketRef, _io: SocketIo, _state: Arc<SocketState>) {
         };
 
         if is_playing {
-            tracing::info!("[STAND_UP] Table {}: {} standing up while hand in progress, marking sitting_out", table_id, socket_id);
+            tracing::info!("[STAND_UP] Table {}: {} standing up while hand in progress, folding + marking sitting_out", table_id, socket_id);
             {
+                // 钱包以座位为准（socket→player 映射可能已经不存在）。
                 let wallet_addr = {
                     let gs = state.state.read().await;
-                    gs.players.get(&socket_id).map(|p| p.wallet_address.clone())
+                    gs.players.get(&socket_id)
+                        .map(|p| p.wallet_address.clone())
+                        .or_else(|| gs.tables.get(&table_id).and_then(|t| t.players().get(&pk_hex).cloned()))
                 };
+                // 承诺站立即弃掉手里的活牌（与 LEAVE_TABLE 同一条路），否则
+                // sitting_out 座位既不行动也不弃牌，会被本手继续摊派底池。
+                state.fold_live_hand_for_leave(table_id, &pk_hex).await;
                 if let Some(wa) = wallet_addr {
                     state.mark_player_sitting_out(table_id, &wa).await;
                 }
             }
-            broadcast::broadcast_to_table(&io, &state, table_id, player_name.map(|n| format!("{} is sitting out.", n)).as_deref()).await;
+            let sitting_name = player_name.clone();
+            let msg = player_name.map(|n| format!("{} is sitting out.", n));
+            broadcast::broadcast_to_table_with_event(
+                &io,
+                &state,
+                table_id,
+                msg.as_deref(),
+                Some(table_event("sitting_out", sitting_name)),
+            )
+            .await;
             // 手牌进行中：不调用 handle_stand_up_on_chain（包括 folded 玩家，
             // 因为 leave_with_proof_verified 要求 round_state == Waiting，
             // 而 fold 不会提交 reveal tokens，链上交易会失败）。
-            // 仅 emit LEAVE_DEFERRED，让客户端展示"等待手牌结束"UI。
+            // 仅 emit LEAVE_DEFERRED（它同时是客户端等待导航的 ack）。
             let _ = s.emit(actions::LEAVE_DEFERRED, &LeaveDeferredPayload {
                 table_id,
                 reason: "hand_in_progress".to_string(),

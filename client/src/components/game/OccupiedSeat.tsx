@@ -21,7 +21,9 @@ interface StyledOccupiedSeatProps {
 const RING_RADIUS = 58;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
-/** 线性读数 + SVG 进度环：与真实剩余时间绑定（T-09 等宽读数，设计稿 T2/T3） */
+/** 线性读数 + SVG 进度环：与真实剩余时间绑定（等宽读数，方案 C 冰蓝语义）。
+ *  配色纪律：倒计时不是「验证通过」，因此这里禁用验证绿——
+ *  余量充足 = 冰蓝，紧张 = 琥珀，临界 = 危险红，并始终带 T-XX 数字读数。 */
 const TurnCountdown: React.FC<{ deadlineMs: number; totalMs: number }> = ({
   deadlineMs,
   totalMs,
@@ -37,17 +39,17 @@ const TurnCountdown: React.FC<{ deadlineMs: number; totalMs: number }> = ({
   const remaining = Math.max(deadlineMs - now, 0);
   const frac = Math.min(remaining / total, 1);
   const secs = Math.ceil(remaining / 1000);
-  const color = frac > 0.33 ? '#219653' : frac > 0.15 ? '#f39c12' : '#c0392b';
+  const color = frac > 0.33 ? '#3B82F6' : frac > 0.15 ? '#B45309' : '#DC2626';
 
   return (
-    <div className="circle-timer">
+    <div className="circle-timer" role="timer" aria-label={`行动剩余 ${secs} 秒`}>
       <svg width="130" height="130" viewBox="0 0 130 130">
         <circle
           cx="65"
           cy="65"
           r={RING_RADIUS}
           fill="none"
-          stroke="rgba(33, 150, 83, 0.25)"
+          stroke="rgba(203, 213, 225, 0.7)"
           strokeWidth="10"
         />
         <circle
@@ -57,6 +59,7 @@ const TurnCountdown: React.FC<{ deadlineMs: number; totalMs: number }> = ({
           fill="none"
           stroke={color}
           strokeWidth="10"
+          strokeLinecap="round"
           strokeDasharray={RING_CIRCUMFERENCE}
           strokeDashoffset={RING_CIRCUMFERENCE * (1 - frac)}
           transform="rotate(-90 65 65)"
@@ -65,12 +68,12 @@ const TurnCountdown: React.FC<{ deadlineMs: number; totalMs: number }> = ({
           x="65"
           y="74"
           textAnchor="middle"
-          fill="#fff"
-          stroke="rgba(0,0,0,0.55)"
+          fill="#0F172A"
+          stroke="rgba(255,255,255,0.85)"
           strokeWidth="3"
           style={{ paintOrder: 'stroke' }}
           fontSize="30"
-          fontFamily="'JetBrains Mono', ui-monospace, monospace"
+          fontFamily="'Sora', ui-monospace, monospace"
           fontWeight="700"
         >
           T-{String(Math.min(secs, 99)).padStart(2, '0')}
@@ -89,16 +92,30 @@ const StyledOccupiedSeat = styled(EmptySeat).withConfig({
   background-size: cover;
   background-repeat: no-repeat;
   padding: 0;
-  border: ${({ hasTurn }) => (hasTurn ? `none` : `5px solid #6297b5`)};
+  /* 在座 = 实线亮边；轮到我 = 冰蓝 3px 环 + 呼吸脉冲（形状 + 计时环双通道，不靠颜色单独表意） */
+  border: ${({ hasTurn }) =>
+    hasTurn ? '3px solid var(--pp-primary)' : '3px solid rgba(255, 255, 255, 0.8)'};
+  box-shadow: ${({ hasTurn }) =>
+    hasTurn
+      ? '0 0 0 4px rgba(59, 130, 246, 0.18), 0 8px 24px rgba(15, 23, 42, 0.14)'
+      : '0 6px 18px rgba(15, 23, 42, 0.1)'};
   transition:
-    border-color 0.3s ease,
-    transform 0.3s ease;
+    border-color var(--pp-dur-base) var(--pp-ease),
+    box-shadow var(--pp-dur-base) var(--pp-ease),
+    transform var(--pp-dur-base) var(--pp-ease);
   transform-origin: center center;
   -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
 
   &.hasTurn {
     animation: double-pulse 0.5s forwards;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    &.hasTurn {
+      animation: none;
+      transform: none;
+    }
   }
 
   .circle-timer {
@@ -125,7 +142,7 @@ const StyledOccupiedSeat = styled(EmptySeat).withConfig({
         top: 50%;
         left: 0;
         z-index: 15;
-        border: 10px solid #219653;
+        border: 10px solid var(--pp-primary);
         width: 120px;
         height: 120px;
         margin-left: -60px;

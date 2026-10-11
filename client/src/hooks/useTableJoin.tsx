@@ -31,6 +31,19 @@ interface UseTableJoinParams {
   getLocalizedString: (key: string) => string;
 }
 
+/** 无路由 state 时（直接打开 /play）回落的默认桌号。 */
+const DEFAULT_TABLE_ID = 1;
+
+/**
+ * 大厅「加入牌桌」通过 navigate('/play', { state: { tableId } }) 传桌号。
+ * state 可能是任意来源（手输 URL / 旧链接），只认正整数。
+ */
+function joinTableIdFromState(state: unknown): number {
+  const raw = (state as { tableId?: unknown } | null)?.tableId;
+  const id = typeof raw === 'number' ? raw : Number(raw);
+  return Number.isInteger(id) && id > 0 ? id : DEFAULT_TABLE_ID;
+}
+
 /**
  * Manages the table join lifecycle:
  * - Listens for RECEIVE_LOBBY_INFO to know when the server has registered the player
@@ -137,7 +150,10 @@ export const useTableJoin = ({
     }
 
     logger.log('[Play] lobby ready, emitting JOIN_TABLE');
-    joinTable(1, pkHex || '');
+    // 大厅「加入牌桌」把目标桌号放在路由 state 里（/play ← /lobby）；
+    // 直接进 /play（无 state）时保持旧行为，回落到 1 号桌。
+    const targetTableId = joinTableIdFromState(location.state);
+    joinTable(targetTableId, pkHex || '');
     setHasJoined(true);
     // 离桌触发已迁移至上方 useLocation 路由守卫（含 pagehide 兜底）：
     // cleanup 不再做业务动作，避免 StrictMode 伪卸载误发 LEAVE_TABLE。

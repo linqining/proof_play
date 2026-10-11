@@ -1,4 +1,4 @@
-import React, { useContext, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useState } from 'react';
 import styled from 'styled-components';
 import LogoWithText from '../logo/LogoWithText';
 import Logo from '../logo/LogoIcon';
@@ -12,6 +12,10 @@ import contentContext from '../../context/content/contentContext';
 import authContext from '../../context/auth/authContext';
 import { useGlobalContext } from '../../context/global/globalContext';
 import { STRK_DECIMALS } from '../../starknet/config';
+import { nativeCurrencySymbol, withSessionCurrency } from '../../helpers/sessionCurrency';
+import { isMonadSession, monadGetBalance } from '../../starknet/monadWallet';
+import { getStrkBalance } from '../../starknet/starknetGameActions';
+import { logger } from '../../helpers/logger';
 import ClaimRewardsModal from '../modals/ClaimRewardsModal';
 import WalletPill from './WalletPill';
 import AccountMenu from './AccountMenu';
@@ -41,28 +45,33 @@ const StyledNav = styled.nav`
      padding 都引用该令牌，改这里要同步改令牌。 */
   min-height: ${({ theme }) => theme.other.navHeight};
   box-sizing: border-box;
-  transition: background-color 0.4s ease;
-  background-color: ${({ theme }) => theme.colors.lightestBg};
-  border-bottom: 1px solid ${({ theme }) => theme.colors.borderSubtle};
+  /* 玻璃实验室：导航栏 = glass-strong 浮层（/play 不渲染本组件，
+     牌桌观感不受影响；令牌见 styles/Global.ts） */
+  background: var(--pp-glass-strong);
+  backdrop-filter: blur(24px) saturate(1.2);
+  -webkit-backdrop-filter: blur(24px) saturate(1.2);
+  border-bottom: 1px solid var(--pp-border);
+  color: var(--pp-ink);
 `;
 
 const StyledHamburgerButton = styled(HamburgerButton)`
   .hamburger-line {
-    background-color: ${({ theme }) => theme.colors.fontColorDark};
+    background-color: var(--pp-ink);
   }
 `;
 
-// 账簿还原（design/client C6）：主操作 = felt 实底方角，零渐变零浮起
+// 玻璃实验室：主操作 = 冰蓝实底（验证绿/资金金/Monad 紫都不用于通用强调）
 const LoginButton = styled(Button)`
-  background: ${({ theme }) => theme.colors.primaryCta};
-  color: #fffdf7;
-  border: none;
-  border-radius: ${({ theme }) => theme.radius.sm};
-  box-shadow: none;
+  background: var(--pp-primary);
+  color: #ffffff;
+  border: 1px solid var(--pp-primary-700);
+  border-radius: var(--pp-radius-md);
+  font-family: var(--pp-font-heading);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
   &:hover {
     transform: none;
-    background: ${({ theme }) => theme.colors.primaryCtaDarker};
-    box-shadow: none;
+    background: var(--pp-primary-700);
+    box-shadow: 0 4px 12px rgba(29, 78, 216, 0.2);
   }
 `;
 
@@ -88,16 +97,56 @@ const Navbar: React.FC<NavbarProps> = ({
 }) => {
   const { getLocalizedString } = useContext(contentContext)!;
   const { walletAddress } = useContext(authContext)!;
-  const { strkBalance } = useGlobalContext();
+  const { strkBalance, setStrkBalance } = useGlobalContext();
   const navigate = useNavigate();
   const [showClaim, setShowClaim] = useState(false);
 
-  // 余额统一由 useAuth 拉取并写入全局 strkBalance（此前 Navbar 重复拉过一次）
+  /**
+   * 胶囊显示的是**链上原生元币余额**（Monad 会话 = MON wei，其余会话 = 原生
+   * STRK），不是 chips——chips 是牌桌内口径，只在买入弹窗/座位卡出现，两个
+   * 口径塞进同一颗 pill 必然误导（2026-10-09 定的口径）。
+   *
+   * 之前这里只读全局 `strkBalance`，而写入方 `setStrkBalance` 在全仓**没有任
+   * 何调用点**（旧注释指向的"useAuth 统一拉取"并不存在），所以已登录也恒显
+   * 「—」。STRK_DECIMALS=18 与 MON 的小数位数一致，格式化可直接复用。
+   */
+  const refreshBalance = useCallback(async () => {
+    if (!walletAddress) {
+      setStrkBalance(null);
+      return;
+    }
+    try {
+      const wei = isMonadSession()
+        ? await monadGetBalance(walletAddress)
+        : await getStrkBalance(walletAddress);
+      setStrkBalance(BigInt(wei));
+    } catch (err) {
+      // 读不到就退回 null（胶囊显示「—」），绝不显示成 0 让用户以为钱没了。
+      logger.error('[Navbar] native balance fetch failed:', err);
+      setStrkBalance(null);
+    }
+  }, [walletAddress, setStrkBalance]);
+
+  useEffect(() => {
+    refreshBalance();
+  }, [refreshBalance]);
+
+  // 买入/出金都会改链上余额；回到前台补一次，免得胶囊停在旧值上骗人。
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refreshBalance();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [refreshBalance]);
+
   const strkDisplay = strkBalance === null ? null : formatStrk(strkBalance, 4);
   const strkFull = strkBalance === null ? '' : formatStrk(strkBalance, STRK_DECIMALS);
-  const balanceLabel = getLocalizedString('seat_strk-balance-label');
+  const balanceLabel = withSessionCurrency(getLocalizedString('seat_strk-balance-label'));
   const balanceTitle =
-    strkBalance === null ? balanceLabel : `${balanceLabel}: ${strkFull} STRK`;
+    strkBalance === null
+      ? balanceLabel
+      : `${balanceLabel}: ${strkFull} ${nativeCurrencySymbol()}`;
 
   const handleSignIn = () => {
     if (onSignIn) {
@@ -139,7 +188,7 @@ const Navbar: React.FC<NavbarProps> = ({
           <WalletPill
             balance={strkDisplay}
             balanceTitle={balanceTitle}
-            logoAlt={getLocalizedString('seat_strk-logo-alt')}
+            logoAlt={withSessionCurrency(getLocalizedString('seat_strk-logo-alt'))}
             claimLabel={getLocalizedString('navbar-claim_btn')}
             claimTitle={getLocalizedString('navbar-claim_tip')}
             hasClaimable={(chipsAmount ?? 0) > 0}

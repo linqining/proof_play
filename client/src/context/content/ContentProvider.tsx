@@ -16,6 +16,15 @@ interface ContentProviderProps {
   children: React.ReactNode;
 }
 
+/** 开发模式下每个缺失 key 只提示一次，避免每次渲染都刷 console。 */
+const missingKeyWarned = new Set<string>();
+const warnMissingOnce = (key: string, lang: string) => {
+  const id = `${lang}:${key}`;
+  if (missingKeyWarned.has(id)) return;
+  missingKeyWarned.add(id);
+  console.warn(`[i18n] "${key}" 缺 ${lang} 文案，已回落英文`);
+};
+
 const ContentProvider: React.FC<ContentProviderProps> = ({ children }) => {
   const { lang } = useLocaContext();
   const contentfulClient = useContentful();
@@ -82,20 +91,37 @@ const ContentProvider: React.FC<ContentProviderProps> = ({ children }) => {
     if (localizedStrings && localizedStrings[key]) {
       return localizedStrings[key];
     }
-    const localDict = localTranslations[lang] as unknown as Record<string, unknown> | undefined;
-    if (localDict) {
+    const walk = (dict: unknown): string | undefined => {
       const parts = key.split('.');
-      let cur: any = localDict;
+      let cur: any = dict;
       for (const p of parts) {
         if (cur && typeof cur === 'object' && p in cur) {
           cur = cur[p];
         } else {
-          cur = undefined;
-          break;
+          return undefined;
         }
       }
-      if (typeof cur === 'string') {
-        return cur;
+      return typeof cur === 'string' ? cur : undefined;
+    };
+    const localDict = localTranslations[lang] as unknown as Record<string, unknown> | undefined;
+    const hit = localDict ? walk(localDict) : undefined;
+    if (hit !== undefined) {
+      return hit;
+    }
+    // 缺 key 时**回落到英文**，而不是把内部键名印在界面上。
+    //
+    // 以前返回 `key` 本身：德语包比英语包少 172 条（首页/钱包/筹码凭证那批），
+    // 于是 de 用户在真实页面上看到的是 `homepage_hero-btn-join`、
+    // `game_rc_gross-pot` 这种串——不是"少个翻译"，是把实现细节当文案卖出去。
+    // 回落英文是可读的降级；同时开发模式下逐 key 提示一次，让缺口仍然可见
+    // （静默回落会掩盖问题，这条纪律和本仓库"认不出来的枚举原样回显"同源）。
+    if (lang !== 'en') {
+      const fallback = walk(localTranslations.en);
+      if (fallback !== undefined) {
+        if (import.meta.env.DEV) {
+          warnMissingOnce(key, lang);
+        }
+        return fallback;
       }
     }
     return key;

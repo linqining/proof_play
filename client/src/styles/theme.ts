@@ -67,6 +67,23 @@ export interface ThemeColors {
   successAlpha06: string;  // rgba(16,185,129,0.06)
   successAlpha12: string;  // rgba(16,185,129,0.12)
   successAlpha20: string;  // rgba(16,185,129,0.20)
+
+  // === ProofPlay 语义色（board.json 方案 C；与 Global.ts 的 --pp-* 同源）===
+  // 这三个槽位有语义纪律，禁止当装饰色用：
+  verification: string;        // #18A66A 只表「已验证 / 证明通过」
+  verificationStrong: string;  // #0E7A4E 验证绿的可读加深档（文字用）
+  verificationWash: string;    // rgba(24,166,106,.08) 验证绿浅底
+  fundsGold: string;           // #C9A227 只表真钱 / 筹码面额
+  fundsGoldStrong: string;     // #8A6D12 金字可读档
+  monad: string;               // #836EF9 仅 Monad 专属条带
+  // 玻璃拟态面（牌桌壳）
+  glass: string;               // rgba(255,255,255,0.72)
+  glassStrong: string;         // rgba(255,255,255,0.88)
+  glassBorder: string;         // rgba(255,255,255,0.65)
+  iceBlue: string;             // #3B82F6 = 主色（与 primaryCta 并存槽位，供牌桌直接引用）
+  iceBlueWash: string;         // rgba(59,130,246,.10)
+  leather: string;             // 台缘皮轨深档
+  leatherDark: string;         // 台缘皮轨最深档
   danger: string;          // #ef4444
   dangerStrong: string;    // #dc2626
   dangerLighter: string;   // hsl(0,100%,56%) — legacy
@@ -216,7 +233,14 @@ const up = (bp: number) => `@media (min-width: ${bp}px)`;
 const down = (bp: number) => `@media (max-width: ${bp - 1}px)`;
 
 // ============================================================================
-// 账簿 Ledger 主题（design/figma/tokens.json paper 逐字同源）。
+// 主题（stage 1 混合态）：
+//   · 令牌层（新）：board.json 方案 C「玻璃实验室」的牌桌令牌 ——
+//     Global.ts :root 的 --pp-* CSS 变量 + 下方 verification / fundsGold /
+//     monad / glass / iceBlue / leather 语义槽位。牌桌壳与工艺组件读这些。
+//   · legacy 槽位（旧·账簿）：primaryCta / surfaceGlass / radius 等仍保持
+//     paper 值，供大厅、首页等尚未迁移的界面继续消费；后续阶段再逐屏换值，
+//     避免 stage 1 把整站一起改色。
+//   · 字体例外：Sora/Inter 是全局排版令牌，两个栈一起换（不影响配色）。
 //
 // 映射原则：保持既有 Theme 接口形状（全部存量 styled-components 零改动编译），
 // 把牌桌稿/客户端稿的账簿令牌映射到语义槽位：
@@ -289,6 +313,20 @@ const theme: Theme = {
     successAlpha06: 'rgba(11, 107, 69, 0.06)',
     successAlpha12: '#e6efe8',
     successAlpha20: 'rgba(11, 107, 69, 0.20)',
+    // ProofPlay 语义色（board.json C：验证绿 / 资金金 / Monad 紫 + 玻璃面）
+    verification: '#18A66A',
+    verificationStrong: '#0E7A4E',
+    verificationWash: 'rgba(24, 166, 106, 0.08)',
+    fundsGold: '#C9A227',
+    fundsGoldStrong: '#8A6D12',
+    monad: '#836EF9',
+    glass: 'rgba(255, 255, 255, 0.72)',
+    glassStrong: 'rgba(255, 255, 255, 0.88)',
+    glassBorder: 'rgba(255, 255, 255, 0.65)',
+    iceBlue: '#3B82F6',
+    iceBlueWash: 'rgba(59, 130, 246, 0.10)',
+    leather: '#334155',
+    leatherDark: '#0F172A',
     danger: '#a83226',
     dangerStrong: '#8f2a20',
     dangerLighter: '#c4473a',
@@ -322,10 +360,12 @@ const theme: Theme = {
     tooltipBg: '#14130f',
     tooltipText: '#f5f2ea',
   },
-  // Fonts（零 webfont：system-ui 栈；等宽走 fontMono）
+  // Fonts（令牌层：Sora 标题 / Inter 正文，board.json typography）
+  // 槽位名沿用 legacy：fontFamilySerif = 标题/数字位（现指向 Sora），
+  // fontFamilySansSerif = 正文位（现指向 Inter），存量组件零改动即可换字面。
   fonts: {
-    fontFamilySerif: "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', Roboto, Arial, sans-serif",
-    fontFamilySansSerif: "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', Roboto, Arial, sans-serif",
+    fontFamilySerif: "'Sora', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', Roboto, sans-serif",
+    fontFamilySansSerif: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', Roboto, Arial, sans-serif",
     // Use clamp() so portrait phones don't blow up H1
     fontLineHeight: '1.55',
     fontSizeRoot: '1em',

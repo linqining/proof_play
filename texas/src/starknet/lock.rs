@@ -23,10 +23,38 @@ fn vault_address() -> Result<Felt, String> {
     parse_felt(&addr).ok_or_else(|| format!("vault address invalid: {addr}"))
 }
 
+/// 本会话是否存在**链上** vault 在局锁。
+///
+/// 只有配了 vault 地址的 Starknet 桌面才有 `vault.lock` / `force_unlock` 这层
+/// 锁定。monad / appchain 会话（`TEXAS_APPCHAIN_PROVIDER=monad` 这类）没有
+/// PokerVault：资金权威是 appchain note 余额 + 服务端 `locked_chips`
+/// （离桌解锁走 `socket::SocketState::release_leave_locks`），链上根本没有锁
+/// 可解。这条判定让"不适用"安静跳过，而不是把正常的 note 记账模式刷成
+/// `leave release skipped … vault address not configured` 的告警
+///（2026-10-09 实测：每次离桌都打一条 WARN，看起来像解锁失败，实际解锁
+/// 责任在另一本账上）。
+fn onchain_vault_lock_active() -> bool {
+    vault_address().is_ok()
+}
+
+/// note 记账模式下的跳过说明（info 一次，便于日志里核对"这桌没有链上锁"）。
+fn note_mode_skip(what: &str, who: &str) {
+    tracing::info!(
+        "[in-hand-lock] {what} skipped for {who}: no on-chain vault (appchain/note ledger mode) — \
+         lock authority is the note balance + server-side locked_chips"
+    );
+}
+
 /// 玩家入座成功后锁定买入筹码（owner-gated）。异步尽力而为：
 /// 失败仅告警——锁定缺失的代价是 #33 逃单窗口重新打开，日志必须显眼。
 pub async fn lock_player_chips(player_address: &str, chips: i64) {
     if chips <= 0 {
+        return;
+    }
+    if !onchain_vault_lock_active() {
+        // 无链上 vault：买入锁已由 `db.lock_chips` 在服务端记账（note 模式），
+        // 这里没有可锁的对象。
+        note_mode_skip("buy-in lock", player_address);
         return;
     }
     let Some(wei) = (chips as i128)
@@ -49,6 +77,11 @@ pub async fn lock_player_chips(player_address: &str, chips: i64) {
 /// 从未锁定的玩家（历史买入）会因 "No active session" 失败——仅告警。
 /// nonce 竞争重试统一在 invoke_vault 内处理。
 pub async fn refresh_player_session(player_address: &str) {
+    if !onchain_vault_lock_active() {
+        // note 记账模式没有链上 session 时钟可续（买入锁本来就没上链）。
+        note_mode_skip("session refresh", player_address);
+        return;
+    }
     match invoke_vault(player_address, "refresh_session", vec![]).await {
         Ok(tx) => tracing::debug!("[in-hand-lock] session refreshed for {player_address}, tx={tx:#x}"),
         Err(e) => tracing::warn!("[in-hand-lock] session refresh failed for {player_address}: {e}"),
@@ -199,12 +232,16 @@ pub async fn schedule_leave_release(wallet: &str, last_hand_id: u32, hand_settle
 
 /// 全量释放玩家锁（force_unlock）：仅在"已离桌且最后一手已结算"或
 /// "桌台关闭、在座玩家集体离场"时调用。
+///
+/// 只有存在链上 vault 锁的会话才需要这一步；note 记账模式（monad/appchain）
+/// 的离桌解锁发生在服务端账本（`SocketState::release_leave_locks` →
+/// `db.unlock_chips`），这里安静跳过即可——不是失败。
 pub(crate) async fn release_player_lock(wallet: &str) {
     let Some(chain) = super::chain() else { return };
     let vault = match vault_address() {
         Ok(v) => v,
-        Err(e) => {
-            tracing::warn!("[in-hand-lock] leave release skipped for {wallet}: {e}");
+        Err(_) => {
+            note_mode_skip("leave release", wallet);
             return;
         }
     };

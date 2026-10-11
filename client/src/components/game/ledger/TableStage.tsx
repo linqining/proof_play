@@ -17,6 +17,7 @@ import styled from 'styled-components';
 const DESIGN_W = 1600;
 const DESIGN_H = 900;
 
+/* 舞台底：冰蓝 aurora（设计稿 bg-aurora）——牌桌壳的环境层，非品牌光晕 */
 const Backdrop = styled.div`
   position: fixed;
   inset: 0;
@@ -24,7 +25,11 @@ const Backdrop = styled.div`
   display: flex;
   align-items: center;
   justify-content: center;
-  background: ${({ theme }) => theme.colors.lightBg};
+  background:
+    radial-gradient(900px 480px at 12% -8%, rgba(59, 130, 246, 0.14), transparent 60%),
+    radial-gradient(760px 420px at 88% 4%, rgba(147, 197, 253, 0.16), transparent 62%),
+    radial-gradient(680px 520px at 78% 96%, rgba(203, 213, 225, 0.22), transparent 60%),
+    var(--pp-neutral-50, #f8fafc);
 `;
 
 const Stage = styled.div<{ $scale: number }>`

@@ -14,8 +14,23 @@
 //!
 //! 启用：`TEXAS_APPCHAIN_PROVIDER=monad`。
 //!
-//! 未实现面：`pay_withdrawal`（出金方向需要 EVM 交易签名——留待 EVM txmgr
-//! 一起接线，本片只做买入闭环，调用即显式报错而非静默）。
+//! 出金腿（[`VaultProvider::pay_withdrawal`]，`MONAD_PAYOUT_MODE`）：
+//! - `real`——运营方解锁 EOA（`MONAD_PAYOUT_OPERATOR`，缺省回落
+//!   `STARKNET_OPERATOR_ADDRESS`）经 `eth_sendTransaction` 调 L1Bridge
+//!   `payoutNative(to, amount)`，等回执并核对 `status == 0x1`，返回真实
+//!   交易哈希；任何失败一律报错（托管队列有界重试），绝不降级成假交易。
+//!   L1Bridge 的支付口是 `onlyOutbox`（生产 = L1Outbox 持 Merkle 证明），
+//!   本地 devnet 上 outbox 未接线时，**仅当 RPC 是回环地址且 operator 正是
+//!   bridge authority** 才代接一次 `setOutbox(operator)`（一次性、不可逆，
+//!   公网测试网绝不代接）。
+//! - `simulate`（`auto` 的降级面）——不碰链，返回带 [`SIM_TX_DOMAIN`] 域
+//!   标签的合成哈希；[`is_simulated_tx`] 让打款执行器把该笔记成 simulated，
+//!   出金 REST 与日志据此明示"托管账已付、链上未动"。
+//! - `auto`（缺省）——配置齐备走 real；**配置不足**（无 operator / 非本地
+//!   链且 outbox 未接线）降级 simulate 并 `warn`；**执行失败**（revert、
+//!   储备不足、RPC 故障）仍按 real 报错，提现留在托管队列重试。
+
+use std::time::{Duration, Instant};
 
 use sha3::digest::Digest;
 
@@ -27,6 +42,89 @@ fn deposit_topic0() -> [u8; 32] {
     let mut h = sha3::Keccak256::new();
     h.update(b"DepositInitiated(uint256,address,address,uint256)");
     h.finalize().into()
+}
+
+/// EVM 选择子：`keccak256(signature)[0..4]`（与 foundry 工件
+/// `methodIdentifiers` 同值——单测 [`tests::payout_selectors_match_artifact`]
+/// 钉死，杜绝手抄 selector 的老问题：2026-10 实测存款 selector 为
+/// `0x33bb7f91`，naive keccak 猜错过一次，故一律由签名串派生）。
+fn selector(signature: &str) -> [u8; 4] {
+    let h = sha3::Keccak256::digest(signature.as_bytes());
+    let mut s = [0u8; 4];
+    s.copy_from_slice(&h[..4]);
+    s
+}
+
+/// 打款/接线调用的签名串（唯一事实源，selector 由 [`selector`] 派生）。
+const SIG_PAYOUT_NATIVE: &str = "payoutNative(address,uint256)";
+const SIG_SET_OUTBOX: &str = "setOutbox(address)";
+const SIG_OUTBOX: &str = "outbox()";
+const SIG_AUTHORITY: &str = "authority()";
+
+/// 模拟打款哈希的域标签（前 8 字节 `"SIMULAT1"`）。
+///
+/// 合成哈希**不能**也不会被当成交易哈希查到——[`is_simulated_tx`] 是执行器
+/// 与出金 REST 读侧的判别入口（`VaultProvider::payout_is_simulated`）。
+pub const SIM_TX_DOMAIN: &[u8] = b"texas-appchain.monad-payout.simulated.v1";
+const SIM_TX_TAG: [u8; 8] = *b"SIMULAT1";
+
+/// 模拟打款的合成 tx 哈希（域分离自 request_id：同一请求恒得同一标识，
+/// 可当关联号用，但它不是交易）。
+#[must_use]
+pub fn simulated_tx_hash(request_id: &[u8; 32]) -> [u8; 32] {
+    let mut tx = poker_appchain::keys::blake2s32(&[SIM_TX_DOMAIN, request_id]);
+    tx[..SIM_TX_TAG.len()].copy_from_slice(&SIM_TX_TAG);
+    tx
+}
+
+/// tx 哈希是否为 [`simulated_tx_hash`] 产物（即：账本记付、链上未动）。
+#[must_use]
+pub fn is_simulated_tx(tx_hash: &[u8; 32]) -> bool {
+    tx_hash.len() == 32 && tx_hash[..SIM_TX_TAG.len()] == SIM_TX_TAG
+}
+
+/// 出金打款形态（`MONAD_PAYOUT_MODE`，缺省 `auto`）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PayoutMode {
+    /// 真实本地链打款（anvil 解锁账户代签）。失败即报错，不降级。
+    Real,
+    /// 只推进托管账状态机，链上零交易；读侧标注 simulated。
+    Simulate,
+    /// 配置齐备 → Real；配置不足 → Simulate + warn；执行失败 → 报错。
+    Auto,
+}
+
+impl PayoutMode {
+    /// 大小写不敏感解析；未知值回落 `auto`（缺省语义，不静默变严/变松）。
+    #[must_use]
+    pub fn parse(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "real" | "onchain" | "on_chain" => Self::Real,
+            "simulate" | "mock" | "off" | "none" => Self::Simulate,
+            _ => Self::Auto,
+        }
+    }
+
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Real => "real",
+            Self::Simulate => "simulate",
+            Self::Auto => "auto",
+        }
+    }
+}
+
+/// RPC 地址是否回环（本地 devnet）。只有回环链才允许代接 outbox——
+/// 公网测试网/主网的合约配置绝不由服务端写。
+#[must_use]
+pub fn is_loopback_rpc(rpc_url: &str) -> bool {
+    let rest = rpc_url
+        .trim()
+        .trim_start_matches("http://")
+        .trim_start_matches("https://");
+    let host = rest.split([':', '/']).next().unwrap_or(rest).trim_matches('"');
+    host == "localhost" || host == "127.0.0.1" || host == "::1" || host.starts_with("127.")
 }
 
 /// EVM 地址 hex（0x 前缀，大小写不限）→ 20 字节。
@@ -74,6 +172,51 @@ pub struct MonadVaultProvider {
     from_block: u64,
     source_chain: u64,
     http: reqwest::Client,
+    /// 出金打款形态（`MONAD_PAYOUT_MODE`）。
+    payout_mode: PayoutMode,
+    /// 打款发起账户（解锁 EOA；`MONAD_PAYOUT_OPERATOR` → 回落
+    /// `STARKNET_OPERATOR_ADDRESS`）；None = 无法发起真实打款。
+    payout_operator: Option<[u8; 20]>,
+    /// 链重置告警去重：记录最近一次已告警的链头，避免同一停滞游标每 2s 刷屏。
+    rewind_warned_head: std::sync::atomic::AtomicU64,
+}
+
+/// 游标越过链头超过这个块数，就不再是「刚处理完最新一块」的正常领先（那种只有
+/// 1 块），也不是普通 reorg（anvil/devnet 深度为 0，主网远小于此），而是**链被
+/// 重置或换链**。2026-10-09 本地实测：anvil 重启后链头从 150+ 回到 1，游标永远
+/// 领先 → 新的 `depositNative` 存款**永远不会被扫到**，买入流程无声卡死。
+/// 检测到就退回 `from_block` 重扫；重复事件由 sequencer 的 `deposit_id`
+/// （tx_hash + event_index）幂等层丢弃、只推游标，因此重扫不会双铸。
+const CHAIN_RESET_MARGIN: u64 = 64;
+
+/// 存款扫描起点决策（纯函数，便于单测）。
+///
+/// 返回 `Some((起点, 是否链重置))`；`None` = 本轮无事可做（游标已追平链头）。
+fn deposit_scan_start(from_block: u64, cursor: u64, latest: u64) -> Option<(u64, bool)> {
+    if cursor.saturating_sub(latest) > CHAIN_RESET_MARGIN {
+        return Some((from_block, true));
+    }
+    let nominal = from_block.max(cursor);
+    if nominal > latest {
+        None
+    } else {
+        Some((nominal, false))
+    }
+}
+
+/// 打款失败分类：`Config` = 配置/接线不足（`auto` 可降级 simulate），
+/// `Chain` = 真实执行失败（revert/储备不足/RPC 故障——一律上抛重试）。
+enum PayoutFail {
+    Config(String),
+    Chain(String),
+}
+
+impl From<PayoutFail> for String {
+    fn from(e: PayoutFail) -> Self {
+        match e {
+            PayoutFail::Config(m) | PayoutFail::Chain(m) => m,
+        }
+    }
 }
 
 impl MonadVaultProvider {
@@ -96,12 +239,30 @@ impl MonadVaultProvider {
             .timeout(std::time::Duration::from_secs(15))
             .build()
             .map_err(|e| format!("http client: {e}"))?;
+        let payout_mode = PayoutMode::parse(
+            &std::env::var("MONAD_PAYOUT_MODE").unwrap_or_else(|_| "auto".to_string()),
+        );
+        // 打款账户：出金专用 env 优先，回落既有的运营方地址（.env.smoke 里
+        // 就是 anvil 预置解锁账户 #0）。
+        let payout_operator = std::env::var("MONAD_PAYOUT_OPERATOR")
+            .or_else(|_| std::env::var("STARKNET_OPERATOR_ADDRESS"))
+            .ok()
+            .and_then(|s| parse_address(&s));
+        if payout_mode != PayoutMode::Simulate && payout_operator.is_none() {
+            tracing::warn!(
+                "[monad-payout] no payout operator EOA (MONAD_PAYOUT_OPERATOR / STARKNET_OPERATOR_ADDRESS) — \
+                 money-out payouts will be marked SIMULATED (ledger only, no on-chain tx)"
+            );
+        }
         Ok(Self {
             rpc_url,
             bridge,
             from_block,
             source_chain: 0,
             http,
+            payout_mode,
+            payout_operator,
+            rewind_warned_head: std::sync::atomic::AtomicU64::new(u64::MAX),
         })
     }
 
@@ -112,6 +273,12 @@ impl MonadVaultProvider {
 
     pub fn bridge_for_log(&self) -> [u8; 20] {
         self.bridge
+    }
+
+    /// 出金腿配置（观测/REST 文案用）。
+    #[must_use]
+    pub fn payout_mode_for_log(&self) -> &'static str {
+        self.payout_mode.as_str()
     }
 
     /// 同步 JSON-RPC POST（VaultProvider 为同步 trait；与 StarknetVaultProvider
@@ -195,21 +362,254 @@ impl MonadVaultProvider {
     }
 }
 
+// ===== 出金腿（pay_withdrawal 的实现体）=====
+
+impl MonadVaultProvider {
+    /// felt 形态收款地址（32B 大端，EVM 地址高 12 字节为零）→ 20 字节。
+    fn evm_recipient(payout_address: &[u8; 32]) -> Result<[u8; 20], String> {
+        if payout_address[..12].iter().any(|&b| b != 0) {
+            return Err(format!(
+                "payout address 0x{} is not an EVM address (12 leading bytes must be zero)",
+                hex::encode(payout_address)
+            ));
+        }
+        Ok(payout_address[12..].try_into().expect("20 bytes"))
+    }
+
+    /// address → ABI 字（32B 左补零）。
+    fn word_address(addr: &[u8; 20]) -> [u8; 32] {
+        let mut w = [0u8; 32];
+        w[12..].copy_from_slice(addr);
+        w
+    }
+
+    /// u64 → ABI 字（32B 左补零）。
+    fn word_u64(v: u64) -> [u8; 32] {
+        let mut w = [0u8; 32];
+        w[24..].copy_from_slice(&v.to_be_bytes());
+        w
+    }
+
+    /// 静态参数 calldata：selector ‖ 每个 32B 字（address/uint256 都是
+    /// 单字内联编码，无 offset 头表）。
+    fn encode_call(sel: [u8; 4], args: &[[u8; 32]]) -> String {
+        let mut out = format!("0x{}", hex::encode(sel));
+        for a in args {
+            out.push_str(&hex::encode(a));
+        }
+        out
+    }
+
+    /// EIP-1193 quantity（0x hex，可能剥前导零）→ u128。
+    fn quantity(value: &serde_json::Value) -> Option<u128> {
+        let digits = value.as_str()?.trim_start_matches("0x");
+        if digits.is_empty() {
+            return Some(0);
+        }
+        let padded = if digits.len() % 2 == 1 {
+            format!("0{digits}")
+        } else {
+            digits.to_string()
+        };
+        let bytes = hex::decode(&padded).ok()?;
+        Some(u128_from_be(&bytes))
+    }
+
+    /// 公开 view 读一个 address 槽（`outbox()` / `authority()`）。
+    fn read_address_slot(&self, signature: &str) -> Result<[u8; 20], PayoutFail> {
+        let data = format!("0x{}", hex::encode(selector(signature)));
+        let params = serde_json::json!([
+            { "to": format!("0x{}", hex::encode(self.bridge)), "data": data },
+            "latest"
+        ]);
+        let v = self.rpc("eth_call", params).map_err(PayoutFail::Chain)?;
+        let hex_str = v.as_str().unwrap_or("0x");
+        let digits = hex_str.trim_start_matches("0x");
+        // 32B 字的后 20 字节 = address；全零 = 未设置。
+        let bytes = hex::decode(if digits.len() % 2 == 1 {
+            format!("0{digits}")
+        } else {
+            digits.to_string()
+        })
+        .map_err(|e| PayoutFail::Chain(format!("{signature} hex: {e}")))?;
+        if bytes.len() < 20 {
+            return Err(PayoutFail::Chain(format!("{signature}: short result")));
+        }
+        Ok(bytes[bytes.len() - 20..].try_into().expect("20 bytes"))
+    }
+
+    /// 发一笔合约调用（estimateGas → limit×11/10+1 → eth_sendTransaction →
+    /// 等回执核对 status==0x1），返回 32B 交易哈希。
+    ///
+    /// anvil 对解锁账户代签（本地 devnet 无 keystore 面）；Monad 测试网按
+    /// limit 计费，gas 余量口径与 `client/src/starknet/monadWallet.ts`
+    /// (`buildMonadTxParams`) 与部署脚本一致（×11/10+1）。
+    fn send_tx(&self, from: &[u8; 20], data: &str) -> Result<[u8; 32], PayoutFail> {
+        let from_hex = format!("0x{}", hex::encode(from));
+        let to_hex = format!("0x{}", hex::encode(self.bridge));
+        let tx = serde_json::json!({ "from": from_hex, "to": to_hex, "data": data, "value": "0x0" });
+        let est = self
+            .rpc("eth_estimateGas", serde_json::json!([tx]))
+            .map_err(PayoutFail::Chain)?;
+        let est = Self::quantity(&est).ok_or_else(|| {
+            PayoutFail::Chain("eth_estimateGas: unexpected result".to_string())
+        })?;
+        let est = u64::try_from(est).unwrap_or(u64::MAX);
+        if est == 0 {
+            return Err(PayoutFail::Chain("eth_estimateGas returned 0".into()));
+        }
+        let gas_price = self
+            .rpc("eth_gasPrice", serde_json::json!([]))
+            .map_err(PayoutFail::Chain)?;
+        let gp = Self::quantity(&gas_price).unwrap_or(1_000_000_000);
+        let gp = u64::try_from(gp).unwrap_or(1_000_000_000);
+        let gas = est.saturating_mul(11) / 10 + 1;
+        let params = serde_json::json!([{
+            "from": from_hex,
+            "to": to_hex,
+            "data": data,
+            "value": "0x0",
+            "gas": format!("0x{gas:x}"),
+            "gasPrice": format!("0x{gp:x}"),
+        }]);
+        let hash = self
+            .rpc("eth_sendTransaction", params)
+            .map_err(PayoutFail::Chain)?;
+        let tx_hex = hash
+            .as_str()
+            .ok_or_else(|| PayoutFail::Chain("eth_sendTransaction: no tx hash".to_string()))?
+            .to_string();
+        // 回执等待：30s 上限（anvil 即时，公网有出块延迟）——与
+        // fetch_deposit_proof 的存款侧同口径。
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let receipt = self
+                .rpc(
+                    "eth_getTransactionReceipt",
+                    serde_json::json!([tx_hex.clone()]),
+                )
+                .map_err(PayoutFail::Chain)?;
+            if !receipt.is_null() {
+                let status = receipt["status"].as_str().unwrap_or_default();
+                if status != "0x1" {
+                    return Err(PayoutFail::Chain(format!(
+                        "bridge payout tx {tx_hex} status={status} (reverted)"
+                    )));
+                }
+                let bytes = hex::decode(tx_hex.trim_start_matches("0x"))
+                    .map_err(|e| PayoutFail::Chain(format!("tx hash hex: {e}")))?;
+                return bytes
+                    .try_into()
+                    .map_err(|_| PayoutFail::Chain("tx hash not 32 bytes".to_string()));
+            }
+            if Instant::now() >= deadline {
+                return Err(PayoutFail::Chain(format!(
+                    "bridge payout tx {tx_hex} not confirmed within 30s"
+                )));
+            }
+            std::thread::sleep(Duration::from_millis(300));
+        }
+    }
+
+    /// 真实出金一笔：托管合约 `payoutNative(recipient, amount)`。
+    ///
+    /// 三道前置门：储备（合约余额）、支付口（outbox == 发起账户）、回执
+    /// 状态。任一不过都是真失败——提现留在托管队列里有界重试，绝不
+    /// 在失败路径上伪造已付。
+    fn payout_native(&self, recipient: &[u8; 20], amount: u64) -> Result<[u8; 32], PayoutFail> {
+        let operator = self.payout_operator.ok_or_else(|| {
+            PayoutFail::Config(
+                "no payout operator EOA (MONAD_PAYOUT_OPERATOR / STARKNET_OPERATOR_ADDRESS unset)"
+                    .to_string(),
+            )
+        })?;
+        if recipient == &[0u8; 20] {
+            return Err(PayoutFail::Config("payout recipient is zero address".into()));
+        }
+        // 1. 储备门：合约余额不足时 payoutNative 的 call.value 必 revert，
+        //    先读一次给可诊断的错。
+        let reserve = self.reserve_snapshot().map_err(PayoutFail::Chain)?;
+        if reserve < u128::from(amount) {
+            return Err(PayoutFail::Chain(format!(
+                "bridge reserve {reserve} wei < payout {amount} wei"
+            )));
+        }
+        // 2. 支付口门：payoutNative 是 onlyOutbox。
+        let outbox = self.read_address_slot(SIG_OUTBOX)?;
+        if outbox != operator {
+            if outbox != [0u8; 20] {
+                return Err(PayoutFail::Config(format!(
+                    "L1Bridge.outbox = 0x{} ≠ payout operator 0x{} (payoutNative would revert NotOutbox)",
+                    hex::encode(outbox),
+                    hex::encode(operator)
+                )));
+            }
+            // 未接线：仅本地 devnet + operator 正是 bridge authority 时代接
+            // 一次（setOutbox 一次性、不可逆；公网链绝不代接）。
+            if !is_loopback_rpc(&self.rpc_url) {
+                return Err(PayoutFail::Config(
+                    "L1Bridge.outbox not wired and RPC is not a local devnet — refusing to auto-wire"
+                        .to_string(),
+                ));
+            }
+            let authority = self.read_address_slot(SIG_AUTHORITY)?;
+            if authority != operator {
+                return Err(PayoutFail::Config(format!(
+                    "L1Bridge.outbox unset and operator 0x{} is not bridge authority 0x{}",
+                    hex::encode(operator),
+                    hex::encode(authority)
+                )));
+            }
+            let wire = Self::encode_call(
+                selector(SIG_SET_OUTBOX),
+                &[Self::word_address(&operator)],
+            );
+            let tx = self.send_tx(&operator, &wire)?;
+            tracing::warn!(
+                "[monad-payout] DEV WIRING (local devnet only): setOutbox(operator 0x{}) accepted, tx 0x{} \
+                 — production must wire a real L1Outbox (Merkle-proof gated), not an EOA",
+                hex::encode(operator),
+                hex::encode(tx)
+            );
+        }
+        // 3. payoutNative(to, amount)。
+        let data = Self::encode_call(
+            selector(SIG_PAYOUT_NATIVE),
+            &[Self::word_address(recipient), Self::word_u64(amount)],
+        );
+        self.send_tx(&operator, &data)
+    }
+}
+
 impl VaultProvider for MonadVaultProvider {
     fn poll_deposits(&self, last_seq: u64) -> Result<Vec<DepositEvent>, String> {
-        let from = self.from_block.max(last_seq);
-        // 游标可能已越过链头（处理过最新一块后 cursor = latest+1）；部分节点
-        // （含 anvil）对 fromBlock > latest 直接报 invalid block range——
-        // 此时静默空轮询，等下一个块再扫。
-        if let Ok(v) = self.rpc("eth_blockNumber", serde_json::json!([])) {
-            if let Some(hexn) = v.as_str() {
-                if let Ok(latest) = u64::from_str_radix(hexn.trim_start_matches("0x"), 16) {
-                    if from > latest {
-                        return Ok(Vec::new());
-                    }
+        // 链头决定本轮能扫哪儿：正常领先 → 空轮询等下一块；
+        // 越过安全垫 → 视为链重置，退回 from_block 重扫（幂等层防双铸）。
+        let latest = self
+            .rpc("eth_blockNumber", serde_json::json!([]))
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .and_then(|hexn| u64::from_str_radix(hexn.trim_start_matches("0x"), 16).ok());
+        let from = match latest.and_then(|latest| deposit_scan_start(self.from_block, last_seq, latest)) {
+            Some((start, rewind)) => {
+                if rewind
+                    && self
+                        .rewind_warned_head
+                        .swap(latest.unwrap_or(u64::MAX), std::sync::atomic::Ordering::Relaxed)
+                        != latest.unwrap_or(u64::MAX)
+                {
+                    tracing::warn!(
+                        "[monad-deposit] 检测到链重置/换链：存款游标 {last_seq} 越过链头 {} 超过 {CHAIN_RESET_MARGIN} 块，\
+                         已退回 from_block {start} 重扫（重复存款由 deposit_id 幂等层丢弃，不会双铸）",
+                        latest.unwrap_or(0)
+                    );
                 }
+                start
             }
-        }
+            // 游标已追平链头（处理过最新一块后 cursor = latest+1）：静默空轮询，
+            // 等下一个块再扫。anvil 等节点对 fromBlock > latest 会直接报错。
+            None => return Ok(Vec::new()),
+        };
         let params = serde_json::json!([{
             "fromBlock": format!("0x{from:x}"),
             "toBlock": "latest",
@@ -251,13 +651,68 @@ impl VaultProvider for MonadVaultProvider {
 
     fn pay_withdrawal(
         &self,
-        _payout_address: &[u8; 32],
-        _amount: u64,
-        _request_id: &[u8; 32],
+        payout_address: &[u8; 32],
+        amount: u64,
+        request_id: &[u8; 32],
     ) -> Result<[u8; 32], String> {
-        // 买入闭环（本片）不覆盖出金：显式失败，不静默 mock——待 EVM txmgr
-        // 接线后实现（需要运营方 EVM 签名与 nonce 管理）。
-        Err("monad pay_withdrawal not wired yet (deposit-only slice)".to_string())
+        if amount == 0 {
+            return Err("monad payout amount must be > 0".into());
+        }
+        let recipient = Self::evm_recipient(payout_address)?;
+        if self.payout_mode == PayoutMode::Simulate {
+            let tx = simulated_tx_hash(request_id);
+            tracing::warn!(
+                "[monad-payout] SIMULATED payout (MONAD_PAYOUT_MODE=simulate): {} wei → 0x{} \
+                 request 0x{} — ledger advanced, NO on-chain transaction",
+                amount,
+                hex::encode(recipient),
+                hex::encode(request_id)
+            );
+            return Ok(tx);
+        }
+        match self.payout_native(&recipient, amount) {
+            Ok(tx) => {
+                tracing::info!(
+                    "[monad-payout] on-chain payout: {} wei → 0x{} (tx 0x{}, request 0x{})",
+                    amount,
+                    hex::encode(recipient),
+                    hex::encode(tx),
+                    hex::encode(request_id)
+                );
+                Ok(tx)
+            }
+            Err(PayoutFail::Chain(msg)) => {
+                // 真实执行失败：上抛，托管执行器按 MAX_PAY_ATTEMPTS 有界重试
+                // （note 已销毁、款未付——这是诚实的"待人工/待重试"态）。
+                Err(format!("monad payout failed: {msg}"))
+            }
+            Err(PayoutFail::Config(msg)) => {
+                if self.payout_mode == PayoutMode::Real {
+                    return Err(format!("monad payout rejected (mode=real): {msg}"));
+                }
+                tracing::warn!(
+                    "[monad-payout] real payout unavailable ({msg}) — paying SIMULATED {} wei → 0x{} \
+                     for request 0x{}; payout leg is NOT on-chain",
+                    amount,
+                    hex::encode(recipient),
+                    hex::encode(request_id)
+                );
+                Ok(simulated_tx_hash(request_id))
+            }
+        }
+    }
+
+    /// 合成哈希 = 模拟打款（账本已付、链上未动）。
+    fn payout_is_simulated(&self, tx_hash: &[u8; 32]) -> bool {
+        is_simulated_tx(tx_hash)
+    }
+
+    /// 只有 `MONAD_PAYOUT_MODE=simulate` 能承诺"绝不出链"。
+    /// `auto` 会在运行时按配置优劣二选一（可能走 `payoutNative` 真交易），
+    /// `real` 更是必出链——两者都必须按"能移动真钱"对待，因此启动负债重放
+    /// 对它们只告警不自动重付（`payoutNative` 无 request_id 幂等键）。
+    fn payout_moves_real_funds(&self) -> bool {
+        self.payout_mode != PayoutMode::Simulate
     }
 }
 
@@ -395,6 +850,25 @@ pub async fn verify_deposit_and_mint(
 mod tests {
     use super::*;
 
+    /// 存款游标决策：正常领先空转、追平后继续扫、链重置退回 from_block。
+    #[test]
+    fn deposit_scan_start_handles_normal_advance_and_chain_reset() {
+        // from_block=7（桥部署块）
+        // ① 游标刚好在链头之后 1 块：典型「已处理最新块」→ 本轮无事可做。
+        assert_eq!(deposit_scan_start(7, 151, 150), None);
+        // ② 领先但不超安全垫（例如节点落后几块）：仍空转，不重扫历史。
+        assert_eq!(deposit_scan_start(7, 200, 150), None);
+        // ③ 游标落后链头：从游标继续扫。
+        assert_eq!(deposit_scan_start(7, 100, 150), Some((100, false)));
+        // ④ 游标低于 from_block：never before the bridge existed。
+        assert_eq!(deposit_scan_start(120, 3, 150), Some((120, false)));
+        // ⑤ 链重置（anvil 重启：游标 151、链头 1）→ 退回 from_block 并标记 rewind。
+        assert_eq!(deposit_scan_start(7, 151, 1), Some((7, true)));
+        // ⑥ 边界：正好等于安全垫不算重置（保守：宁可等链长回来）。
+        assert_eq!(deposit_scan_start(7, 151, 87), None);
+        assert_eq!(deposit_scan_start(7, 152, 87), Some((7, true)));
+    }
+
     #[test]
     fn topic_and_address_parsing() {
         // 主题锚定 cast keccak "DepositInitiated(uint256,address,address,uint256)"
@@ -437,6 +911,9 @@ mod tests {
             from_block: 0,
             source_chain: 0,
             http: reqwest::Client::new(),
+            payout_mode: PayoutMode::Simulate,
+            payout_operator: None,
+            rewind_warned_head: std::sync::atomic::AtomicU64::new(u64::MAX),
         };
         let log: serde_json::Value = serde_json::json!({
             "address": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
@@ -455,5 +932,110 @@ mod tests {
         assert_eq!(ev.amount, 1_000_000_000_000_000_000);
         assert_eq!(&ev.owner[12..], &parse_address("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266").unwrap()[..]);
         assert_eq!(ev.seq, 2);
+    }
+
+    /// selector 由签名串派生，且与 foundry 工件 `methodIdentifiers`
+    /// （contracts/monad/out/L1Bridge.sol/L1Bridge.json，2026-10-09 核对）
+    /// 逐字节全等——手抄 selector 曾错过（存款 selector 实为 0x33bb7f91）。
+    #[test]
+    fn payout_selectors_match_artifact() {
+        assert_eq!(hex::encode(selector("depositNative(address)")), "33bb7f91");
+        assert_eq!(hex::encode(selector(SIG_PAYOUT_NATIVE)), "a6a11ee7");
+        assert_eq!(hex::encode(selector(SIG_SET_OUTBOX)), "ff204f3b");
+        assert_eq!(hex::encode(selector(SIG_OUTBOX)), "ce11e6ab");
+        assert_eq!(hex::encode(selector(SIG_AUTHORITY)), "bf7e214f");
+    }
+
+    /// 静态参数 calldata 编码：selector + 32B 左对齐字。
+    #[test]
+    fn payout_calldata_encoding() {
+        let op = parse_address("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266").unwrap();
+        let data = MonadVaultProvider::encode_call(
+            selector(SIG_PAYOUT_NATIVE),
+            &[
+                MonadVaultProvider::word_address(&op),
+                MonadVaultProvider::word_u64(100_000_000_000_000_000),
+            ],
+        );
+        assert_eq!(
+            data,
+            "0xa6a11ee7000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb92266000000000000000000000000000000000000000000000000016345785d8a0000"
+        );
+    }
+
+    /// 模拟哈希：确定性、带 SIMULAT1 域标签、可判别；真实哈希不会误判。
+    #[test]
+    fn simulated_tx_hash_is_marked_and_deterministic() {
+        let rid = [0xABu8; 32];
+        let a = simulated_tx_hash(&rid);
+        assert_eq!(a, simulated_tx_hash(&rid), "同请求同标识（关联号语义）");
+        assert!(is_simulated_tx(&a));
+        assert_ne!(a, simulated_tx_hash(&[0xACu8; 32]), "异请求异标识");
+        // 真 EVM 交易哈希（首字节非 S）绝不判成模拟。
+        let real: [u8; 32] = <[u8; 32]>::try_from(
+            hex::decode("96f3a1f6d73b7949c29af265b4f7a7ae168a06fad97a12d3d1b108b4f5fbd223").unwrap(),
+        )
+        .unwrap();
+        assert!(!is_simulated_tx(&real));
+    }
+
+    /// felt → EVM 地址门：高 12 字节非零（Starknet 形态 felt）拒。
+    #[test]
+    fn evm_recipient_requires_felt_padding() {
+        let mut felt = [0u8; 32];
+        felt[12..].copy_from_slice(
+            &parse_address("0x70997970C51812dc3A010C7d01b50e0d17dc79C8").unwrap(),
+        );
+        assert_eq!(
+            MonadVaultProvider::evm_recipient(&felt).unwrap(),
+            parse_address("0x70997970C51812dc3A010C7d01b50e0d17dc79C8").unwrap()
+        );
+        felt[0] = 1;
+        assert!(MonadVaultProvider::evm_recipient(&felt).is_err());
+    }
+
+    /// 只有回环 RPC 才允许代接 outbox（公网链绝不写配置）。
+    #[test]
+    fn loopback_rpc_detection_gates_dev_wiring() {
+        assert!(is_loopback_rpc("http://127.0.0.1:8545"));
+        assert!(is_loopback_rpc("http://localhost:8545/"));
+        assert!(!is_loopback_rpc("https://testnet-rpc.monad.xyz"));
+    }
+
+    /// PayoutMode 解析：未知值回落 auto（缺省语义不变）。
+    #[test]
+    fn payout_mode_parsing() {
+        assert_eq!(PayoutMode::parse("REAL"), PayoutMode::Real);
+        assert_eq!(PayoutMode::parse("simulate"), PayoutMode::Simulate);
+        assert_eq!(PayoutMode::parse(""), PayoutMode::Auto);
+        assert_eq!(PayoutMode::parse("garbage"), PayoutMode::Auto);
+    }
+
+    /// simulate 模式：不碰链，返回带标记的合成哈希（payout_is_simulated 真）。
+    #[test]
+    fn simulate_mode_pays_marked_tx_without_chain() {
+        let provider = MonadVaultProvider {
+            rpc_url: "http://127.0.0.1:1".into(), // 不可达也不该被调用
+            bridge: parse_address("0x5FbDB2315678afecb367f032d93F642f64180aa3").unwrap(),
+            from_block: 0,
+            source_chain: 0,
+            http: reqwest::Client::new(),
+            payout_mode: PayoutMode::Simulate,
+            payout_operator: None,
+            rewind_warned_head: std::sync::atomic::AtomicU64::new(u64::MAX),
+        };
+        let mut recipient = [0u8; 32];
+        recipient[12..].copy_from_slice(
+            &parse_address("0x70997970C51812dc3A010C7d01b50e0d17dc79C8").unwrap(),
+        );
+        let tx = provider
+            .pay_withdrawal(&recipient, 1_000, &[0x11; 32])
+            .expect("simulate payout");
+        assert!(is_simulated_tx(&tx));
+        use super::super::bridge::VaultProvider;
+        assert!(provider.payout_is_simulated(&tx));
+        // 零额与非法收款人 fail-closed（不产生"已付"记录）。
+        assert!(provider.pay_withdrawal(&recipient, 0, &[0x11; 32]).is_err());
+        assert!(provider.pay_withdrawal(&[0x99; 32], 1, &[0x11; 32]).is_err());
     }
 }

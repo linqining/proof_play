@@ -1,9 +1,152 @@
 import { createGlobalStyle } from 'styled-components';
 
+/**
+ * 设计令牌照抄层（tokens layer）—— 单一事实源
+ * spark-output/context/board.json（方案 C「玻璃实验室」）
+ * + design/proofplay-table/src/index.css（:root 变量 / glass / table-felt / chip）。
+ *
+ * 为什么用 CSS 自定义属性而不是只写进 styled-components theme：
+ * 迁移按阶段推进，牌桌壳先落（stage 1），其余界面后续阶段再消费同一批令牌。
+ * 令牌挂在 :root 上，任何一层（全局类、styled-component、内联 style、将来可能的
+ * 第三方组件）都能直接 var(--pp-*) 读取，不需要等 theme 槽位改名。
+ *
+ * 语义纪律（项目硬约束，勿在别处复用）：
+ *   --pp-verification 绿 = 只表「已验证 / 证明通过」
+ *   --pp-funds-gold   金 = 只表真钱 / 筹码面额
+ *   --pp-monad        紫 = 只在 Monad 专属条带，不上桌
+ */
 const GlobalStyles = createGlobalStyle`
   :root {
+    /* ── 主色 / 中性（ice blue + slate） ── */
+    --pp-primary: #3B82F6;
+    --pp-primary-300: #93C5FD;
+    --pp-primary-700: #1D4ED8;
+    --pp-primary-100: #DBEAFE;
+    --pp-primary-900: #1E3A8A;
+    --pp-neutral-50: #F8FAFC;
+    --pp-neutral-100: #F1F5F9;
+    --pp-neutral-300: #CBD5E1;
+    --pp-neutral-500: #64748B;
+    --pp-neutral-700: #475569;
+    --pp-neutral-900: #0F172A;
+    --pp-surface: #FFFFFF;
+    --pp-border: #E2E8F0;
+    --pp-border-strong: #CBD5E1;
+    --pp-ink: #0F172A;
+    --pp-ink-soft: #475569;
+    --pp-ink-muted: #64748B;
+    --pp-ink-faint: #94A3B8;
+
+    /* ── 语义色（唯一点亮时刻，不作装饰） ── */
+    --pp-verification: #18A66A;
+    --pp-verification-strong: #0E7A4E;
+    --pp-verification-wash: rgba(24, 166, 106, 0.08);
+    --pp-funds-gold: #C9A227;
+    --pp-funds-gold-strong: #8A6D12;
+    --pp-monad: #836EF9;
+    --pp-danger: #DC2626;
+    --pp-danger-wash: rgba(220, 38, 38, 0.07);
+    --pp-urgent: #B45309;
+
+    /* ── 筹码面额色环（100 slate / 500 blue / 1000 gold） ── */
+    --pp-chip-100: #475569;
+    --pp-chip-500: #3B82F6;
+    --pp-chip-1000: #C9A227;
+
+    /* ── 玻璃面（工具类与 styled-component 共用同一组值） ── */
+    --pp-glass: rgba(255, 255, 255, 0.72);
+    --pp-glass-strong: rgba(255, 255, 255, 0.88);
+    --pp-glass-border: rgba(255, 255, 255, 0.65);
+
+    /* ── 字体（Sora 标题 / Inter 正文 / 等宽读数） ── */
+    --pp-font-heading: 'Sora', 'Inter', -apple-system, 'PingFang SC', sans-serif;
+    --pp-font-body: 'Inter', -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    --pp-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+
+    /* ── 间距 / 圆角 / 阴影（board.json spacing + radius） ── */
+    --pp-space-xs: 4px;
+    --pp-space-sm: 8px;
+    --pp-space-md: 16px;
+    --pp-space-lg: 24px;
+    --pp-space-xl: 32px;
+    --pp-radius-sm: 4px;
+    --pp-radius-md: 8px;
+    --pp-radius-lg: 16px;
+    --pp-radius-xl: 24px;
+    --pp-radius-full: 9999px;
+    --pp-shadow-glass: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.06);
+    --pp-shadow-glass-strong: 0 2px 6px rgba(15, 23, 42, 0.05), 0 16px 40px rgba(15, 23, 42, 0.08);
+    --pp-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.18), 0 3px 8px rgba(15, 23, 42, 0.1);
+
+    /* ── 时长（微动效一律短；reduced-motion 由下方全局收敛） ── */
+    --pp-dur-fast: 140ms;
+    --pp-dur-base: 240ms;
+    --pp-dur-slow: 420ms;
+    --pp-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
     box-sizing: border-box;
     font-size: ${(props) => props.theme.fonts.fontSizeRoot};
+  }
+
+  /* ── 玻璃拟态工具类（移植 index.css 的 @utility glass / glass-strong） ── */
+  .pp-glass {
+    background: var(--pp-glass);
+    backdrop-filter: blur(16px) saturate(1.15);
+    -webkit-backdrop-filter: blur(16px) saturate(1.15);
+    border: 1px solid var(--pp-glass-border);
+    box-shadow: var(--pp-shadow-glass);
+  }
+  .pp-glass-strong {
+    background: var(--pp-glass-strong);
+    backdrop-filter: blur(24px) saturate(1.2);
+    -webkit-backdrop-filter: blur(24px) saturate(1.2);
+    border: 1px solid rgba(255, 255, 255, 0.75);
+    box-shadow: var(--pp-shadow-glass-strong);
+  }
+  /* 页面氛围：冰蓝 aurora mesh（替代账簿米色纸面，仅牌桌舞台使用） */
+  .pp-bg-aurora {
+    background:
+      radial-gradient(900px 480px at 12% -8%, rgba(59, 130, 246, 0.14), transparent 60%),
+      radial-gradient(760px 420px at 88% 4%, rgba(147, 197, 253, 0.16), transparent 62%),
+      radial-gradient(680px 520px at 78% 96%, rgba(203, 213, 225, 0.22), transparent 60%),
+      var(--pp-neutral-50);
+  }
+  /* 台面：冰蓝绒面 + 中央顶光 */
+  .pp-table-felt {
+    background:
+      radial-gradient(58% 72% at 50% 30%, rgba(255, 255, 255, 0.55), transparent 70%),
+      radial-gradient(80% 100% at 50% 110%, rgba(59, 130, 246, 0.12), transparent 60%),
+      linear-gradient(160deg, #EFF6FF 0%, #DBEAFE 48%, #C7D9F7 100%);
+  }
+  /* 加密牌背：交叉细网 + 冰蓝底 */
+  .pp-card-back-lattice {
+    background:
+      repeating-linear-gradient(45deg, rgba(59, 130, 246, 0.5) 0 5px, transparent 5px 10px),
+      repeating-linear-gradient(-45deg, rgba(59, 130, 246, 0.5) 0 5px, transparent 5px 10px),
+      linear-gradient(160deg, #DBEAFE, #BFDBFE);
+    border: 3px solid #FFFFFF;
+    box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.35), 0 1px 3px rgba(15, 23, 42, 0.15);
+  }
+  .pp-font-heading {
+    font-family: var(--pp-font-heading);
+  }
+  .pp-num {
+    font-family: var(--pp-font-heading);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 牌桌冷色画布（2026-10-09）：/play 此前一直坐在旧纸质画布上（实测 body
+     background = rgb(255,253,247) 米白、页面上没有任何 aurora 层），而大厅与
+     首页已经自己画了冷色玻璃底——于是全站最该像产品的那块屏，反而是唯一还带
+     纸味的地方。由 Play.tsx 挂载时给 body 打 data-pp-canvas="cold"、卸载时摘掉，
+     不全局改 body：规则页/白皮书等旧页面仍按纸色对比度配色，强推冷底会把它们
+     的文字对比一起弄坏。 */
+  body[data-pp-canvas="cold"] {
+    background:
+      radial-gradient(1200px 620px at 18% -10%, rgba(59, 130, 246, 0.16), transparent 60%),
+      radial-gradient(900px 520px at 88% 8%, rgba(131, 110, 249, 0.1), transparent 62%),
+      linear-gradient(180deg, #F7FAFF 0%, #EEF4FC 55%, #E7EFFA 100%);
+    background-attachment: fixed;
   }
 
   /* Cartridge Controller 的挂载层 #controller 是一个铺满视口的 div

@@ -7,6 +7,7 @@ import PokerCard from './PokerCard';
 import { api, type HandHistoryRecord, type HandProofResponse } from '../../api/secretPokerClient';
 import { useContentContext } from '../../context/content/contentContext';
 import { useLocaContext } from '../../context/localization/locaContext';
+import { winEventLine } from '../../helpers/actionLabels';
 
 interface HandHistoryPanelProps {
   /** 桌号；null 时面板不渲染 */
@@ -301,7 +302,9 @@ const HandHistoryPanel: React.FC<HandHistoryPanelProps> = ({ tableId, visible, o
                   : ('failed' as const);
           const stampLabel =
             stampStatus === 'settled'
-              ? getLocalizedString('settlement_settled-stamp')
+              ? settled?.simulated
+                ? getLocalizedString('settlement_settled-simulated-stamp')
+                : getLocalizedString('settlement_settled-stamp')
               : stampStatus === 'refused'
                 ? getLocalizedString('settlement_refused-stamp')
                 : stampStatus === 'failed'
@@ -327,9 +330,13 @@ const HandHistoryPanel: React.FC<HandHistoryPanelProps> = ({ tableId, visible, o
                   </span>
                 </HandRowHeader>
               </RowToggle>
-              {r.winMessages.slice(0, isOpen ? undefined : 1).map((m, i) => (
-                <WinLine key={i}>{m}</WinLine>
-              ))}
+              {(r.winEvents?.length
+                ? r.winEvents.map((e) => winEventLine(e, getLocalizedString))
+                : r.winMessages)
+                .slice(0, isOpen ? undefined : 1)
+                .map((m, i) => (
+                  <WinLine key={i}>{m}</WinLine>
+                ))}
               {isOpen && (
                 <>
                   {/* T4「已上链结算」印章（D4 证明通道 settlement 段；回执未落
@@ -339,6 +346,7 @@ const HandHistoryPanel: React.FC<HandHistoryPanelProps> = ({ tableId, visible, o
                     {settled && (
                       <StampMeta>
                         {settled.exit}
+                        {settled.simulated ? ' · 本地模拟 SIMULATED' : ''}
                         {settled.handBinding
                           ? ` · binding ${truncateHex10(settled.handBinding)}`
                           : settled.aggregateDigest

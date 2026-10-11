@@ -31,6 +31,75 @@ fn is_already_settled_error(e: &str) -> bool {
     starknet_txmgr::classify_execution_error(e) != starknet_txmgr::ReplayVerdict::NotReplay
 }
 
+/// 本手结算是否已被**本次进程**接管（在途幂等门）。
+///
+/// 游戏层的同一手终局通知会重复到达，且是常态而非异常（2026-10-08 冒烟
+/// 逐手复现）：
+/// - fold-win：`handle_fold` 的 VM 终局弃牌分支先走一次 `end_without_showdown`
+///   （pokergame/table/betting.rs:41），驱动层的 unfolded≤1 兜底
+///   （socket/game_loop.rs:1136）在**同一毫秒**再走一次；
+/// - 摊牌：`on_reveal_complete` 分配底池后 `finish_showdown` 走一次
+///   （pokergame/table/pot.rs:173），展示超时后的 tick 再走一次
+///   （socket/game_loop.rs:923，间隔 showdown_display + 手尾等待 ≈30-50s）。
+///
+/// 镜像是手牌唯一的 VM 状态表示，只能被首次通知取走，所以"取镜像"必须
+/// 排在幂等门**之后**：旧顺序（先 `vm_session.take()`，到异步任务里才判重）
+/// 让每一次重复通知都落到 `no live hand mirror — hand unprovable` 分支，
+/// 把已经成功的结算写成 refused 回执遮蔽——客户端凭证面板因此恒显
+/// "结算被拒绝"，`txDigests` 恒空。
+///
+/// 有界 FIFO（每进程最多 [`SETTLEMENT_CLAIMS_CAPACITY`] 键）：与
+/// settle_receipt 注册表同语义（进程内、重启即空），重启后真正缺镜像的
+/// 手仍按 fail-closed 拒绝。
+const SETTLEMENT_CLAIMS_CAPACITY: usize = 8192;
+
+/// 接管键集（有界 FIFO）——独立成类型以便单测在**本地实例**上验证淘汰
+/// 语义，不污染进程级注册表（并行用例共享全局锁时会互相踢掉键）。
+struct ClaimedHands {
+    claimed: std::collections::HashSet<(u32, u32)>,
+    order: std::collections::VecDeque<(u32, u32)>,
+    capacity: usize,
+}
+
+impl ClaimedHands {
+    fn new(capacity: usize) -> Self {
+        Self {
+            claimed: std::collections::HashSet::new(),
+            order: std::collections::VecDeque::new(),
+            capacity,
+        }
+    }
+
+    /// 首次注入 → true（本手由调用方接管）；已在册 → false。
+    fn try_claim(&mut self, key: (u32, u32)) -> bool {
+        if !self.claimed.insert(key) {
+            return false;
+        }
+        self.order.push_back(key);
+        while self.order.len() > self.capacity {
+            if let Some(old) = self.order.pop_front() {
+                self.claimed.remove(&old);
+            }
+        }
+        true
+    }
+}
+
+static SETTLEMENT_CLAIMS: std::sync::LazyLock<
+    std::sync::Mutex<ClaimedHands>,
+> = std::sync::LazyLock::new(|| {
+    std::sync::Mutex::new(ClaimedHands::new(SETTLEMENT_CLAIMS_CAPACITY))
+});
+
+/// 首次接管本手结算 → true；重复通知 → false（不落任何终态、不改写回执）。
+fn claim_settlement_hand(table_id: u32, hand_id: u32) -> bool {
+    let mut g = match SETTLEMENT_CLAIMS.lock() {
+        Ok(g) => g,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    g.try_claim((table_id, hand_id))
+}
+
 pub fn on_hand_complete(table: &mut Table) {
     // 阶段 1（快速，锁内只克隆）：提取本手证明输入日志 + 游戏层终局事实。
     // 日志重放（验证 EC 证明）与证明生成都是重活，必须全部移出写锁。
@@ -39,12 +108,35 @@ pub fn on_hand_complete(table: &mut Table) {
     let Some(input) = super::prove_log::take_settle_input(table) else {
         return; // 本手未记录（未开局/缺 join 证明）——无可证明结算
     };
+    let table_id = input.table_id;
+    let hand_id = input.start.hand_id;
+
+    // 幂等门（**必须**在取镜像之前，见 [`claim_settlement_hand`] 文档）：
+    // 1. 已有终态回执（settled/refused/failed）或 sidecar 投递回执 → 本手
+    //    已处理完毕，重复通知静默忽略（绝不把已落地的 settled 写成 refused）；
+    // 2. 否则接管本手——接管后再来的重复通知说明"结算在途"。
+    if super::settle_receipt::get(table_id, hand_id).is_some() || settle_ok_already(table_id, hand_id)
+    {
+        tracing::info!(
+            "[starknet-settle] table {table_id} hand {hand_id} duplicate hand-complete \
+             notification: terminal receipt already on file — ignored"
+        );
+        return;
+    }
+    if !claim_settlement_hand(table_id, hand_id) {
+        tracing::info!(
+            "[starknet-settle] table {table_id} hand {hand_id} duplicate hand-complete \
+             notification: settlement in flight — ignored"
+        );
+        return;
+    }
+
     // 单一状态表示：取走本手的实时 VM 镜像交给结算流程。缺失 =
     // bootstrap 失败 / 紧急停用 / 进程重启——该手不可证明，fail-closed。
     let Some(live) = table.vm_session.take() else {
         refuse_settlement(
-            input.table_id,
-            input.start.hand_id,
+            table_id,
+            hand_id,
             "no live hand mirror — hand unprovable",
         );
         return;
@@ -217,9 +309,13 @@ async fn settle_from_live_mirror(
         match attempt.await {
             Ok(Ok(receipt)) => {
                 tracing::info!(
-                    "[appchain-exit] table {table_id} hand {hand_id} on appchain: op={} proven={} root={:?}",
+                    "[appchain-exit] table {table_id} hand {hand_id} on appchain: op={} proven={} frame={} root={:?}",
                     receipt.settle_op_index,
                     receipt.proven,
+                    receipt
+                        .settle_frame_hash
+                        .map(|h| hex_encode(&h))
+                        .unwrap_or_else(|| "-".to_string()),
                     receipt.batch_root.map(|r| hex_encode(&r)),
                 );
                 // D4：结算回执落账 + `settlement_result` 广播（T4 印章实时翻面）。
@@ -231,6 +327,7 @@ async fn settle_from_live_mirror(
                         receipt.settle_op_index,
                         receipt.proven,
                         receipt.batch_root,
+                        receipt.settle_frame_hash,
                     ),
                 )
                 .await;
@@ -391,16 +488,27 @@ async fn settle_from_live_mirror(
     // 已删除：持久化投递归队列（重启不丢），上链驱动归 batch-poster daemon
     // （单写者协议：WAL texas 独写、poster 只读）。calldata 构建不动——
     // 入队只做 felt → hex 载体转换（poster 原样透传）。
-    // dev 模式（未配置 settlement 合约）保持只记日志不投递（无 poster 消费）。
+    // dev 模式（未配置 settlement 合约）无 poster 可消费，投递腿按 owner
+    // 许可**模拟**——但结算结果照常落一条 honest 回执（见
+    // [`record_dev_settlement`]）：旧行为只打日志就 return，于是 dev 桌面
+    // 每一手的 `settlement` 段为空、REST/客户端凭证面板永远拿不到"已结算"
+    //（2026-10-08 冒烟：sweep handSeq 1-16 零 settled、零 txDigests）。
     let settlement_addr = super::chain()
         .map(|c| c.config.settlement_address.clone())
         .unwrap_or_default();
     if settlement_addr.is_empty() {
         tracing::info!(
-            "[starknet-settle] dev mode: settlement calldata generated, queue enqueue skipped              (register {} felts, settle {} felts)",
+            "[starknet-settle] dev mode: settlement calldata generated, on-chain submit SIMULATED              (register {} felts, settle {} felts) — recording local settlement receipt",
             settlement.register_calldata.len(),
             settlement.settle_calldata.len()
         );
+        record_dev_settlement(
+            table_id,
+            &settlement,
+            super::settle_receipt::EXIT_LEGACY_DEV,
+            None,
+        )
+        .await;
         return;
     }
     if let Err(e) =
@@ -559,10 +667,22 @@ async fn submit_dual_fallback(
     let dual_addr = chain.config.dual_settlement_address.clone();
     if dual_addr.is_empty() {
         tracing::info!(
-            "[snip36] dev mode: dual settlement not configured, on-chain submit skipped              (register {} felts, settle {} felts)",
+            "[snip36] dev mode: dual settlement not configured, on-chain submit SIMULATED              (register {} felts, settle {} felts) — recording local settlement receipt",
             settlement.register_calldata.len(),
             settlement.settle_calldata.len()
         );
+        // 同 legacy dev 腿：dual 工件（hand_binding + register/settle calldata）
+        // 已可真实构建，只有提交腿没有合约可投——落 settled 回执 + simulated。
+        let binding = super::dual_settle::prepare_handbatch_binding(mirror, settlement)
+            .ok()
+            .map(|b| format!("{:#x}", b.hand_binding));
+        record_dev_settlement(
+            table_id,
+            settlement,
+            super::settle_receipt::EXIT_DUAL_DEV,
+            binding,
+        )
+        .await;
         return;
     }
     // P-batch 词条：每参与者一条操作员自铸 endorsement（与 e2e 冒烟一致；
@@ -613,7 +733,7 @@ async fn submit_dual_fallback(
             super::settle_receipt::record_and_broadcast(super::settle_receipt::starknet_settled(
                 table_id,
                 settlement.hand_id,
-                "dual",
+                super::settle_receipt::EXIT_DUAL,
                 Some(format!("{:#x}", dual.hand_binding)),
                 None,
                 txs.clone(),
@@ -644,7 +764,7 @@ async fn submit_dual_fallback(
             super::settle_receipt::record_and_broadcast(super::settle_receipt::starknet_settled(
                 table_id,
                 settlement.hand_id,
-                "dual",
+                super::settle_receipt::EXIT_DUAL,
                 Some(format!("{:#x}", dual.hand_binding)),
                 None,
                 Vec::new(),
@@ -737,6 +857,89 @@ pub(crate) fn cross_check_deltas(
         ));
     }
     Ok(())
+}
+
+/// dev/本地模式的**结算落账**（提交腿模拟，结算事实真实）。
+///
+/// 到这里的每一手都已走完与生产完全相同的对账链：实时镜像终局比对 →
+/// 快照/抽水/守恒三重 cross-check → 真实 stwo 证明 → register/settle
+/// calldata 组装 + 聚合摘要。缺的只有"将 calldata 提交到某个结算合约"这一
+/// 条腿——本地模式没有合约可投（owner 明确允许模拟跑不了的部分）。
+///
+/// 落账内容（读侧 = `GET /api/tables/:id/hands/:seq/proof` 的 `settlement`
+/// 段 + WS `settlement_result`，客户端 ONCHAIN 面板据此渲染"已结算 SETTLED"）：
+/// - `status = "settled"`、`exit = "legacy(dev)" | "dual(dev)"`、
+///   `simulated = true` + 说明文本（绝不宣称上链）；
+/// - `tx_digests`：两腿各一条**合成标识**（[`super::settle_receipt::simulated_settle_tx_hash`]）：
+///   锚 = Poseidon(该腿全部 calldata 词)，前 8 字节 `SIMSETT1` 标记使它
+///   既是稳定的可重算关联号（同一手重跑恒得同值），又永不会被误当链上交易
+///   查询（判别入口 [`super::settle_receipt::is_simulated_settle_tx`]，与打款腿
+///   `SIMULAT1` 同一纪律）；
+/// - `aggregate_digest` / `hand_binding`（dual 腿给出时）/ `ts_ms`。
+///
+/// 幂等：`settle_receipt::record` 的 upsert + 本手的 settled 终态使后到的
+/// 重复通知不再改写它（见 [`claim_settlement_hand`]）。
+pub(crate) async fn record_dev_settlement(
+    table_id: u32,
+    settlement: &super::submit::HandSettlement,
+    exit: &'static str,
+    hand_binding: Option<String>,
+) {
+    let hand_id = settlement.hand_id;
+    let tx_digests = vec![
+        dev_leg_tx_id(b"register", table_id, hand_id, &settlement.register_calldata),
+        dev_leg_tx_id(b"settle", table_id, hand_id, &settlement.settle_calldata),
+    ];
+    let note = format!(
+        "本地模式（{exit}）：本手对账/证明/calldata 已真实产出（register {} 词 / settle {} 词，\
+         聚合摘要 0x{}）；环境未配置可投递的结算合约，链上提交腿为模拟——tx_digests 是 \
+         calldata 承诺派生的合成标识（SIMSETT1 前缀），不是链上交易。",
+        settlement.register_calldata.len(),
+        settlement.settle_calldata.len(),
+        hex_encode(&settlement.aggregate_digest),
+    );
+    let verifier = if exit == super::settle_receipt::EXIT_DUAL_DEV {
+        "local batch prover (dev)"
+    } else {
+        "local settlement prover (dev)"
+    };
+    let receipt = super::settle_receipt::dev_simulated_settled(
+        table_id,
+        hand_id,
+        exit,
+        settlement.aggregate_digest,
+        hand_binding,
+        tx_digests,
+        verifier,
+        note,
+    );
+    super::settle_receipt::record_and_broadcast(receipt).await;
+}
+
+/// dev 合成标识的锚：`blake2s(域标签 ‖ leg ‖ table ‖ hand ‖ Poseidon(calldata))`。
+///
+/// Poseidon 折叠该腿**全部** calldata 词——calldata 任一词变（不同派奖/不同
+/// 参与者/不同动作日志）即得不同标识，因此标识与本手结算内容一一绑定，
+/// 拿得到 calldata 的人都能重算核对。空 calldata 退化为域摘要（不会 panic）。
+fn dev_leg_tx_id(
+    leg: &[u8],
+    table_id: u32,
+    hand_id: u32,
+    calldata: &[starknet_crypto::Felt],
+) -> String {
+    let calldata_root = if calldata.is_empty() {
+        [0u8; 32]
+    } else {
+        starknet_crypto::poseidon_hash_many(calldata).to_bytes_be()
+    };
+    let anchor = poker_appchain::keys::blake2s32(&[
+        b"texas-settle.dev-tx-anchor.v1",
+        leg,
+        &table_id.to_be_bytes(),
+        &hand_id.to_be_bytes(),
+        &calldata_root,
+    ]);
+    format!("0x{}", hex_encode(&super::settle_receipt::simulated_settle_tx_hash(&anchor)))
 }
 
 /// 确定性对账拒绝：本手永不结算（重放/派生确定，重试不会通过），挂在
@@ -842,8 +1045,8 @@ async fn forward_queue_receipt(rec: settle_queue::ReceiptRecord) {
     let key = rec.key;
     let enrichment = super::settle_wiring::wiring().and_then(|w| w.enrichment_of(&key));
     let exit: &'static str = match rec.route {
-        settle_queue::SettleRoute::Dual => "dual",
-        settle_queue::SettleRoute::Legacy => "legacy",
+        settle_queue::SettleRoute::Dual => super::settle_receipt::EXIT_DUAL,
+        settle_queue::SettleRoute::Legacy => super::settle_receipt::EXIT_LEGACY,
     };
     tracing::info!(
         "[settle-wiring] table {} hand {} queue-delivered ({exit}): txs={:?}",
@@ -1000,6 +1203,47 @@ mod delta_parity_tests {
         let players: Vec<starknet_crypto::Felt> = Vec::new();
         let deltas: Vec<i128> = Vec::new();
         assert!(cross_check_deltas(&players, &deltas, &input).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod settlement_idempotency_tests {
+    use super::*;
+
+    /// 同一手只允许被接管一次（重复终局通知的根因守卫）：首次 true，之后
+    /// 恒 false——`on_hand_complete` 据此在**取镜像之前**短路，绝不把已经
+    /// 落地/在途的结算写成 "no live hand mirror — hand unprovable" 的
+    /// refused（2026-10-08 冒烟：每次 fold-win 都被驱动层重复通知一次）。
+    #[test]
+    fn settlement_hand_is_claimed_only_once() {
+        let (table_id, hand_id) = (7788u32, 9911u32);
+        assert!(
+            claim_settlement_hand(table_id, hand_id),
+            "首次通知必须接管本手结算"
+        );
+        assert!(
+            !claim_settlement_hand(table_id, hand_id),
+            "重复通知必须被幂等门挡住（不落 refused）"
+        );
+        // 另一手（同桌）不受影响。
+        assert!(claim_settlement_hand(table_id, hand_id + 1));
+        // 另一桌同 hand_id 亦是独立键。
+        assert!(claim_settlement_hand(table_id + 1, hand_id));
+    }
+
+    /// 幂等门有界（本地实例，不动全局注册表）：超容量后按 FIFO 淘汰最旧键，
+    /// 长跑牌桌每手都进这里，绝不能无界增长。
+    #[test]
+    fn settlement_claims_are_bounded() {
+        let mut g = ClaimedHands::new(3);
+        assert!(g.try_claim((1, 1)));
+        assert!(g.try_claim((1, 2)));
+        assert!(g.try_claim((1, 3)));
+        assert!(!g.try_claim((1, 2)), "在册键重复注入必须返回 false");
+        assert!(g.try_claim((1, 4)), "第 4 键挤掉最旧的 (1,1)");
+        assert!(g.try_claim((1, 1)), "被淘汰的键可重新接管（有界）");
+        assert_eq!(g.order.len(), 3, "容量恒定");
+        assert_eq!(g.claimed.len(), 3);
     }
 }
 

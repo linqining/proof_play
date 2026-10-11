@@ -19,6 +19,7 @@ pub mod exit;
 pub mod keys;
 pub mod monad_bridge;
 pub mod prover;
+pub mod payout_journal;
 pub mod runtime;
 
 #[cfg(test)]

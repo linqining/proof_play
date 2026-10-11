@@ -1,39 +1,38 @@
-import React from 'react';
+import React, { useContext } from 'react';
 import styled from 'styled-components';
+import contentContext from '../../../context/content/contentContext';
 import { Table } from '../../../types/game';
+import { tableSeatCount } from '../../../helpers/seatLayout';
 
 /**
  * 票据抬头（design/table .tb-hd）：桌名 + 手数 + 盲注/最小加注/上限/链上锚点。
  * 底部齿孔线（perforation）为票据共同特征。
  */
+/* 抬头（设计稿 glass-strong 顶栏）：半透明白玻璃 + 细亮边，无票据齿孔 */
 const Wrap = styled.header`
   flex: none;
   display: flex;
   align-items: flex-start;
   gap: 14px;
   padding: 10px 22px 12px;
-  background: ${({ theme }) => theme.colors.lightestBg};
-  position: relative;
-  &::after {
-    content: '';
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: 1px;
-    background: ${({ theme }) => theme.colors.borderMuted};
-  }
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(18px) saturate(1.15);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  color: var(--pp-ink);
 `;
 
 const Kind = styled.div`
-  font-family: ${({ theme }) => theme.fonts.fontFamilySansSerif};
+  font-family: var(--pp-font-heading);
   font-size: 9.5px;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: ${({ theme }) => theme.colors.softerText};
+  color: var(--pp-ink-faint);
 `;
 
 const Title = styled.div`
+  font-family: var(--pp-font-heading);
   font-size: 17px;
   font-weight: 700;
   letter-spacing: 0.01em;
@@ -45,11 +44,11 @@ const Title = styled.div`
 `;
 
 const Hand = styled.span`
-  font-family: ${({ theme }) => theme.fonts.fontFamilySansSerif};
+  font-family: var(--pp-font-body);
   font-variant-numeric: tabular-nums;
   font-size: 11px;
   font-weight: 500;
-  color: ${({ theme }) => theme.colors.softerText};
+  color: var(--pp-ink-muted);
   letter-spacing: 0.06em;
 `;
 
@@ -75,14 +74,14 @@ const Net = styled.span`
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-family: ${({ theme }) => theme.fonts.fontFamilySerif};
+  font-family: var(--pp-font-heading);
   font-variant-numeric: tabular-nums;
   font-size: 10.5px;
-  color: ${({ theme }) => theme.colors.mutedText};
-  border: 1px solid ${({ theme }) => theme.colors.borderMuted};
-  border-radius: 2px;
-  padding: 2px 7px;
-  background: ${({ theme }) => theme.colors.lightestBg};
+  color: var(--pp-ink-soft);
+  border: 1px solid rgba(226, 232, 240, 0.95);
+  border-radius: var(--pp-radius-full);
+  padding: 3px 10px;
+  background: rgba(255, 255, 255, 0.8);
   white-space: nowrap;
 `;
 
@@ -101,33 +100,34 @@ export const ToolButton = styled.button`
   gap: 5px;
   height: 26px;
   padding: 0 10px;
-  font-family: ${({ theme }) => theme.fonts.fontFamilySerif};
+  font-family: var(--pp-font-heading);
   font-size: 11px;
   font-weight: 500;
   letter-spacing: 0.04em;
-  color: ${({ theme }) => theme.colors.mutedText};
-  background: ${({ theme }) => theme.colors.lightestBg};
-  border: 1px solid ${({ theme }) => theme.colors.borderMuted};
-  border-radius: 3px;
+  color: var(--pp-ink-soft);
+  background: rgba(255, 255, 255, 0.8);
+  border: 1px solid rgba(226, 232, 240, 0.95);
+  border-radius: var(--pp-radius-full);
   cursor: pointer;
   white-space: nowrap;
   transition:
-    color ${({ theme }) => theme.timing.fast} ${({ theme }) => theme.easing.easeStandard},
-    border-color ${({ theme }) => theme.timing.fast} ${({ theme }) => theme.easing.easeStandard},
-    background-color ${({ theme }) => theme.timing.fast} ${({ theme }) => theme.easing.easeStandard};
+    color var(--pp-dur-fast) var(--pp-ease),
+    border-color var(--pp-dur-fast) var(--pp-ease),
+    background-color var(--pp-dur-fast) var(--pp-ease);
 
   &:hover:not(:disabled) {
-    color: ${({ theme }) => theme.colors.fontColorDark};
-    border-color: ${({ theme }) => theme.colors.fontColorDark};
+    color: var(--pp-primary-700);
+    border-color: var(--pp-primary-300);
+    background: #fff;
   }
   &:disabled {
-    color: ${({ theme }) => theme.colors.disabledText};
+    color: var(--pp-ink-faint);
     cursor: not-allowed;
     opacity: 0.6;
   }
   &:focus-visible {
     outline: none;
-    box-shadow: 0 0 0 2px rgba(21, 80, 127, 0.35);
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.35);
   }
 `;
 
@@ -142,15 +142,20 @@ interface TicketHeaderProps {
 }
 
 export const TicketHeader: React.FC<TicketHeaderProps> = ({ table, statusNote, toolbar }) => {
+  const { getLocalizedString: t } = useContext(contentContext)!;
   const name = table.name || table.id;
+  // 席位数跟着服务端 maxPlayers（不下发时兜底 9），与 PlayLedger 的座位环同源
+  const seats = tableSeatCount(table.maxPlayers);
   return (
     <Wrap>
       <div style={{ minWidth: 0 }}>
-        <Kind>Texas Hold'em · No Limit · 5 seats</Kind>
+        <Kind>
+          Texas Hold'em · No Limit · {seats} {t('game_hd_seats-suffix')}
+        </Kind>
         <Title>
           {name}
           <Hand>
-            HAND #{table.handId ?? '—'}
+            {t('game_hd_hand-lbl')} #{table.handId ?? '—'}
             {statusNote ? ` · ${statusNote}` : ''}
           </Hand>
         </Title>
@@ -159,11 +164,20 @@ export const TicketHeader: React.FC<TicketHeaderProps> = ({ table, statusNote, t
         <ToolRow>{toolbar}</ToolRow>
         <NetsRow>
           <Net>
-            盲注 {fmt(table.smallBlind)} / {fmt(table.bigBlind)}
+            {t('game_hd_blinds-lbl')} {fmt(table.smallBlind)} /{' '}
+            {fmt(table.bigBlind)}
           </Net>
-          {!!table.minRaise && <Net>最小加注 {fmt(table.minRaise)}</Net>}
-          <Net>最小买入 {fmt(table.minBuyIn)}</Net>
-          <Net>上限 {fmt(table.maxBuyIn)}</Net>
+          {!!table.minRaise && (
+            <Net>
+              {t('game_hd_min-raise-lbl')} {fmt(table.minRaise)}
+            </Net>
+          )}
+          <Net>
+            {t('game_hd_min-buyin-lbl')} {fmt(table.minBuyIn)}
+          </Net>
+          <Net>
+            {t('game_hd_max-buyin-lbl')} {fmt(table.maxBuyIn)}
+          </Net>
         </NetsRow>
       </Right>
     </Wrap>

@@ -122,6 +122,37 @@ const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
     return WasmClientPlayer.new_with_wallet_address(walletAddress);
   }, [walletAddress]);
 
+  /**
+   * 签发一副全新的随机密钥并落盘（与「存储里没有 SK」同一条路径）。
+   * 也是损坏密钥（SK 存在但 from_sk / pk proof 抛错）的唯一恢复手段：
+   * 调用前必须已经把坏条目清掉，否则下次加载仍会读到同一份坏 SK。
+   */
+  const issueFreshKeys = useCallback((): WasmClientPlayer | null => {
+    const newKeys = generateRandomKeys();
+    if (!newKeys) {
+      logger.error('[PlayerContext] Cannot generate keys (no wasm random / no wallet fallback)');
+      return null;
+    }
+    try {
+      const sk = newKeys.get_sk_hex();
+      const pk = newKeys.get_pk_hex();
+      PlayerStorage.setSk(sk);
+      PlayerStorage.setPk(pk);
+      const restoredProof = parsePkProof(newKeys.generate_pk_proof());
+      setPlayerKeys(newKeys, restoredProof, '', pk);
+      // generateRandomKeys 已经把 keyMode 写进 storage，这里同步到 context，
+      // 免得面板还显示上一个（已作废的）密钥来源。
+      setKeyMode(PlayerStorage.getKeyMode());
+      return newKeys;
+    } catch (e) {
+      // 新生成的密钥都读不出来说明是 wasm/协议层问题，不是存储脏数据：
+      // 清掉半成品，避免下一次加载又把半写状态当成有效身份。
+      logger.error('[PlayerContext] Fresh keypair is unusable — clearing player storage:', e);
+      PlayerStorage.clearAll();
+      return null;
+    }
+  }, [generateRandomKeys, setPlayerKeys]);
+
   const getPlayerKeys = useCallback((): WasmClientPlayer | null => {
     if (keysRef.current) {
       return keysRef.current;
@@ -135,18 +166,7 @@ const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
     const storedSk = PlayerStorage.getSk();
     if (!storedSk) {
       logger.warn('[PlayerContext] No SK found in storage, generating a fresh random key (Part B)');
-      const newKeys = generateRandomKeys();
-      if (!newKeys) {
-        logger.error('[PlayerContext] Cannot generate keys (no wasm random / no wallet fallback)');
-        return null;
-      }
-      const sk = newKeys.get_sk_hex();
-      const pk = newKeys.get_pk_hex();
-      PlayerStorage.setSk(sk);
-      PlayerStorage.setPk(pk);
-      const restoredProof = parsePkProof(newKeys.generate_pk_proof());
-      setPlayerKeys(newKeys, restoredProof, "", pk);
-      return newKeys;
+      return issueFreshKeys();
     }
 
     try {
@@ -160,10 +180,17 @@ const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
       logger.log('[PlayerContext] Successfully reconstructed player keys');
       return reconstructedKeys;
     } catch (e) {
-      logger.error('[PlayerContext] Failed to reconstruct player keys:', e);
-      return null;
+      // 存着的 SK 读不出来（非规范标量编码 / 历史版本格式 / 被截断）等同于
+      // 「没有 SK」：坏条目一律清掉再重新签发，本次加载即恢复可用身份，
+      // 下次加载读到的就是新 SK —— 自愈，不要求用户手动清 localStorage。
+      logger.warn(
+        '[PlayerContext] Stored SK is unreadable — discarding corrupt player entries and generating fresh keys:',
+        e,
+      );
+      PlayerStorage.clearAll();
+      return issueFreshKeys();
     }
-  }, [setPlayerKeys, generateRandomKeys]);
+  }, [issueFreshKeys]);
 
   const restoreSession = useCallback((): boolean => {
     const savedGameId = PlayerStorage.getLastGameId();
@@ -190,11 +217,17 @@ const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
       logger.log('[PlayerContext] Player session restored successfully!');
       return true;
     } catch (e) {
-      logger.error('[PlayerContext] Failed to restore player session:', e);
-      PlayerStorage.clearLastGameId();
-      return false;
+      // 同 getPlayerKeys：恢复失败 = 存储里的身份密钥不可用。清掉全部坏条目
+      // 并直接签发新密钥（返回 true，省掉调用方的二次兜底），下次加载读到的
+      // 已经是新 SK —— 自愈。
+      logger.warn(
+        '[PlayerContext] Stored SK is unreadable — discarding corrupt player session and generating fresh keys:',
+        e,
+      );
+      PlayerStorage.clearAll();
+      return !!issueFreshKeys();
     }
-  }, [setPlayerKeys]);
+  }, [setPlayerKeys, issueFreshKeys]);
 
   useEffect(() => {
     restoreSessionRef.current = restoreSession;
@@ -213,16 +246,9 @@ const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
     if (prevWallet !== null) {
       logger.log('[PlayerContext] Wallet address changed, regenerating keys');
       clearPlayerKeys();
-      const newKeys = generateRandomKeys();
-      if (!newKeys) return;
-      const sk = newKeys.get_sk_hex();
-      const pk = newKeys.get_pk_hex();
-      PlayerStorage.setSk(sk);
-      PlayerStorage.setPk(pk);
-      const proof = parsePkProof(newKeys.generate_pk_proof());
-      setPlayerKeys(newKeys, proof, "", pk);
+      issueFreshKeys();
     }
-  }, [walletAddress, wasmReady, clearPlayerKeys, setPlayerKeys, generateRandomKeys]);
+  }, [walletAddress, wasmReady, clearPlayerKeys, issueFreshKeys]);
 
   /** 口令派生切换（B1.5）：同一口令在任何设备恢复同一 pk。 */
   const switchToPassphraseKey = useCallback((passphrase: string): { ok: boolean; error?: string } => {

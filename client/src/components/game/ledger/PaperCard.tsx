@@ -1,13 +1,18 @@
 import React from 'react';
-import styled from 'styled-components';
-import { Lock } from 'lucide-react';
 import type { Card } from '../../../types/game';
+import PokerCard from '../PokerCard';
 
 /**
- * 账簿纸牌（design/table zchain-table-ui.html 的 .pc）：
- * 白卡 + 等宽角标 + 中央花色 glyph，红牌用 --bad 语义色。
- * 牌背 = 密封信封：交叉细网 + 锁 + SEALED + 牌序 #idx。
+ * 牌桌用的牌面适配层（stage 1 迁移）：
+ * 旧「账簿纸牌」（白卡 + 单个中央 glyph + 密封信封牌背）已换成 craft 组件
+ * PokerCard（真 pip 点阵 + 角标 ×2 + J/Q/K 框式 + 冰蓝花纹牌背）。
+ *
+ * 保留这层适配器的原因：ledger 内的调用点（公共牌 / 摊牌亮牌 / 英雄手牌）
+ * 用的是 PaperCard 的旧 props 口径（card? / sealedIndex / small），
+ * 一次性换组件会把三处调用同时改动，适配器让迁移可分步落地。
  */
+
+/** 兼容旧导出：花色字形映射（PokerCard 内部同表） */
 export const SUIT_GLYPH: Record<string, string> = {
   s: '♠',
   h: '♥',
@@ -19,112 +24,33 @@ export const SUIT_GLYPH: Record<string, string> = {
   C: '♣',
 };
 
-const PC = styled.div<{ $red: boolean; $w: number; $h: number }>`
-  width: ${({ $w }) => $w}px;
-  height: ${({ $h }) => $h}px;
-  background: ${({ theme }) => theme.colors.lightestBg};
-  border: 1px solid ${({ theme }) => theme.colors.borderMuted};
-  border-radius: 3px;
-  box-shadow: ${({ theme }) => theme.other.cardDropShadow};
-  position: relative;
-  flex: none;
-  display: block;
-  color: ${({ $red, theme }) => ($red ? theme.colors.danger : theme.colors.fontColorDark)};
-`;
-
-const Ix = styled.span`
-  position: absolute;
-  left: 4px;
-  top: 3px;
-  font-family: ${({ theme }) => theme.fonts.fontFamilySansSerif};
-  font-variant-numeric: tabular-nums;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1.05;
-  text-align: center;
-  letter-spacing: -0.02em;
-  i {
-    display: block;
-    font-style: normal;
-    font-size: 10px;
-    line-height: 1;
-  }
-`;
-
-const Pip = styled.span`
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 26px;
-  line-height: 1;
-`;
-
-const BackArt = styled.div`
-  position: absolute;
-  inset: 0;
-  background:
-    repeating-linear-gradient(45deg, rgba(11, 107, 69, 0.08) 0 3px, transparent 3px 6px),
-    repeating-linear-gradient(-45deg, rgba(11, 107, 69, 0.08) 0 3px, transparent 3px 6px),
-    ${({ theme }) => theme.colors.lightestBg};
-  border-radius: 2px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  color: ${({ theme }) => theme.colors.success};
-  span {
-    font-family: ${({ theme }) => theme.fonts.fontFamilySansSerif};
-    font-size: 7.5px;
-    letter-spacing: 0.1em;
-    font-weight: 600;
-  }
-`;
-
-const BackNo = styled.span`
-  position: absolute;
-  right: 3px;
-  top: 2px;
-  font-family: ${({ theme }) => theme.fonts.fontFamilySansSerif};
-  font-size: 8px;
-  color: ${({ theme }) => theme.colors.softerText};
-`;
-
 interface PaperCardProps {
   card?: Card | null;
   /** 牌背（未开牌）：显示牌序号 */
   sealedIndex?: number;
   small?: boolean;
+  /** 发牌错峰延时（ms） */
+  dealDelay?: number;
+  /** 揭示翻牌动效（开牌 / 摊牌亮牌时用） */
+  flip?: boolean;
 }
 
-export const PaperCard: React.FC<PaperCardProps> = ({ card, sealedIndex, small }) => {
-  const w = small ? 38 : 60;
-  const h = small ? 54 : 84;
-  if (!card) {
-    return (
-      <PC $red={false} $w={w} $h={h} aria-label={`sealed card #${sealedIndex ?? ''}`}>
-        <BackArt>
-          <Lock size={small ? 11 : 15} strokeWidth={1.6} />
-          <span>SEALED</span>
-        </BackArt>
-        {sealedIndex != null && <BackNo>#{sealedIndex}</BackNo>}
-      </PC>
-    );
-  }
-  const suit = SUIT_GLYPH[card.suit] ?? card.suit;
-  const red = card.suit?.toLowerCase() === 'h' || card.suit?.toLowerCase() === 'd';
-  const glyphSize = small ? 18 : 30;
-  return (
-    <PC $red={red} $w={w} $h={h} aria-label={`${card.rank}${suit}`}>
-      <Ix>
-        {card.rank}
-        <i>{suit}</i>
-      </Ix>
-      <Pip style={{ fontSize: glyphSize }}>{suit}</Pip>
-    </PC>
-  );
-};
+export const PaperCard: React.FC<PaperCardProps> = ({
+  card,
+  sealedIndex,
+  small,
+  dealDelay = 0,
+  flip = false,
+}) => (
+  <PokerCard
+    card={card}
+    size={small ? 'sm' : 'md'}
+    /* 台面上的牌比设计稿略大：舞台按 1600×900 设计像素缩放，5 张公共牌留白刚好 */
+    width={small ? '38px' : '52px'}
+    sealedIndex={sealedIndex}
+    dealDelay={dealDelay}
+    flip={flip}
+  />
+);
 
 export default PaperCard;
