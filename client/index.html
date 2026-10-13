@@ -7,7 +7,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
-  <meta name="theme-color" content="#eae1cd" />
+  <meta name="theme-color" content="#f8fafc" />
   <title>ProofPlay Poker — Provably fair Texas Hold'em on Monad</title>
   <link rel="canonical" href="https://strk.secretpokers.com/">
   <meta name="description"
@@ -70,10 +70,10 @@
 
     body {
       min-height: 100%;
-      background-color: #f5f2ea;
+      background-color: #f8fafc;
     }
 
-    /* 账簿启动屏：纸面 pg + 极淡账格横纹，零光晕零渐变 */
+    /* 启动屏（方案 C 玻璃实验室）：冷白底 + 极淡冰蓝细纹，与 React LoadingScreen 同源 */
     .loading-screen {
       width: 100%;
       padding: 0 1.5rem;
@@ -83,11 +83,11 @@
       justify-content: center;
       align-items: center;
       overflow: hidden;
-      background-color: #f5f2ea;
+      background-color: #f8fafc;
       background-image: repeating-linear-gradient(
         180deg,
         transparent 0 27px,
-        rgba(20, 19, 15, 0.035) 27px 28px
+        rgba(15, 23, 42, 0.04) 27px 28px
       );
     }
 
@@ -118,7 +118,7 @@
     .custom-loader {
       transform: scale(1);
       animation: pulse 1.6s ease-in-out infinite;
-      filter: drop-shadow(0 1px 0 rgba(20, 19, 15, 0.06));
+      filter: drop-shadow(0 2px 6px rgba(15, 23, 42, 0.1));
     }
 
     @keyframes pulse {
@@ -153,29 +153,29 @@
   <div class="loading-screen" id="loading-screen">
     <svg width="90" height="123" viewBox="118 86 360 492" fill="none" xmlns="http://www.w3.org/2000/svg" class="custom-loader" id="custom-loader" style="display: none;">
       <defs>
-        <!-- 账簿纸牌：cd 纸白实底 + rl 细边，零渐变 -->
+        <!-- 启动牌面（玻璃实验室）：纯白卡面 + slate 细边，墨色为冷墨 #0F172A -->
         <filter id="softShadow" x="118" y="86" width="360" height="492" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
-          <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#14130f" flood-opacity="0.06"/>
+          <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0F172A" flood-opacity="0.10"/>
         </filter>
       </defs>
 
       <g filter="url(#softShadow)">
-        <rect x="148" y="114" width="300" height="436" rx="14" fill="#fffdf7" stroke="#c3bba7" stroke-width="3"/>
-        <rect x="176" y="142" width="244" height="380" rx="8" fill="none" stroke="#ddd6c6" stroke-width="2.5"/>
+        <rect x="148" y="114" width="300" height="436" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="3"/>
+        <rect x="176" y="142" width="244" height="380" rx="8" fill="none" stroke="#E2E8F0" stroke-width="2.5"/>
 
-        <text x="200" y="212" font-size="64" font-family="'SFMono-Regular', Consolas, 'Liberation Mono', monospace" fill="#14130f" font-weight="800">A</text>
-        <text x="200" y="268" font-size="58" font-family="'SFMono-Regular', Consolas, 'Liberation Mono', monospace" fill="#14130f" font-weight="800">♠</text>
+        <text x="200" y="212" font-size="64" font-family="'SFMono-Regular', Consolas, 'Liberation Mono', monospace" fill="#0F172A" font-weight="800">A</text>
+        <text x="200" y="268" font-size="58" font-family="'SFMono-Regular', Consolas, 'Liberation Mono', monospace" fill="#0F172A" font-weight="800">♠</text>
 
-        <path d="M298 246C286 264 269 281 252 297C236 312 226 330 226 350C226 376 246 394 269 394C282 394 292 389 298 379C304 389 314 394 327 394C350 394 370 376 370 350C370 330 360 312 344 297C327 281 310 264 298 246Z" fill="#14130f"/>
-        <path d="M298 390C293 405 289 418 284 438H312C307 418 303 405 298 390Z" fill="#14130f"/>
+        <path d="M298 246C286 264 269 281 252 297C236 312 226 330 226 350C226 376 246 394 269 394C282 394 292 389 298 379C304 389 314 394 327 394C350 394 370 376 370 350C370 330 360 312 344 297C327 281 310 264 298 246Z" fill="#0F172A"/>
+        <path d="M298 390C293 405 289 418 284 438H312C307 418 303 405 298 390Z" fill="#0F172A"/>
       </g>
     </svg>
     <svg width="520" height="138" viewBox="170 24 520 138" fill="none"  xmlns="http://www.w3.org/2000/svg" id="custom-loader-text" style="display: none; margin-top: 2.5rem; animation: fade-in 0.6s ease-out 0.3s forwards; opacity: 0;">
-      <g fill="#14130f">
+      <g fill="#0F172A">
         <text x="176" y="95" font-size="74" font-family="Inter, Arial, Helvetica, sans-serif" font-weight="800" letter-spacing="0.2" textLength="509" lengthAdjust="spacingAndGlyphs">ProofPlay Poker</text>
-        <text x="179" y="136" font-size="20" font-family="Inter, Arial, Helvetica, sans-serif" font-weight="600" letter-spacing="5" fill="#8a8578">EVERY GAME, PROVEN.</text>
+        <text x="179" y="136" font-size="20" font-family="Inter, Arial, Helvetica, sans-serif" font-weight="600" letter-spacing="5" fill="#64748B">EVERY GAME, PROVEN.</text>
       </g>
-      <path d="M179 156H688" stroke="#ddd6c6" stroke-width="2.5" stroke-linecap="round"/>
+      <path d="M179 156H688" stroke="#E2E8F0" stroke-width="2.5" stroke-linecap="round"/>
     </svg>
 
     <noscript class="no-script">

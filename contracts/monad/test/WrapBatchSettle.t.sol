@@ -6,18 +6,24 @@ import {Groth16VerifierBatch} from "../src/Groth16VerifierBatch.sol";
 import {SettleBatch, BatchProof} from "../src/SettleBatch.sol";
 import {BatchGolden} from "./WrapBatchGolden.sol";
 
-/// @notice groth16-wrap 批量金向量链上验证测试（实现 C，扩容口径
-///         16 × K4 = 64 条语句，对齐 stark-recursion K=64 桶）。
+/// @notice groth16-wrap 批量金向量链上验证测试。
+///
+/// # 形状口径（2026-10-12 对齐当前树）
+/// 金向量 `WrapBatchGolden.sol` 现在是 **SUB_COUNT=1 × SUB_N=4 = 4 条语句**
+/// （由 `prove-batch.sh K=4` 阶段 B 的**真实出证批**生成，program_hash 钉
+/// `0x03977925…`）。以前这里按"16 × K4 = 64 条语句"写死，负例直接按下标取第二/
+/// 第三证明，金向量缩样后全部踩空（`no such proof` / 数组越界 / 错误类型不符）。
+/// 现在所有条数都从 `BatchGolden.*` 推导，"多证明"类负例用**复用证明 + 漂移公开
+/// 输入**构造——这些门只看公开输入与 count，且都在 verifyProof/入账之前，语义不变。
 ///
 /// # 与 8 条缩样口径的关系
 /// - **同一电路族 / 同一 VK**：BatchCircuit 是 sub_n 份单手语句的并列（共享
 ///   program_hash 绑定）；同形状（sub_n=4）电路共享同一 VK（R1CS 只由形状
-///   决定）——16 个证明由同一次 seeded setup 出证，与旧 2 × N4 缩样的
-///   verifier 逐字节同钥。
+///   决定）。
 /// - **容量语义**：SettleBatch 对 count = proofs.length × batchN 只要求
-///   「≤maxStatements 且为 2 的幂」——扩容实例 maxStatements=64 单 tx 吃下
-///   16 证明；旧实例（maxStatements=8）同批会被 BadBatchShape 拒绝（负例
-///   test_OldCapacityContractRejects64）。
+///   「≤maxStatements 且为 2 的幂」；`maxStatements` 是构造期 immutable，改容量
+///   必须换新一台实例（正/负两侧分别由 test_LegacyCapacityAcceptsCurrentBatch
+///   与 test_OverCapacityReverts 钉住）。
 /// - **同一结算语义**：keccak 根重算（覆盖全批语句）、根一次性、
 ///   hand_binding 全局一次性与 N 无关。
 /// - **批次根口径**：链上 keccak 根锚定「已验证语句集合」；与 poker-appchain
@@ -135,10 +141,12 @@ contract WrapBatchSettleTest is Test {
         settle.settleBatch(BatchGolden.KECCAK_ROOT, proofs, pubLists);
     }
 
-    /// 篡改批内 fact（第二证明的 fact_0 +1）→ 该证明配平失败 → BadProof。
+    /// 篡改批内 fact（本证明的 fact_0 +1）→ 该证明配平失败 → BadProof。
+    /// 形状口径：金向量是 **1 证明 × 4 语句**（K=4 真出证批），所以这里取
+    /// pubLists[0][2]，不再是旧 16×K4 批的第二证明。
     function test_TamperedStatementReverts() public {
         (BatchProof[] memory proofs, uint256[][] memory pubLists) = _allProofs();
-        pubLists[1][2] = (pubLists[1][2] + 1) % R;
+        pubLists[0][2] = (pubLists[0][2] + 1) % R;
         vm.expectRevert(SettleBatch.BadProof.selector);
         settle.settleBatch(BatchGolden.KECCAK_ROOT, proofs, pubLists);
     }
@@ -151,46 +159,74 @@ contract WrapBatchSettleTest is Test {
     }
 
     /// 跨证明 program_hash 不一致 → BadBatchShape。
+    /// 这条负例考的是 pubLists 的一致性门（合约在 verifyProof **之前**先比
+    /// `pubLists[j][0] != pubLists[0][0]`），所以第二份证明体直接复用证明 0：
+    /// 金向量只有 1 个证明，但门只看公开输入，不看证明来源。
     function test_ProgramHashMismatchReverts() public {
-        (BatchProof[] memory proofs, uint256[][] memory pubLists) = _allProofs();
-        pubLists[1][0] = (pubLists[1][0] + 1) % R;
+        uint256[][] memory pubLists = new uint256[][](2);
+        BatchProof[] memory proofs = new BatchProof[](2);
+        pubLists[0] = _pubs(0);
+        proofs[0] = _proof(0);
+        // 第二份：只有 program_hash 漂移，语句数与形状都合法
+        uint256[] memory other = _pubs(0);
+        other[0] = (other[0] + 1) % R;
+        pubLists[1] = other;
+        proofs[1] = _proof(0);
         vm.expectRevert(SettleBatch.BadBatchShape.selector);
         settle.settleBatch(BatchGolden.KECCAK_ROOT, proofs, pubLists);
     }
 
-    /// 超容量：17 证明 × 4 = 68 > maxStatements=64 → BadBatchShape（配平前拒）。
+    /// 超容量：容量是按构造参数锁死的（immutable），当前批只有 1×K4=4 条语句，
+    /// 所以"超容量"必须靠**给一台更小的实例喂 2 证明**（8 > maxStatements=4）
+    /// 来构造，而不是照旧口径假设 16 证明。count 门在 verifyProof 之前，
+    /// 证明体复用不影响这条负例的语义。
+    ///
+    /// **正向对照（防空转）**：BadBatchShape 被四种形态复用（长度不符 / count 不是
+    /// 2 的幂 / 跨证明 program_hash 不一致 / 超容量），光断言错误类型分不出撞的是
+    /// 哪条门。所以先在**同一台** maxStatements=4 的实例上结算 1 证明（4 条语句）
+    /// 并断言成功，再喂 2 证明（8 条）断言被拒——两条之间唯一的变量就是 count
+    /// 是否越过容量。（不能用"同一批在大实例上应成功"当对照：复用证明意味着
+    /// 同一 hand_binding 出现两次，会在逐手入账处撞 DuplicateBinding。）
     function test_OverCapacityReverts() public {
-        BatchProof[] memory proofs = new BatchProof[](BatchGolden.SUB_COUNT + 1);
-        uint256[][] memory pubLists = new uint256[][](BatchGolden.SUB_COUNT + 1);
-        for (uint256 j = 0; j < BatchGolden.SUB_COUNT; ++j) {
-            proofs[j] = _proof(j);
-            pubLists[j] = _pubs(j);
+        SettleBatch small = new SettleBatch(address(verifier), BatchGolden.SUB_N, BatchGolden.SUB_N);
+        (BatchProof[] memory one, uint256[][] memory onePubs) = _allProofs();
+        small.settleBatch(BatchGolden.KECCAK_ROOT, one, onePubs);
+        assertTrue(small.settledRoots(BatchGolden.KECCAK_ROOT), "control: 4 statements fit a 4-capacity instance");
+
+        BatchProof[] memory proofs = new BatchProof[](2);
+        uint256[][] memory pubLists = new uint256[][](2);
+        for (uint256 j = 0; j < 2; ++j) {
+            proofs[j] = _proof(0);
+            pubLists[j] = _pubs(0);
         }
-        proofs[BatchGolden.SUB_COUNT] = _proof(0);
-        pubLists[BatchGolden.SUB_COUNT] = _pubs(0);
         vm.expectRevert(SettleBatch.BadBatchShape.selector);
-        settle.settleBatch(BatchGolden.KECCAK_ROOT, proofs, pubLists);
+        small.settleBatch(BatchGolden.KECCAK_ROOT, proofs, pubLists);
     }
 
     /// count 非 2 的幂：3 证明 × 4 = 12 → BadBatchShape。
+    /// batchN=4 时 count 是否 2 的幂只由 proofs.length 决定，故三份复用证明
+    /// 就是这条门的可执行样本（复用在 count 门之后才被碰到，不会被入账）。
     function test_NonPowerOfTwoCountReverts() public {
         BatchProof[] memory proofs = new BatchProof[](3);
         uint256[][] memory pubLists = new uint256[][](3);
         for (uint256 j = 0; j < 3; ++j) {
-            proofs[j] = _proof(j);
-            pubLists[j] = _pubs(j);
+            proofs[j] = _proof(0);
+            pubLists[j] = _pubs(0);
         }
         vm.expectRevert(SettleBatch.BadBatchShape.selector);
         settle.settleBatch(BatchGolden.KECCAK_ROOT, proofs, pubLists);
     }
 
-    /// 旧实例容量（maxStatements=8）拒 64 语句批 → BadBatchShape（扩容必须
-    /// 换新部署：参数是 immutable 构造项，不能原地改）。
-    function test_OldCapacityContractRejects64() public {
+    /// 容量口径的正向对照（旧名 Rejects64，旧形状已不在树里）：扩容到 64 的
+    /// 语义没变——`maxStatements` 是构造期锁死的，改容量必须换新部署；而**当前
+    /// 1×K4=4 语句批在旧 8 容量实例上就能吃下**。这条断言钉的是"换形状之后
+    /// 旧实例并不被浪费"，容量拒绝那一半由 test_OverCapacityReverts 覆盖。
+    function test_LegacyCapacityAcceptsCurrentBatch() public {
         SettleBatch legacy = new SettleBatch(address(verifier), BatchGolden.SUB_N, 8);
         (BatchProof[] memory proofs, uint256[][] memory pubLists) = _allProofs();
-        vm.expectRevert(SettleBatch.BadBatchShape.selector);
         legacy.settleBatch(BatchGolden.KECCAK_ROOT, proofs, pubLists);
+        assertTrue(legacy.settledRoots(BatchGolden.KECCAK_ROOT));
+        assertEq(legacy.maxStatements(), 8, "capacity is a constructor-time immutable");
     }
 
     /// 跨批 binding 重复：settledFact[hb] 预置非零（镜像先前批已入账）→

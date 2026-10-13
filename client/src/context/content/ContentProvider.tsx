@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useMemo, useState, useEffect } from 'react';
 import ContentContext, { ContentContextType } from './contentContext';
 import useContentful from '../../hooks/useContentful';
 import { useLocaContext } from '../localization/locaContext';
@@ -7,9 +7,10 @@ import en from '../localization/locales/en.json';
 import zh from '../localization/locales/zh.json';
 import de from '../localization/locales/de.json';
 
-// Locale JSON is a nested object tree (e.g. whitepaper.ch1.title). We keep the
-// type permissive so a `getLocalizedString('a.b.c')` lookup walks the tree at
-// runtime rather than collapsing it to flat keys at module load time.
+// Locale JSON 允许两种形状：扁平键与嵌套对象树。历史上唯一那棵嵌套树是
+// `whitepaper.*`（随白皮书页面于 2026-10-13 撤下，现在三语包里全是扁平键）。
+// 类型仍保持 permissive、查键仍在运行时走树，而不是在模块加载时摊平：CMS 串
+// 与 `getLocalizedString('a.b.c')` 这类调用不该因为"暂时没树"而改变行为。
 const localTranslations: Record<string, unknown> = { en, zh, de };
 
 interface ContentProviderProps {
@@ -82,12 +83,17 @@ const ContentProvider: React.FC<ContentProviderProps> = ({ children }) => {
   };
 
   /**
-   * Resolve a translation key. Supports dot-notation (e.g. "whitepaper.ch1.title")
-   * by walking into the nested JSON structure. Falls back to the literal key when
-   * the translation is missing — so missing keys are obvious in QA without
-   * breaking the page.
+   * Resolve a translation key. Supports dot-notation by walking into the
+   * nested JSON structure (历史上只有 `whitepaper.*` 用到这条，现在三语包全扁平).
+   * Falls back to English when a key
+   * is missing in the active locale (the raw key is only shown when even English
+   * lacks it), so missing keys stay visible in QA without breaking the page.
+   *
+   * 用 useCallback 钉住身份（只随 lang / CMS 串变化）：socket 监听器等 effect
+   * 会把这个函数关进闭包，若每次渲染都换一个新身份，切语言后新到的广播仍按
+   * 旧语言出文案；反过来把它直接放进依赖数组又会每次渲染重注册监听。
    */
-  const getLocalizedString = (key: string): string => {
+  const getLocalizedString = useCallback((key: string): string => {
     if (localizedStrings && localizedStrings[key]) {
       return localizedStrings[key];
     }
@@ -125,12 +131,15 @@ const ContentProvider: React.FC<ContentProviderProps> = ({ children }) => {
       }
     }
     return key;
-  };
+  }, [lang, localizedStrings]);
+
+  const value = useMemo(
+    () => ({ isLoading, staticPages, getLocalizedString }),
+    [isLoading, staticPages, getLocalizedString],
+  );
 
   return (
-    <ContentContext.Provider
-      value={{ isLoading, staticPages, getLocalizedString }}
-    >
+    <ContentContext.Provider value={value}>
       {children}
     </ContentContext.Provider>
   );

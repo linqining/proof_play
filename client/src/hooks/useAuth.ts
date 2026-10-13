@@ -24,6 +24,7 @@ import {
 } from '../starknet/monadWallet';
 import type { AuthMethod } from '../context/auth/authContext';
 import { logger } from '../helpers/logger';
+import { useContentContext } from '../context/content/contentContext';
 
 interface UseAuthReturn {
   isLoggedIn: boolean;
@@ -45,6 +46,9 @@ const LOGIN_DOMAIN = {
 };
 
 const useAuth = (): UseAuthReturn => {
+  // alert 是要给玩家看的文本：以前两条登录失败路径都吐中文硬编码，
+  // 切到 en/de 也一样（登录失败恰是玩家最需要看懂的一句）。
+  const { getLocalizedString } = useContentContext();
   const token = getToken();
   if (token) setAuthToken(token);
 
@@ -308,7 +312,7 @@ const useAuth = (): UseAuthReturn => {
       }
     } catch (error) {
       logger.error('[Auth] Monad wallet login failed:', error);
-      window.alert(`Monad 钱包登录失败：${(error as Error)?.message ?? error}`);
+      window.alert(`${getLocalizedString('auth_monad-login-failed')}: ${(error as Error)?.message ?? error}`);
     }
     setIsLoading(false);
   };
@@ -342,7 +346,9 @@ const useAuth = (): UseAuthReturn => {
     } catch (error) {
       logger.error('[Auth] ZChain wallet login failed:', error);
       const e = error as { code?: string; message?: string };
-      window.alert(`ProofPlay 钱包登录失败：${e?.code ? `${e.code}: ` : ''}${e?.message ?? error}`);
+      window.alert(
+        `${getLocalizedString('auth_privy-login-failed')}: ${e?.code ? `${e.code}: ` : ''}${e?.message ?? error}`,
+      );
     }
     setIsLoading(false);
   };

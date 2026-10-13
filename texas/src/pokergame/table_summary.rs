@@ -174,8 +174,21 @@ pub struct TableSummaryV2 {
     pub went_to_showdown: bool,
     /// 边池列表（meta.side_pots_count 仅存数量，此处存完整结构）
     pub side_pots: Vec<SidePot>,
-    /// 本手已收台费（链下口径与链上 settle 一致；新一手发牌时清零）
+    /// **本手**已收台费（链下口径与链上 settle 一致；新一手发牌时清零）。
+    /// 消费方全部按"单手"读它：证明侧对账 `hooks.rs::settlement.plan.rake`、
+    /// 小票的 `gross_pot = pot + rake_collected` 重建、前端"本手台费"标签。
+    /// **不要把它当桌台累计**（2026-10-09 就是这么误读成"累计恒为 0"的）。
     pub rake_collected: u64,
+    /// **本桌累计**已收台费（跨手不清零，与上面那个字段是两个口径）。
+    /// 唯一写入口是 `pokergame::rake::book_hand_rake`，两条终局路径（摊牌 /
+    /// 弃牌终局）各调一次；同手内重复结算不会重复计入。
+    ///
+    /// 口径边界：进程内桌台生命周期累计，**服务重启归零**；house 的权威收入在
+    /// 链上（rake 打给运营方/treasury 地址），运营对账以链上转账为准，别拿这个
+    /// 数当账本。它存在的意义是让"这桌一共抽了多少"在界面/接口上有一个不会
+    /// 被读成 0 的字段。
+    #[serde(default)]
+    pub rake_collected_total: u64,
     /// 历史操作记录
     pub history: Vec<serde_json::Value>,
     /// 本手开局时间（epoch ms；start_hand 设置，终局记录用）

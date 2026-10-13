@@ -1,5 +1,6 @@
 mod config;
 mod models;
+mod airdrop;
 mod auth;
 mod handlers;
 mod pokergame;
@@ -108,6 +109,17 @@ async fn run() -> std::io::Result<()> {
         }
     }
 
+    // 测试网空投启动可见性（claim 时刻仍有 chainId==10143 硬门兜底，这里只是
+    // 让运维一眼看到"这台机器开了撒钱口"，见 crate::airdrop 模块头性质 2）。
+    if std::env::var("MONAD_TESTNET_AIRDROP").ok().filter(|s| s.trim() == "1").is_some() {
+        tracing::warn!(
+            "[airdrop] MONAD_TESTNET_AIRDROP=1 — POST /api/funding/testnet-airdrop sends native \
+             MON from MONAD_TESTNET_AIRDROP_KEY_FILE (Monad testnet chainId 10143 only; \
+             claims persisted in {}/airdrop_claims.jsonl)",
+            std::env::var("TEXAS_APPCHAIN_WAL_DIR").unwrap_or_else(|_| "/tmp/texas-appchain".to_string()),
+        );
+    }
+
     let db = Database::new();
 
     let mut initial_tables = HashMap::new();
@@ -207,6 +219,10 @@ async fn run() -> std::io::Result<()> {
         .route("/withdrawal/request", routing::post(withdrawal::request_withdrawal))
         .route("/withdrawal/:id", routing::get(withdrawal::get_withdrawal))
         .route("/withdrawals", routing::get(withdrawal::list_withdrawals));
+    // 测试网 MON 空投（testnet-only，chainId 10143 硬门；见 crate::airdrop）。
+    // 鉴权同其余端点（x-auth-token）；收款人恒为会话钱包，请求体不提供地址。
+    api_routes = api_routes
+        .route("/funding/testnet-airdrop", routing::post(airdrop::testnet_airdrop));
     // audit #9：dev bot 是联调工具，release 构建默认不暴露匿名路由；
     // debug 构建（本地 cargo run）或显式 TEXAS_DEV_BOT_ENABLED=1 才注册。
     if cfg!(debug_assertions) || std::env::var("TEXAS_DEV_BOT_ENABLED").as_deref() == Ok("1") {

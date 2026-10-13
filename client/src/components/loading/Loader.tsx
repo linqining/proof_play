@@ -2,8 +2,8 @@ import React, { useContext } from 'react';
 import styled, { keyframes } from 'styled-components';
 import contentContext from '../../context/content/contentContext';
 
-// 账簿加载态：一张纸牌（A♠）绕纵轴翻转 + 墨色题字。
-// 零渐变、零光晕、零 emoji——牌面语言与 ledger/PaperCard 一致。
+// 加载态：一张牌面（A♠）绕纵轴翻转 + 品牌题字与副标。
+// 牌面口径与 craft 牌面（game/PokerCard）一致：白底、冷墨 hairline、圆角 + 卡片阴影。
 const spin = keyframes`
   0% { transform: rotateY(0deg); }
   100% { transform: rotateY(360deg); }
@@ -27,20 +27,20 @@ const CardContainer = styled.div`
 const CardFace = styled.div`
   width: 100%;
   height: 100%;
-  background: ${({ theme }) => theme.colors.lightestBg};
-  border: 1px solid ${({ theme }) => theme.colors.borderMuted};
-  border-radius: 3px;
-  box-shadow: ${({ theme }) => theme.other.cardDropShadow};
+  background: var(--pp-surface);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  border-radius: var(--pp-radius-md);
+  box-shadow: var(--pp-shadow-card);
   position: relative;
   color: ${({ theme }) => theme.colors.fontColorDark};
 
-  /* 内框：账簿纸牌双线桌沿 */
+  /* 牌面内衬：距边 5px 的一圈细 hairline，让翻转的牌面读起来像一张真牌 */
   &::before {
     content: '';
     position: absolute;
     inset: 5px;
-    border: 1px solid ${({ theme }) => theme.colors.borderSubtle};
-    border-radius: 2px;
+    border: 1px solid var(--pp-border);
+    border-radius: var(--pp-radius-sm);
   }
 `;
 
@@ -76,20 +76,20 @@ const Pip = styled.span`
 
 const LogoText = styled.div`
   margin-top: 1.8rem;
-  font-family: ${({ theme }) => theme.fonts.fontFamilySansSerif};
+  font-family: var(--pp-font-heading);
   font-size: 1.35rem;
   font-weight: 700;
   color: ${({ theme }) => theme.colors.fontColorDark};
-  letter-spacing: 0.06em;
+  letter-spacing: -0.01em;
 `;
 
 const Tagline = styled.div`
   margin-top: 0.45rem;
   font-family: ${({ theme }) => theme.fonts.fontFamilySansSerif};
   font-size: 0.72rem;
-  color: ${({ theme }) => theme.colors.softerText};
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
+  /* 原来是大写 + 0.18em 字距的注记腔，现在收敛为普通浅灰说明文字 */
+  color: var(--pp-ink-muted);
+  letter-spacing: 0.04em;
 `;
 
 const Loader: React.FC = () => {

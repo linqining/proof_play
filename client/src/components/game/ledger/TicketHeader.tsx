@@ -5,8 +5,8 @@ import { Table } from '../../../types/game';
 import { tableSeatCount } from '../../../helpers/seatLayout';
 
 /**
- * 票据抬头（design/table .tb-hd）：桌名 + 手数 + 盲注/最小加注/上限/链上锚点。
- * 底部齿孔线（perforation）为票据共同特征。
+ * 抬头（design/table .tb-hd）：桌名 + 手数 + 盲注/最小加注/买入区间/链上锚点。
+ * 玻璃顶栏语言（--pp-glass + 细亮边 + 冷墨文字），无票据齿孔线。
  */
 /* 抬头（设计稿 glass-strong 顶栏）：半透明白玻璃 + 细亮边，无票据齿孔 */
 const Wrap = styled.header`

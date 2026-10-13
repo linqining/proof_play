@@ -179,6 +179,12 @@ const BlindDisk = styled.span`
   i {
     font-style: normal;
     font-size: 7.5px;
+  /* 窄屏可读下限：舞台按 1600×900 设计像素等比缩放（TableStage 无下限），
+     768–1024 视口下这些微标签会画到 4–5px。只在窄视口把设计单位字号抬上来，
+     ≥1100 完全不动 ⇒ 已验收的桌面观感零变化。实测判据见任务 #84。 */
+  @media screen and (max-width: 1100px) {
+    font-size: 10px;
+  }
     letter-spacing: 0.14em;
     color: var(--pp-ink-faint);
     text-transform: uppercase;
@@ -243,6 +249,12 @@ const BetWrap = styled.div<{ $allin: boolean }>`
 const AllInTag = styled.span`
   font-family: var(--pp-font-heading);
   font-size: 8px;
+  /* 窄屏可读下限：舞台按 1600×900 设计像素等比缩放（TableStage 无下限），
+     768–1024 视口下这些微标签会画到 4–5px。只在窄视口把设计单位字号抬上来，
+     ≥1100 完全不动 ⇒ 已验收的桌面观感零变化。实测判据见任务 #84。 */
+  @media screen and (max-width: 1100px) {
+    font-size: 11px;
+  }
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -335,8 +347,8 @@ const MsgStrip = styled.div`
   max-width: 280px;
 `;
 
-const Msg = styled.div<{ $ok?: boolean }>`
-  background: rgba(255, 255, 255, 0.88);
+const Msg = styled.div<{ $ok?: boolean; $muted?: boolean }>`
+  background: ${({ $muted }) => ($muted ? 'rgba(255, 255, 255, 0.62)' : 'rgba(255, 255, 255, 0.88)')};
   backdrop-filter: blur(20px) saturate(1.2);
   -webkit-backdrop-filter: blur(20px) saturate(1.2);
   border: 1px solid rgba(255, 255, 255, 0.75);
@@ -345,7 +357,7 @@ const Msg = styled.div<{ $ok?: boolean }>`
   border-radius: var(--pp-radius-md);
   padding: 6px 12px;
   font-size: 11.5px;
-  color: var(--pp-ink-soft);
+  color: ${({ $muted }) => ($muted ? 'var(--pp-neutral-500)' : 'var(--pp-ink-soft)')};
   box-shadow: 0 6px 18px rgba(15, 23, 42, 0.1);
   white-space: normal;
   overflow-wrap: anywhere;
@@ -523,6 +535,12 @@ export interface PlayLedgerProps {
   communityCards: { suit: string; rank: string }[];
   decryptedHandCards: string[];
   lastMessage: string | null;
+  /**
+   * 上一手结算摘要（空桌等待时由 Play 从 /history 拉取，T1）。等待态下
+   * winEvents/winMessages 已被服务端清空，结算条本来会是空的——这里补
+   * 「上一手 #N · 谁赢了多少 · 台费」，让玩家在下一手开始前有落点。
+   */
+  lastHandSummary?: string | null;
   onSitDown: (seatNumber: number) => void;
   canSit: boolean;
   /** 页脚右侧动作区（GameUI 或等待提示），由 Play 装配 */
@@ -537,6 +555,7 @@ export const PlayLedger: React.FC<PlayLedgerProps> = ({
   communityCards,
   decryptedHandCards,
   lastMessage,
+  lastHandSummary,
   onSitDown,
   canSit,
   actionSlot,
@@ -550,6 +569,13 @@ export const PlayLedger: React.FC<PlayLedgerProps> = ({
 
   const roles = blindRoles(table);
   const heroSeat = seatId != null ? table.seats[seatId] : null;
+
+  /* 结算条的唯一口径判定：本手有没有自己的赢池行。结构化 winEvents 与散文
+   * winMessages 任一非空即「有」。这个布尔必须被结算条和「上一手摘要」共用
+   * ——2026-10-12 实机抓到过两行同时挂在一条带上互相打架（绿色行显示
+   * 「bot-3 赢 285 · 顺子」， muted 行同时显示「上一手 #111 · bot-2 赢 285」）。 */
+  const hasWinLine =
+    (table.winEvents?.length ?? 0) > 0 || (table.winMessages?.length ?? 0) > 0;
 
   /* 座位环：座数由服务端 maxPlayers 决定（不下发时兜底 9）。快照里若出现
    * 更大号位的座位（配置漂移），也并入环内——任何在座座位都必须点得到。
@@ -782,16 +808,19 @@ export const PlayLedger: React.FC<PlayLedgerProps> = ({
             // 结算条：有结构化 winEvents 就按界面语言拼（牌型名同样走
             // game_handrank_*），否则退回服务端散文 —— 旧服务端宁可显示
             // 英文也不能空着。取"最后一条"沿用原语义（多池时显示末位赢家）。
+            if (!hasWinLine) return null;
             const evs = table.winEvents;
             if (evs && evs.length > 0) {
               return <Msg $ok>{winEventLine(evs[evs.length - 1], getLocalizedString)}</Msg>;
             }
-            if (table.winMessages && table.winMessages.length > 0) {
-              return <Msg $ok>{table.winMessages[table.winMessages.length - 1]}</Msg>;
-            }
-            return null;
+            return <Msg $ok>{table.winMessages![table.winMessages!.length - 1]}</Msg>;
           })()}
           {lastMessage && <Msg>{lastMessage}</Msg>}
+          {/* 「上一手摘要」只在等待态、且本手没有任何赢池行时显示：一旦快照
+           * 带回刚结算那手的信息，摘要就成了滞后一手的矛盾读数。 */}
+          {lastHandSummary &&
+            table.roundState === 'waiting' &&
+            !hasWinLine && <Msg $muted>{lastHandSummary}</Msg>}
           {table.handOver && (
             <Msg>
               <button onClick={onOpenReceipt}>

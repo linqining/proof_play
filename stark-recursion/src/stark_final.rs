@@ -447,13 +447,12 @@ mod tests {
     use groth16_wrap::golden;
     use groth16_wrap::wrap_circuit::HAND_BINDING_INDEX as GHW_BINDING_IDX;
 
-    /// 金向量段形态的 K 手段（手段 = 17 felt 含字面 16：groth16 金向量段
-    /// 16 felt（前缀 15 + 15 词）+ 9 人桌补位 1 词——形状测试语料）。
+    /// 金向量段形态的 K 手段（手段 = 17 felt 含字面 16：groth16 金向量段自
+    /// 2026-10-12 起就是真实九人桌手段，17 felt 自带 cm×9，无需补位词）。
     fn golden_segments(k: usize, program_hash: &Felt252) -> Vec<Felt252> {
-        let mut base: Vec<Felt252> =
+        let base: Vec<Felt252> =
             golden::GOLDEN_OUTPUT.iter().map(|h| felt_from_hex(h).unwrap()).collect();
-        assert_eq!(base.len(), 16, "groth16 金向量 wrap 段 16 词");
-        base.push(Felt252::from(0x5E47u64)); // 9 人桌 cm×9 补位
+        assert_eq!(base.len(), SEGMENT_LEN, "groth16 金向量 wrap 段必须 = 批段长 17");
         let mut segs = Vec::with_capacity(k * SEGMENT_LEN);
         for i in 0..k {
             let mut seg = base.clone();
@@ -524,14 +523,12 @@ mod tests {
     /// fold 金向量段形态的 K 手段（18 词：[批终 acc] ++ golden v2 段 16 ++
     /// [roster_digest]，批终 acc/roster 全手同值——Q-1/D1a 批常量）。
     fn fold_segments(k: usize, program_hash: &Felt252) -> Vec<Felt252> {
-        let mut base_v2: Vec<Felt252> = golden::GOLDEN_OUTPUT
+        let base_v2: Vec<Felt252> = golden::GOLDEN_OUTPUT
             .iter()
-            .skip(1)
+            .skip(1) // wrap 段 [0] = 长度前缀 16，fold 段无前缀
             .map(|h| felt_from_hex(h).unwrap())
             .collect();
-        assert_eq!(base_v2.len(), 15);
-        base_v2.push(Felt252::from(0x5E47u64)); // 9 人桌 cm×9 补位
-        assert_eq!(base_v2.len(), 16);
+        assert_eq!(base_v2.len(), 16, "金向量 v2 段自带 cm×9（九人桌口径）");
         let roster_d = poseidon_hash_many(&[Felt252::from(0x1057u64), Felt252::from(k as u64)]);
         let batch_acc =
             poseidon_hash_many(&[Felt252::from(0xB47Cu64), Felt252::from(k as u64)]);

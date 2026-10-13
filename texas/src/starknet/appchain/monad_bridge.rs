@@ -15,10 +15,13 @@
 //! 启用：`TEXAS_APPCHAIN_PROVIDER=monad`。
 //!
 //! 出金腿（[`VaultProvider::pay_withdrawal`]，`MONAD_PAYOUT_MODE`）：
-//! - `real`——运营方解锁 EOA（`MONAD_PAYOUT_OPERATOR`，缺省回落
-//!   `STARKNET_OPERATOR_ADDRESS`）经 `eth_sendTransaction` 调 L1Bridge
-//!   `payoutNative(to, amount)`，等回执并核对 `status == 0x1`，返回真实
-//!   交易哈希；任何失败一律报错（托管队列有界重试），绝不降级成假交易。
+//! - `real`——运营方 EOA（`MONAD_PAYOUT_OPERATOR`，缺省回落
+//!   `STARKNET_OPERATOR_ADDRESS`）调 L1Bridge `payoutNative(to, amount)`，等回执并
+//!   核对 `status == 0x1`，返回真实交易哈希；任何失败一律报错（托管队列有界重试），
+//!   绝不降级成假交易。**签名分两条腿**（见 [`super::evm_signer`]）：配了本地私钥
+//!   （`MONAD_PAYOUT_KEY_FILE`）就自签走 `eth_sendRawTransaction`——这是公共测试网
+//!   唯一可行的路（实测该 RPC `eth_accounts` = []、`eth_sendTransaction` = -32601）；
+//!   没配则退回节点代签，仅在本地 devnet 成立。
 //!   L1Bridge 的支付口是 `onlyOutbox`（生产 = L1Outbox 持 Merkle 证明），
 //!   本地 devnet 上 outbox 未接线时，**仅当 RPC 是回环地址且 operator 正是
 //!   bridge authority** 才代接一次 `setOutbox(operator)`（一次性、不可逆，
@@ -35,6 +38,9 @@ use std::time::{Duration, Instant};
 use sha3::digest::Digest;
 
 use super::bridge::{DepositEvent, VaultProvider};
+use super::evm_signer::{
+    DEFAULT_OPERATOR_KEY_PATH, EvmSigner, KEY_FILE_ENV, LegacyTx,
+};
 
 /// L1Bridge `DepositInitiated(uint256 indexed nonce, address indexed token,
 /// address indexed to, uint256 amount)` 的事件主题。
@@ -128,7 +134,7 @@ pub fn is_loopback_rpc(rpc_url: &str) -> bool {
 }
 
 /// EVM 地址 hex（0x 前缀，大小写不限）→ 20 字节。
-fn parse_address(s: &str) -> Option<[u8; 20]> {
+pub(crate) fn parse_address(s: &str) -> Option<[u8; 20]> {
     let hex = s.trim().trim_start_matches("0x");
     if hex.len() != 40 {
         return None;
@@ -177,8 +183,39 @@ pub struct MonadVaultProvider {
     /// 打款发起账户（解锁 EOA；`MONAD_PAYOUT_OPERATOR` → 回落
     /// `STARKNET_OPERATOR_ADDRESS`）；None = 无法发起真实打款。
     payout_operator: Option<[u8; 20]>,
+    /// 本地签名钥匙（`MONAD_PAYOUT_KEY_FILE`）。**公共测试网节点不签**
+    /// （实测 `eth_accounts` = []、`eth_sendTransaction` = -32601），所以
+    /// None 时在公网链上真实打款腿根本发不出去——`auto` 据此降级 simulate，
+    /// 而不是发一笔必被拒的交易再让托管队列空转重试。
+    signer: Option<EvmSigner>,
+    /// `eth_chainId` 缓存（0 = 未解析）。EIP-155 摘要域必须绑链 ID，
+    /// 拿配置值猜而不问节点，等于给重放留口子。
+    chain_id: std::sync::atomic::AtomicU64,
     /// 链重置告警去重：记录最近一次已告警的链头，避免同一停滞游标每 2s 刷屏。
     rewind_warned_head: std::sync::atomic::AtomicU64,
+}
+
+/// 出金签名腿三态（**纯函数**判据）：`payout_native` 的签名能力门与启动日志
+/// 共用它，避免"日志说能用、真要打款时才发现不能用"这种两套口径。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SigningLeg {
+    /// 本地自签 → `eth_sendRawTransaction`（公网链唯一可行路）。
+    LocalKey,
+    /// 节点代签 → `eth_sendTransaction`（只有本地 devnet 成立）。
+    NodeSideDevnet,
+    /// 公网链 + 没有钥匙：这笔钱出不了链。
+    Unavailable,
+}
+
+#[must_use]
+fn signing_leg(rpc_url: &str, has_local_key: bool) -> SigningLeg {
+    if has_local_key {
+        SigningLeg::LocalKey
+    } else if is_loopback_rpc(rpc_url) {
+        SigningLeg::NodeSideDevnet
+    } else {
+        SigningLeg::Unavailable
+    }
 }
 
 /// 游标越过链头超过这个块数，就不再是「刚处理完最新一块」的正常领先（那种只有
@@ -248,11 +285,75 @@ impl MonadVaultProvider {
             .or_else(|_| std::env::var("STARKNET_OPERATOR_ADDRESS"))
             .ok()
             .and_then(|s| parse_address(&s));
-        if payout_mode != PayoutMode::Simulate && payout_operator.is_none() {
-            tracing::warn!(
-                "[monad-payout] no payout operator EOA (MONAD_PAYOUT_OPERATOR / STARKNET_OPERATOR_ADDRESS) — \
-                 money-out payouts will be marked SIMULATED (ledger only, no on-chain tx)"
-            );
+        // 本地签名钥匙。三条口径：
+        // ① 文件不存在 = 没配（不是错误；出金腿按 payout_native 的签名能力门降级）；
+        // ② 文件存在但读坏/权限过松，或派生地址 ≠ 打款账户 = **只废签名腿**。
+        //    存款腿不需要这把钥匙，绝不为这个把整个 provider 退回 mock——
+        //    from_env 返回 Err 的既有后果就是 fallback 到 MockVaultProvider
+        //    （runtime.rs:814），那会连链上买入存款都扫不到，把一笔钱的问题
+        //    放大成整条资金链不可用；
+        // ③ 废签名腿时打 ERROR 并写明怎么修：随后 `real` 模式硬失败、
+        //    `auto` 走 simulate，两者都在日志里点名，不静默。
+        let signer = match EvmSigner::from_env() {
+            Ok(None) => None,
+            Ok(Some(candidate)) => match payout_operator {
+                Some(operator) => match candidate.assert_signer_is(&operator) {
+                    Ok(()) => {
+                        tracing::info!(
+                            "[monad-payout] local signing key loaded: operator 0x{} signs raw txs \
+                             (eth_sendRawTransaction) — works on public RPC",
+                            hex::encode(operator)
+                        );
+                        Some(candidate)
+                    }
+                    Err(e) => {
+                        tracing::error!("[monad-payout] PAYOUT SIGNING LEG DISABLED: {e}");
+                        None
+                    }
+                },
+                // 有钥匙没账户：把钥匙对应的地址告诉运维，而不是自己猜一个
+                None => {
+                    tracing::error!(
+                        "[monad-payout] PAYOUT SIGNING LEG DISABLED: signing key loaded for \
+                         0x{} but no payout operator is configured — set \
+                         MONAD_PAYOUT_OPERATOR=0x{}",
+                        hex::encode(candidate.address()),
+                        hex::encode(candidate.address())
+                    );
+                    None
+                }
+            },
+            Err(e) => {
+                tracing::error!(
+                    "[monad-payout] PAYOUT SIGNING LEG DISABLED: {e} — fix the key file \
+                     ({KEY_FILE_ENV}, 缺省 {DEFAULT_OPERATOR_KEY_PATH})"
+                );
+                None
+            }
+        };
+        if payout_mode != PayoutMode::Simulate && signer.is_none() {
+            match payout_operator {
+                Some(operator) => {
+                    let chain_note = if is_loopback_rpc(&rpc_url) {
+                        "local devnet only — node-side signing (eth_sendTransaction) works here, \
+                         a public RPC will refuse it"
+                    } else {
+                        "public RPC has no node-side signing (measured: eth_accounts=[], \
+                         eth_sendTransaction=-32601) — real payouts cannot be sent on this chain"
+                    };
+                    tracing::warn!(
+                        "[monad-payout] no usable local signing key ({}): operator 0x{} — {chain_note}; \
+                         set {} if payouts must move real funds",
+                        DEFAULT_OPERATOR_KEY_PATH,
+                        hex::encode(operator),
+                        KEY_FILE_ENV
+                    );
+                }
+                None => tracing::warn!(
+                    "[monad-payout] no payout operator EOA (MONAD_PAYOUT_OPERATOR / STARKNET_OPERATOR_ADDRESS) — \
+                     money-out payouts will be marked SIMULATED (ledger only, no on-chain tx)"
+                ),
+            }
         }
         Ok(Self {
             rpc_url,
@@ -262,6 +363,8 @@ impl MonadVaultProvider {
             http,
             payout_mode,
             payout_operator,
+            signer,
+            chain_id: std::sync::atomic::AtomicU64::new(0),
             rewind_warned_head: std::sync::atomic::AtomicU64::new(u64::MAX),
         })
     }
@@ -279,6 +382,17 @@ impl MonadVaultProvider {
     #[must_use]
     pub fn payout_mode_for_log(&self) -> &'static str {
         self.payout_mode.as_str()
+    }
+
+    /// 出金**签名腿**（启动日志用；不含任何密钥材料）。一行就能看出这笔钱
+    /// 到底能不能出链：本地自签 / 节点代签（仅 devnet）/ 不可用（公网链）。
+    #[must_use]
+    pub fn payout_signing_for_log(&self) -> &'static str {
+        match signing_leg(&self.rpc_url, self.signer.is_some()) {
+            SigningLeg::LocalKey => "local-key(raw-tx)",
+            SigningLeg::NodeSideDevnet => "node-side(devnet)",
+            SigningLeg::Unavailable => "unavailable(public-rpc)",
+        }
     }
 
     /// 同步 JSON-RPC POST（VaultProvider 为同步 trait；与 StarknetVaultProvider
@@ -365,6 +479,35 @@ impl MonadVaultProvider {
 // ===== 出金腿（pay_withdrawal 的实现体）=====
 
 impl MonadVaultProvider {
+    /// 只用到 RPC 腿的最小装配（testnet airdrop，`crate::airdrop`）：不读桥
+    /// 配置、不带打款状态机——`eth_chainId` / 自签原生转账 / 回执核对就够。
+    /// `bridge` 为零地址：这些腿从不触碰合约调用，别把它当可用 provider 扩散
+    /// 到出入金路径（那些必须走 `from_env` 的完整配置门）。
+    pub(crate) fn rpc_only(rpc_url: &str) -> Result<Self, String> {
+        Ok(Self {
+            rpc_url: rpc_url.to_string(),
+            bridge: [0u8; 20],
+            from_block: 0,
+            source_chain: 0,
+            http: reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(15))
+                .build()
+                .map_err(|e| format!("http client: {e}"))?,
+            payout_mode: PayoutMode::Simulate,
+            payout_operator: None,
+            signer: None,
+            chain_id: std::sync::atomic::AtomicU64::new(0),
+            rewind_warned_head: std::sync::atomic::AtomicU64::new(u64::MAX),
+        })
+    }
+
+    /// 网络门用的链 ID 读数（[`Self::resolve_chain_id`] 的对外口，缓存同源：
+    /// 门判过的链与随后签名用的 EIP-155 域不可能分叉）。
+    pub(crate) fn eth_chain_id(&self) -> Result<u64, String> {
+        self.resolve_chain_id()
+            .map_err(|e| match e { PayoutFail::Config(m) | PayoutFail::Chain(m) => m })
+    }
+
     /// felt 形态收款地址（32B 大端，EVM 地址高 12 字节为零）→ 20 字节。
     fn evm_recipient(payout_address: &[u8; 32]) -> Result<[u8; 20], String> {
         if payout_address[..12].iter().any(|&b| b != 0) {
@@ -438,35 +581,264 @@ impl MonadVaultProvider {
         Ok(bytes[bytes.len() - 20..].try_into().expect("20 bytes"))
     }
 
-    /// 发一笔合约调用（estimateGas → limit×11/10+1 → eth_sendTransaction →
-    /// 等回执核对 status==0x1），返回 32B 交易哈希。
-    ///
-    /// anvil 对解锁账户代签（本地 devnet 无 keystore 面）；Monad 测试网按
-    /// limit 计费，gas 余量口径与 `client/src/starknet/monadWallet.ts`
-    /// (`buildMonadTxParams`) 与部署脚本一致（×11/10+1）。
+    /// 发一笔合约调用：有本地签名钥匙走 `eth_sendRawTransaction`（公网链的
+    /// 唯一可行路，见 [`super::evm_signer`] 模块头实测口径），否则交给节点
+    /// 代签（`eth_sendTransaction`，只有本地 devnet 支持）。两条腿共用同一
+    /// 「estimate → limit×11/10+1 → 发送 → 等回执核对 status==0x1」口径。
     fn send_tx(&self, from: &[u8; 20], data: &str) -> Result<[u8; 32], PayoutFail> {
-        let from_hex = format!("0x{}", hex::encode(from));
-        let to_hex = format!("0x{}", hex::encode(self.bridge));
-        let tx = serde_json::json!({ "from": from_hex, "to": to_hex, "data": data, "value": "0x0" });
+        if let Some(signer) = &self.signer {
+            return self.send_signed_tx(signer, from, data);
+        }
+        self.send_node_tx(from, data)
+    }
+
+    /// gas 上限：`eth_estimateGas` ×11/10 + 1（与
+    /// `client/src/starknet/monadWallet.ts` (`buildMonadTxParams`) 及部署脚本
+    /// 同口径）。必须带 `from`：节点缺 `from` 时按零地址估算会 OutOfFunds 报错。
+    fn estimate_gas(&self, from_hex: &str, data: &str) -> Result<u64, PayoutFail> {
+        let tx = serde_json::json!({
+            "from": from_hex,
+            "to": format!("0x{}", hex::encode(self.bridge)),
+            "data": data,
+            "value": "0x0",
+        });
         let est = self
             .rpc("eth_estimateGas", serde_json::json!([tx]))
             .map_err(PayoutFail::Chain)?;
+        Self::gas_with_headroom(est)
+    }
+
+    /// 原生转账腿的 gas 估算（testnet airdrop）：任意 `to` + 非零 `value`、
+    /// 空 calldata；余量纪律与 [`Self::estimate_gas`] 全等（同一
+    /// [`Self::gas_with_headroom`]，杜绝两处漂移）。
+    fn estimate_gas_value(&self, from_hex: &str, to_hex: &str, value_wei: u128) -> Result<u64, PayoutFail> {
+        let tx = serde_json::json!({
+            "from": from_hex,
+            "to": to_hex,
+            "data": "0x",
+            "value": format!("0x{value_wei:x}"),
+        });
+        let est = self
+            .rpc("eth_estimateGas", serde_json::json!([tx]))
+            .map_err(PayoutFail::Chain)?;
+        Self::gas_with_headroom(est)
+    }
+
+    /// `eth_estimateGas` 结果 → 实际上限（×11/10 + 1；0 与溢出都是硬失败）。
+    fn gas_with_headroom(est: serde_json::Value) -> Result<u64, PayoutFail> {
         let est = Self::quantity(&est).ok_or_else(|| {
             PayoutFail::Chain("eth_estimateGas: unexpected result".to_string())
         })?;
-        let est = u64::try_from(est).unwrap_or(u64::MAX);
+        let est = u64::try_from(est).map_err(|_| PayoutFail::Chain("eth_estimateGas overflow".into()))?;
         if est == 0 {
             return Err(PayoutFail::Chain("eth_estimateGas returned 0".into()));
         }
-        let gas_price = self
+        Ok(est.saturating_mul(11) / 10 + 1)
+    }
+
+    /// 节点建议 gasPrice（wei）。取不到时按 1 gwei 兜底——真实打款腿宁可
+    /// 报价偏低被节点拒（Chain 错误、托管重试），也不要静默塞一个 0。
+    fn gas_price(&self) -> Result<u128, PayoutFail> {
+        let v = self
             .rpc("eth_gasPrice", serde_json::json!([]))
             .map_err(PayoutFail::Chain)?;
-        let gp = Self::quantity(&gas_price).unwrap_or(1_000_000_000);
-        let gp = u64::try_from(gp).unwrap_or(1_000_000_000);
-        let gas = est.saturating_mul(11) / 10 + 1;
+        Ok(Self::quantity(&v).unwrap_or(1_000_000_000).max(1))
+    }
+
+    /// 链 ID（EIP-155 摘要域）：向节点要并缓存。绝不拿配置猜——同一把钥匙
+    /// 既在测试网又在主网时，猜错就是把资金签名放到另一条链上。
+    fn resolve_chain_id(&self) -> Result<u64, PayoutFail> {
+        use std::sync::atomic::Ordering;
+        let cached = self.chain_id.load(Ordering::Relaxed);
+        if cached != 0 {
+            return Ok(cached);
+        }
+        let v = self
+            .rpc("eth_chainId", serde_json::json!([]))
+            .map_err(PayoutFail::Chain)?;
+        let raw = Self::quantity(&v)
+            .ok_or_else(|| PayoutFail::Chain("eth_chainId: unexpected result".into()))?;
+        let id = u64::try_from(raw).map_err(|_| PayoutFail::Chain("eth_chainId overflow".into()))?;
+        if id == 0 {
+            return Err(PayoutFail::Chain("eth_chainId returned 0".into()));
+        }
+        self.chain_id.store(id, Ordering::Relaxed);
+        Ok(id)
+    }
+
+    /// 账户 nonce（latest）。
+    fn account_nonce(&self, from_hex: &str) -> Result<u64, PayoutFail> {
+        let v = self
+            .rpc(
+                "eth_getTransactionCount",
+                serde_json::json!([from_hex, "latest"]),
+            )
+            .map_err(PayoutFail::Chain)?;
+        let raw = Self::quantity(&v)
+            .ok_or_else(|| PayoutFail::Chain("eth_getTransactionCount: unexpected result".into()))?;
+        u64::try_from(raw).map_err(|_| PayoutFail::Chain("nonce overflow".into()))
+    }
+
+    /// 本地签名腿（公网链）：组 EIP-155 交易 → secp256k1 自签 →
+    /// `eth_sendRawTransaction` → 等回执。
+    fn send_signed_tx(
+        &self,
+        signer: &EvmSigner,
+        from: &[u8; 20],
+        data: &str,
+    ) -> Result<[u8; 32], PayoutFail> {
+        // 钥匙与账户不符 = 配置错，不是链上失败：按 Config 走降级口径，
+        // 绝不拿另一把钥匙替别人签出金。
+        signer.assert_signer_is(from).map_err(PayoutFail::Config)?;
+        let chain_id = self.resolve_chain_id()?;
+        let from_hex = format!("0x{}", hex::encode(from));
+        let nonce = signer.next_nonce(self.account_nonce(&from_hex)?);
+        let gas_limit = self.estimate_gas(&from_hex, data)?;
+        let gas_price = self.gas_price()?;
+        let tx = LegacyTx {
+            nonce,
+            gas_price,
+            gas_limit,
+            to: self.bridge,
+            value: 0,
+            data: hex::decode(data.trim_start_matches("0x"))
+                .map_err(|e| PayoutFail::Chain(format!("calldata hex: {e}")))?,
+            chain_id,
+        };
+        let signed = signer.sign(&tx).map_err(PayoutFail::Chain)?;
+        let raw_hex = format!("0x{}", hex::encode(&signed.raw));
+        let accepted = self.rpc("eth_sendRawTransaction", serde_json::json!([raw_hex]));
+        let tx_hex = match accepted {
+            Ok(v) => v
+                .as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| PayoutFail::Chain("eth_sendRawTransaction: no tx hash".to_string()))?,
+            Err(e) => {
+                // 节点拒收（nonce 太旧 / 费用不足 / 余额不够）：本地 nonce 账本
+                // 必须作废，否则下一笔继续踩同一个 nonce 永远出不去。
+                signer.forget_nonce();
+                return Err(PayoutFail::Chain(e));
+            }
+        };
+        // 自算 tx 哈希（keccak(raw)）与节点返回必须一致：不一致就是编码或签名
+        // 域有偏差，绝不能把这笔当成功推进托管账。
+        let self_hash = format!("0x{}", hex::encode(signed.hash));
+        if !tx_hex.eq_ignore_ascii_case(&self_hash) {
+            signer.forget_nonce();
+            return Err(PayoutFail::Chain(format!(
+                "raw tx hash mismatch: node {tx_hex} ≠ local {self_hash} (encoding divergence)"
+            )));
+        }
+        match self.await_receipt(&tx_hex) {
+            Ok(hash) => {
+                tracing::info!(
+                    "[monad-payout] locally signed payout accepted: chain {chain_id} nonce {nonce} \
+                     gas {gas_limit} @ {gas_price} wei, tx {tx_hex}"
+                );
+                Ok(hash)
+            }
+            Err(e) => {
+                signer.forget_nonce();
+                Err(e)
+            }
+        }
+    }
+
+    /// 原生 MON 值转移的**兄弟腿**（testnet airdrop，`crate::airdrop`）：与
+    /// [`Self::send_signed_tx`] 同一 nonce 账本 / gas 口径 / 自算 tx-hash 对拍 /
+    /// 失败 `forget_nonce` 纪律，差别只在 `to` 是任意 20 字节地址、data 为空。
+    /// 既有合约调用腿（`payoutNative`）的 `to: self.bridge, value: 0` 语义
+    /// 不受影响。
+    ///
+    /// ⚠ 本函数**能把钱发给任何地址**——安全性质完全由调用方保证：收款人
+    /// 必须取自认证会话（见 `crate::airdrop::session_recipient`），且链门
+    /// （`eth_chain_id() == MONAD 测试网 10143`）必须先由调用方把过。
+    pub(crate) fn send_signed_value(
+        &self,
+        signer: &EvmSigner,
+        to: &[u8; 20],
+        value_wei: u128,
+    ) -> Result<[u8; 32], String> {
+        self.send_signed_value_inner(signer, to, value_wei)
+            .map_err(String::from)
+    }
+
+    fn send_signed_value_inner(
+        &self,
+        signer: &EvmSigner,
+        to: &[u8; 20],
+        value_wei: u128,
+    ) -> Result<[u8; 32], PayoutFail> {
+        if value_wei == 0 {
+            return Err(PayoutFail::Config("native value transfer must be > 0".into()));
+        }
+        if to == &[0u8; 20] {
+            return Err(PayoutFail::Config("native value transfer recipient is zero address".into()));
+        }
+        // from 恒等于签名钥匙自身地址——"替别人签"在构造上不存在，
+        // 出金腿那种 assert_signer_is(外部账户) 的核对在这里是恒真的，略去。
+        let from = signer.address();
+        let chain_id = self.resolve_chain_id()?;
+        let from_hex = format!("0x{}", hex::encode(from));
+        let to_hex = format!("0x{}", hex::encode(to));
+        let nonce = signer.next_nonce(self.account_nonce(&from_hex)?);
+        let gas_limit = self.estimate_gas_value(&from_hex, &to_hex, value_wei)?;
+        let gas_price = self.gas_price()?;
+        let tx = LegacyTx {
+            nonce,
+            gas_price,
+            gas_limit,
+            to: *to,
+            value: value_wei,
+            data: Vec::new(),
+            chain_id,
+        };
+        let signed = signer.sign(&tx).map_err(PayoutFail::Chain)?;
+        let raw_hex = format!("0x{}", hex::encode(&signed.raw));
+        let accepted = self.rpc("eth_sendRawTransaction", serde_json::json!([raw_hex]));
+        let tx_hex = match accepted {
+            Ok(v) => v
+                .as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| PayoutFail::Chain("eth_sendRawTransaction: no tx hash".to_string()))?,
+            Err(e) => {
+                // 与 send_signed_tx 同纪律：节点拒收必须作废本地 nonce 账本。
+                signer.forget_nonce();
+                return Err(PayoutFail::Chain(e));
+            }
+        };
+        // 自算 keccak(raw) 与节点返回全等才认成功（同 send_signed_tx，不放松）。
+        let self_hash = format!("0x{}", hex::encode(signed.hash));
+        if !tx_hex.eq_ignore_ascii_case(&self_hash) {
+            signer.forget_nonce();
+            return Err(PayoutFail::Chain(format!(
+                "raw tx hash mismatch: node {tx_hex} ≠ local {self_hash} (encoding divergence)"
+            )));
+        }
+        match self.await_receipt(&tx_hex) {
+            Ok(hash) => {
+                tracing::info!(
+                    "[monad-value] locally signed native transfer: chain {chain_id} nonce {nonce} \
+                     {value_wei} wei → {to_hex}, tx {tx_hex}"
+                );
+                Ok(hash)
+            }
+            Err(e) => {
+                signer.forget_nonce();
+                Err(e)
+            }
+        }
+    }
+
+    /// 节点代签腿（仅本地 devnet 有意义：公共 RPC 不提供该方法）。
+    fn send_node_tx(&self, from: &[u8; 20], data: &str) -> Result<[u8; 32], PayoutFail> {
+        let from_hex = format!("0x{}", hex::encode(from));
+        let gas = self.estimate_gas(&from_hex, data)?;
+        let gp = self.gas_price()?;
+        let gp = u64::try_from(gp).unwrap_or(u64::MAX);
         let params = serde_json::json!([{
             "from": from_hex,
-            "to": to_hex,
+            "to": format!("0x{}", hex::encode(self.bridge)),
             "data": data,
             "value": "0x0",
             "gas": format!("0x{gas:x}"),
@@ -479,14 +851,18 @@ impl MonadVaultProvider {
             .as_str()
             .ok_or_else(|| PayoutFail::Chain("eth_sendTransaction: no tx hash".to_string()))?
             .to_string();
-        // 回执等待：30s 上限（anvil 即时，公网有出块延迟）——与
-        // fetch_deposit_proof 的存款侧同口径。
+        self.await_receipt(&tx_hex)
+    }
+
+    /// 回执等待：30s 上限（anvil 即时，公网有出块延迟）——与
+    /// fetch_deposit_proof 的存款侧同口径。
+    fn await_receipt(&self, tx_hex: &str) -> Result<[u8; 32], PayoutFail> {
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             let receipt = self
                 .rpc(
                     "eth_getTransactionReceipt",
-                    serde_json::json!([tx_hex.clone()]),
+                    serde_json::json!([tx_hex]),
                 )
                 .map_err(PayoutFail::Chain)?;
             if !receipt.is_null() {
@@ -525,6 +901,17 @@ impl MonadVaultProvider {
         })?;
         if recipient == &[0u8; 20] {
             return Err(PayoutFail::Config("payout recipient is zero address".into()));
+        }
+        // 签名能力门（2026-10-12 实测：公共 Monad 测试网 `eth_accounts` = []、
+        // `eth_sendTransaction` = -32601 Method not found）——公网链上没有本地
+        // 钥匙就是"配置不足"，按 auto 的口径降级并点名，而不是发一笔必被节点
+        // 拒绝的交易、把已烧 note 的提现挂在托管队列里无界重试。
+        if signing_leg(&self.rpc_url, self.signer.is_some()) == SigningLeg::Unavailable {
+            return Err(PayoutFail::Config(format!(
+                "RPC {} offers no node-side signing and no local key is configured \
+                 ({} / {} absent) — payouts cannot move on-chain here",
+                self.rpc_url, DEFAULT_OPERATOR_KEY_PATH, KEY_FILE_ENV
+            )));
         }
         // 1. 储备门：合约余额不足时 payoutNative 的 call.value 必 revert，
         //    先读一次给可诊断的错。
@@ -850,6 +1237,32 @@ pub async fn verify_deposit_and_mint(
 mod tests {
     use super::*;
 
+    /// 测试用 provider：默认不碰链（rpc 指向不可达回环端口，只有真去 RPC 才会失败）。
+    fn test_provider(
+        rpc_url: &str,
+        payout_mode: PayoutMode,
+        payout_operator: Option<[u8; 20]>,
+        signer: Option<EvmSigner>,
+    ) -> MonadVaultProvider {
+        MonadVaultProvider {
+            rpc_url: rpc_url.into(),
+            bridge: parse_address("0x5FbDB2315678afecb367f032d93F642f64180aa3").unwrap(),
+            from_block: 0,
+            source_chain: 0,
+            http: reqwest::Client::new(),
+            payout_mode,
+            payout_operator,
+            signer,
+            chain_id: std::sync::atomic::AtomicU64::new(0),
+            rewind_warned_head: std::sync::atomic::AtomicU64::new(u64::MAX),
+        }
+    }
+
+    /// 2026-10-12 实测的公共测试网 RPC（本模块头那条 -32601 结论的来源）。
+    const PUBLIC_RPC: &str = "https://testnet-rpc.monad.xyz";
+    /// 不可达回环端口：任何"本该不碰链"的路径一旦碰了就会立刻报错，测试可判别。
+    const DEAD_RPC: &str = "http://127.0.0.1:1";
+
     /// 存款游标决策：正常领先空转、追平后继续扫、链重置退回 from_block。
     #[test]
     fn deposit_scan_start_handles_normal_advance_and_chain_reset() {
@@ -905,16 +1318,12 @@ mod tests {
     #[test]
     fn decode_anvil_deposit_log() {
         // 2026-10-06 anvil 实链事件（地址 EIP-55 大小写、紧凑 quantity）。
-        let provider = MonadVaultProvider {
-            rpc_url: "http://127.0.0.1:8545".into(),
-            bridge: parse_address("0x5FbDB2315678afecb367f032d93F642f64180aa3").unwrap(),
-            from_block: 0,
-            source_chain: 0,
-            http: reqwest::Client::new(),
-            payout_mode: PayoutMode::Simulate,
-            payout_operator: None,
-            rewind_warned_head: std::sync::atomic::AtomicU64::new(u64::MAX),
-        };
+        let provider = test_provider(
+            "http://127.0.0.1:8545",
+            PayoutMode::Simulate,
+            None,
+            None,
+        );
         let log: serde_json::Value = serde_json::json!({
             "address": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
             "topics": [
@@ -1014,16 +1423,7 @@ mod tests {
     /// simulate 模式：不碰链，返回带标记的合成哈希（payout_is_simulated 真）。
     #[test]
     fn simulate_mode_pays_marked_tx_without_chain() {
-        let provider = MonadVaultProvider {
-            rpc_url: "http://127.0.0.1:1".into(), // 不可达也不该被调用
-            bridge: parse_address("0x5FbDB2315678afecb367f032d93F642f64180aa3").unwrap(),
-            from_block: 0,
-            source_chain: 0,
-            http: reqwest::Client::new(),
-            payout_mode: PayoutMode::Simulate,
-            payout_operator: None,
-            rewind_warned_head: std::sync::atomic::AtomicU64::new(u64::MAX),
-        };
+        let provider = test_provider(DEAD_RPC, PayoutMode::Simulate, None, None);
         let mut recipient = [0u8; 32];
         recipient[12..].copy_from_slice(
             &parse_address("0x70997970C51812dc3A010C7d01b50e0d17dc79C8").unwrap(),
@@ -1037,5 +1437,129 @@ mod tests {
         // 零额与非法收款人 fail-closed（不产生"已付"记录）。
         assert!(provider.pay_withdrawal(&recipient, 0, &[0x11; 32]).is_err());
         assert!(provider.pay_withdrawal(&[0x99; 32], 1, &[0x11; 32]).is_err());
+    }
+
+    // ===== 签名能力门（2026-10-12 事故：公共 RPC 无 eth_sendTransaction）=====
+
+    fn recipient_felt(addr: &str) -> [u8; 32] {
+        let mut felt = [0u8; 32];
+        felt[12..].copy_from_slice(&parse_address(addr).unwrap());
+        felt
+    }
+
+    /// 公网 RPC + 没有本地钥匙 = 配置不足：`payout_native` 必须在**任何 RPC
+    /// 调用之前**判定并返回 Config（否则就是发一笔必被拒的交易，把已烧 note
+    /// 的提现挂在托管队列里无界重试）。
+    #[test]
+    fn public_rpc_without_signing_key_is_config_refusal_not_chain_failure() {
+        let operator = parse_address("0x3729F2b22d79A023f282Afd9779D4C7821415C5A");
+        let provider = test_provider(PUBLIC_RPC, PayoutMode::Real, operator, None);
+        let err = provider
+            .payout_native(&operator.unwrap(), 1_000)
+            .expect_err("must refuse");
+        match err {
+            PayoutFail::Config(m) => {
+                assert!(m.contains("no node-side signing"), "{m}");
+                assert!(m.contains(PUBLIC_RPC), "{m}");
+            }
+            PayoutFail::Chain(m) => panic!("should be Config (pre-RPC), got Chain: {m}"),
+        }
+    }
+
+    /// 同一配置走 `auto`：降级为 simulated 并在 REST/日志标注"链上未动"，
+    /// 而不是让托管执行器重试到耗尽。`real` 则硬失败（绝不假装付过）。
+    #[test]
+    fn auto_downgrades_and_real_refuses_on_public_rpc_without_key() {
+        use super::super::bridge::VaultProvider;
+        let operator = parse_address("0x3729F2b22d79A023f282Afd9779D4C7821415C5A").unwrap();
+        let recipient = recipient_felt("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+
+        let auto = test_provider(PUBLIC_RPC, PayoutMode::Auto, Some(operator), None);
+        let tx = auto
+            .pay_withdrawal(&recipient, 1_000, &[0x22; 32])
+            .expect("auto degrades to simulated");
+        assert!(is_simulated_tx(&tx));
+        assert!(auto.payout_is_simulated(&tx));
+        // 记账式腿：启动负债重放据此自动重付（见 payout_moves_real_funds）
+        assert!(auto.payout_moves_real_funds()); // mode=auto 仍按"可能动真钱"对待
+        assert!(auto.payout_is_simulated(&tx)); // 而这一笔实测确实没出链
+
+        let real = test_provider(PUBLIC_RPC, PayoutMode::Real, Some(operator), None);
+        let err = real
+            .pay_withdrawal(&recipient, 1_000, &[0x22; 32])
+            .expect_err("real must refuse");
+        assert!(err.contains("mode=real"), "{err}");
+    }
+
+    /// 签名腿判据（纯函数）：有钥匙一律自签；没钥匙只看链。
+    #[test]
+    fn signing_leg_decision_is_chain_and_key_aware() {
+        assert_eq!(signing_leg(PUBLIC_RPC, true), SigningLeg::LocalKey);
+        assert_eq!(signing_leg(DEAD_RPC, true), SigningLeg::LocalKey);
+        assert_eq!(signing_leg(PUBLIC_RPC, false), SigningLeg::Unavailable);
+        assert_eq!(signing_leg(DEAD_RPC, false), SigningLeg::NodeSideDevnet);
+        assert_eq!(
+            signing_leg("http://localhost:8545", false),
+            SigningLeg::NodeSideDevnet
+        );
+    }
+
+    /// 本地 devnet 不受这条门影响（节点代签本来就成立）：没钥匙时也不该在门前
+    /// 被拦，要真去发一次 RPC——这里用不可达端口证明"门没拦、是链不通"
+    /// （Chain 错误而非 Config）。需要 tokio 多线程运行时：`rpc()` 走
+    /// `block_in_place`。
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn loopback_rpc_still_uses_node_side_signing() {
+        let operator = parse_address("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266").unwrap();
+        let provider = test_provider(DEAD_RPC, PayoutMode::Real, Some(operator), None);
+        let err = provider
+            .payout_native(&operator, 1_000)
+            .expect_err("unreachable node");
+        match err {
+            PayoutFail::Chain(m) => assert!(m.contains("rpc http"), "{m}"),
+            PayoutFail::Config(m) => panic!("loopback must not hit the public-rpc gate: {m}"),
+        }
+    }
+
+    /// 有钥匙但账户对不上：签名腿必须拒绝，且是在任何 RPC 之前——
+    /// 拿别人的钥匙签出金等于把 onlyOutbox 指向没人认领的地址。
+    #[test]
+    fn signing_key_mismatch_refuses_before_any_rpc() {
+        const KEY: &str = "4646464646464646464646464646464646464646464646464646464646464646";
+        let wrong_operator = parse_address("0x3729F2b22d79A023f282Afd9779D4C7821415C5A").unwrap();
+        // rpc 指向不可达端口：一旦实现顺序变成"先问节点"，这里会得到 Chain 错误
+        let provider = test_provider(
+            DEAD_RPC,
+            PayoutMode::Real,
+            Some(wrong_operator),
+            Some(EvmSigner::from_key_hex(KEY).expect("example key")),
+        );
+        let caller = EvmSigner::from_key_hex(KEY).expect("example key");
+        let err = provider
+            .send_signed_tx(&caller, &wrong_operator, "0x")
+            .expect_err("must refuse the wrong key");
+        match err {
+            PayoutFail::Config(m) => {
+                assert!(m.contains("refusing to sign payouts with the wrong key"), "{m}")
+            }
+            PayoutFail::Chain(m) => panic!("must be Config before RPC, got Chain: {m}"),
+        }
+        // 同钥匙对自己地址不拒（evm_signer::assert_signer_is 的正例）
+        assert!(caller.assert_signer_is(&caller.address()).is_ok());
+    }
+
+    /// 签名腿存在时，启动日志口径应报 local-key（运维看一行就知道钱能不能出链）。
+    #[test]
+    fn payout_signing_leg_is_reported_for_log() {
+        let signer = EvmSigner::from_key_hex(
+            "4646464646464646464646464646464646464646464646464646464646464646",
+        )
+        .expect("example key");
+        let with_key = test_provider(PUBLIC_RPC, PayoutMode::Auto, None, Some(signer));
+        assert_eq!(with_key.payout_signing_for_log(), "local-key(raw-tx)");
+        let node_side = test_provider(DEAD_RPC, PayoutMode::Auto, None, None);
+        assert_eq!(node_side.payout_signing_for_log(), "node-side(devnet)");
+        let none = test_provider(PUBLIC_RPC, PayoutMode::Auto, None, None);
+        assert_eq!(none.payout_signing_for_log(), "unavailable(public-rpc)");
     }
 }

@@ -50,6 +50,12 @@ impl Table {
             if let Some(w) = winner_wallet {
                 crate::starknet::prove_log::record_payout(self, &w, net_win);
             }
+            // 桌台累计（口径与摊牌路径同源；本手台费为 0 时加 0，无副作用）。
+            crate::pokergame::rake::book_hand_rake(
+                self.summary.rake_collected,
+                &mut self.summary.rake_collected_total,
+                rake,
+            );
             self.summary.rake_collected = rake;
             // 与摊牌路径同口径：派奖后 pot 记净额（record_hand_history 的
             // gross = pot + rake_collected 重建毛额）。

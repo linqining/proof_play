@@ -7,7 +7,7 @@ import PokerCard from './PokerCard';
 import { api, type HandHistoryRecord, type HandProofResponse } from '../../api/secretPokerClient';
 import { useContentContext } from '../../context/content/contentContext';
 import { useLocaContext } from '../../context/localization/locaContext';
-import { winEventLine } from '../../helpers/actionLabels';
+import { showdownRankLabel, winEventLine } from '../../helpers/actionLabels';
 
 interface HandHistoryPanelProps {
   /** 桌号；null 时面板不渲染 */
@@ -45,10 +45,10 @@ const RowToggle = styled.button`
   text-align: left;
   cursor: pointer;
   border-radius: ${({ theme }) => theme.radius.xs};
-  transition: background 0.15s ease;
+  transition: background var(--pp-dur-fast) var(--pp-ease);
 
   &:hover {
-    background: rgba(255, 255, 255, 0.04);
+    background: rgba(15, 23, 42, 0.04);
   }
 `;
 
@@ -73,7 +73,7 @@ const Badge = styled.span<{ $showdown: boolean }>`
   border-radius: ${({ theme }) => theme.radius.pill};
   border: 1px solid
     ${({ $showdown, theme }) => ($showdown ? theme.colors.borderSubtle : 'transparent')};
-  background: ${({ $showdown }) => ($showdown ? 'transparent' : 'rgba(255,255,255,0.06)')};
+  background: ${({ $showdown }) => ($showdown ? 'transparent' : 'var(--pp-neutral-100)')};
   color: ${({ theme }) => theme.colors.mutedText};
   white-space: nowrap;
 `;
@@ -105,7 +105,7 @@ const EmptyState = styled(Text)`
   padding: 1.5rem 0;
 `;
 
-/* D4/T4 结算印章：settled / refused / failed 三态着色 */
+/* D4/T4 结算状态标：settled / refused / failed 三态着色（绿=已上链结算，红=失败） */
 const SettleStamp = styled.div<{ $status: 'settled' | 'refused' | 'failed' | 'pending' }>`
   display: flex;
   align-items: center;
@@ -113,24 +113,29 @@ const SettleStamp = styled.div<{ $status: 'settled' | 'refused' | 'failed' | 'pe
   flex-wrap: wrap;
   margin-top: 0.5rem;
   padding: 0.4rem 0.55rem;
-  border-radius: 6px;
+  border-radius: var(--pp-radius-md);
   font-size: 0.72rem;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--pp-font-mono);
+  font-variant-numeric: tabular-nums;
   border: 1px solid
     ${({ $status }) =>
       $status === 'settled'
-        ? 'rgba(16,185,129,0.45)'
+        ? 'rgba(24, 166, 106, 0.45)'
         : $status === 'pending'
-          ? 'rgba(148,163,184,0.4)'
-          : 'rgba(239,68,68,0.45)'};
+          ? 'rgba(148, 163, 184, 0.4)'
+          : 'rgba(220, 38, 38, 0.45)'};
   background: ${({ $status }) =>
     $status === 'settled'
-      ? 'rgba(16,185,129,0.08)'
+      ? 'var(--pp-verification-wash)'
       : $status === 'pending'
-        ? 'rgba(148,163,184,0.08)'
-        : 'rgba(239,68,68,0.08)'};
+        ? 'rgba(148, 163, 184, 0.08)'
+        : 'var(--pp-danger-wash)'};
   color: ${({ $status }) =>
-    $status === 'settled' ? '#047857' : $status === 'pending' ? '#64748b' : '#b91c1c'};
+    $status === 'settled'
+      ? 'var(--pp-verification-strong)'
+      : $status === 'pending'
+        ? 'var(--pp-ink-muted)'
+        : 'var(--pp-danger)'};
 `;
 
 const StampMeta = styled.span`
@@ -151,7 +156,7 @@ const ProofLayerRow = styled.div`
   align-items: center;
   gap: 0.5rem;
   font-size: 0.72rem;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--pp-font-mono);
   color: ${({ theme }) => theme.colors.mutedText};
   overflow: hidden;
   text-overflow: ellipsis;
@@ -161,7 +166,14 @@ const ProofLayerRow = styled.div`
 const truncateHex10 = (hex?: string | null) =>
   !hex ? '—' : hex.length <= 12 ? hex : `${hex.slice(0, 10)}…`;
 
-const formatChips = (n: number) => `$${Number(n || 0).toFixed(2)}`;
+/**
+ * 筹码口径：整数 + 千分位，**不带 `$`、不带两位小数**。
+ *
+ * 这里原来是 `$${n.toFixed(2)}`（函数名却叫 formatChips），于是牌局记录每行
+ * 写成「底池 $300.00 · 台费 $15.00」——读起来像美元账单。牌桌内所有金额都是
+ * 筹码（真钱在桥/钱包那一侧），与桌面 `TOTAL POT`、凭证、事件流同一口径。
+ */
+const formatChips = (n: number) => Number(n || 0).toLocaleString('en-US');
 
 const formatTime = (ms: number, lang: string) => {
   try {
@@ -211,7 +223,7 @@ const HandHistoryPanel: React.FC<HandHistoryPanelProps> = ({ tableId, visible, o
     }
   }, [tableId]);
 
-  // 展开时拉取该手的证明 + 结算回执（T4 印章 / T6 第三段）
+  // 展开时拉取该手的证明 + 结算回执（T4 结算状态标 / T6 第三段）
   useEffect(() => {
     if (tableId == null || expanded == null) return;
     if (proofCache[expanded] !== undefined) return;
@@ -243,6 +255,8 @@ const HandHistoryPanel: React.FC<HandHistoryPanelProps> = ({ tableId, visible, o
     hand: getLocalizedString('game_history-hand-lbl'),
     pot: getLocalizedString('game_history-pot-lbl'),
     rake: getLocalizedString('game_rake-collected_lbl'),
+    chips: getLocalizedString('game_shell_chips-unit'),
+    stack: getLocalizedString('game_hd_stack-lbl'),
     showdown: getLocalizedString('game_history-showdown-badge'),
     fold: getLocalizedString('game_history-fold-badge'),
     empty: getLocalizedString('game_history-empty'),
@@ -319,8 +333,8 @@ const HandHistoryPanel: React.FC<HandHistoryPanelProps> = ({ tableId, visible, o
               >
                 <HandRowHeader>
                   <span>
-                    {labels.hand} #{r.handSeq} · {labels.pot} {formatChips(r.grossPot)}
-                    {r.rakeCollected > 0 && ` · ${labels.rake} ${formatChips(r.rakeCollected)}`}
+                    {labels.hand} #{r.handSeq} · {labels.pot} {formatChips(r.grossPot)} {labels.chips}
+                    {r.rakeCollected > 0 && ` · ${labels.rake} ${formatChips(r.rakeCollected)} ${labels.chips}`}
                   </span>
                   <span style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                     <HandMeta>{formatTime(r.handOverAt, lang)}</HandMeta>
@@ -339,21 +353,21 @@ const HandHistoryPanel: React.FC<HandHistoryPanelProps> = ({ tableId, visible, o
                 ))}
               {isOpen && (
                 <>
-                  {/* T4「已上链结算」印章（D4 证明通道 settlement 段；回执未落
+                  {/* T4「已上链结算」状态标（D4 证明通道 settlement 段；回执未落
                       或升级前记录 = 待上链灰态） */}
                   <SettleStamp $status={stampStatus}>
                     <strong>{stampLabel}</strong>
                     {settled && (
                       <StampMeta>
                         {settled.exit}
-                        {settled.simulated ? ' · 本地模拟 SIMULATED' : ''}
+                        {settled.simulated ? ` · ${getLocalizedString('game_hd_simulated-tag')}` : ''}
                         {settled.handBinding
-                          ? ` · binding ${truncateHex10(settled.handBinding)}`
+                          ? ` · ${getLocalizedString('game_rc_binding')} ${truncateHex10(settled.handBinding)}`
                           : settled.aggregateDigest
-                            ? ` · digest ${truncateHex10(settled.aggregateDigest)}`
+                            ? ` · ${getLocalizedString('game_rc_digest')} ${truncateHex10(settled.aggregateDigest)}`
                             : ''}
                         {settled.blockNumber != null
-                          ? ` · block #${settled.blockNumber.toLocaleString()}`
+                          ? ` · ${getLocalizedString('game_rc_block')} #${settled.blockNumber.toLocaleString()}`
                           : ''}
                         {settled.gasFee ? ` · ${settled.gasFee}` : ''}
                       </StampMeta>
@@ -400,7 +414,7 @@ const HandHistoryPanel: React.FC<HandHistoryPanelProps> = ({ tableId, visible, o
                         <ProofLayerRow key={`${l.round}-${l.playerPk}`}>
                           <span
                             style={{
-                              color: l.verified ? '#34d399' : '#f87171',
+                              color: l.verified ? 'var(--pp-verification)' : 'var(--pp-danger)',
                               fontWeight: 700,
                             }}
                           >
@@ -436,19 +450,23 @@ const HandHistoryPanel: React.FC<HandHistoryPanelProps> = ({ tableId, visible, o
                     {Object.entries(r.seats).map(([seatId, s]) => {
                       const cards = r.holeCards?.[seatId] ?? [];
                       const net = r.nets?.find(([seat]) => String(seat) === seatId)?.[1];
+                      // 牌型名是服务端英文枚举（Two Pair…），必须过 showdownRankLabel
+                      // 才能上屏；同手的赢池行已经这么做了，这里是剩下的另一条腿。
                       const rank = r.showdownHandRanks?.find(
                         (h) => String(h.seat) === seatId,
                       )?.rank;
+                      const rankLabel = rank ? showdownRankLabel(rank, getLocalizedString) : '';
                       return (
                         <span key={seatId} style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
                           <span>
                             #{seatId} {s.player?.username || s.player?.id?.slice(0, 10) || '—'} ·{' '}
-                            {labels.pot} {formatChips(s.stack)}
-                            {rank && ` · ${rank}`}
+                            {labels.stack} {formatChips(s.stack)} {labels.chips}
+                            {rankLabel && ` · ${rankLabel}`}
                             {net != null && (
                               <span
                                 style={{
-                                  color: net >= 0 ? '#34d399' : '#f87171',
+                                  // 净结果属金额语义，不作「已验证」绿灯：正数用冷墨、负数用 danger
+                                  color: net >= 0 ? 'var(--pp-ink)' : 'var(--pp-danger)',
                                   fontWeight: 600,
                                 }}
                               >

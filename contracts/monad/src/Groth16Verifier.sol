@@ -29,14 +29,14 @@ contract Groth16Verifier {
     uint256 internal constant VK_DELTA2_1 = 0x215f18a3fcb939e8da53b1f187c4b38efa235317188d10c9a125838ecb2b1d82;
     uint256 internal constant VK_DELTA2_2 = 0x17cc0c58b35060ee50d78791138f0a395fb438af9d4b586c86db2e95b64bcc43;
     uint256 internal constant VK_DELTA2_3 = 0x2b323d1aed273d1989498e5bf97154fe33368339f86992b3fd4408f393210df1;
-    uint256 internal constant VK_IC0_X = 0x13ecf783140e207fdd5fb5a1455ca86b1de9463b4c8a737c5c5b99af440cd56d;
-    uint256 internal constant VK_IC0_Y = 0x06105c964dc195610658c475971bcb967417ecedf5f2fc2c6d965732bdf8dc0f;
-    uint256 internal constant VK_IC1_X = 0x0b447623a87298eb1d1f48ce7643b925cf6a2e4c0400e96491d2a6402d43733b;
-    uint256 internal constant VK_IC1_Y = 0x207f00ace3caf27b4d528f67ad41537219e754fd442a0642894e2bb8f2c201a1;
-    uint256 internal constant VK_IC2_X = 0x1d7a8ec437fee8e9f9148484e39a957e4dcaa3c6e330a1bc018d59a5d694e143;
-    uint256 internal constant VK_IC2_Y = 0x03f40e99a742b63a70d7c1d3e6c17ecc28a59eb50c11d0943dea6831d90e5bf2;
-    uint256 internal constant VK_IC3_X = 0x24cd4581a7cfacd5b3ef39ddff559dc7f4ca7cb05cbfbfaeeece1b3fd7b9cf76;
-    uint256 internal constant VK_IC3_Y = 0x00eb58ddf5ffea01caace38d7ffe7a916f526467903b94041fc6803302c189fe;
+    uint256 internal constant VK_IC0_X = 0x26bd26148388e1ce8aa3b01af82681d7a7852c055586fba4f56061e35184bc81;
+    uint256 internal constant VK_IC0_Y = 0x05504214f2c603502f2a22ee79a9f96c79cc2977578176c118ac12645bb9f30b;
+    uint256 internal constant VK_IC1_X = 0x21ff163864342ec8d86bb3975dee311c19159cb6ad80d8b0ca056a77a493ec96;
+    uint256 internal constant VK_IC1_Y = 0x06f8178b2b05897a651e297f413baf66152a7f3b44a3924fd800e489b4bf2bd4;
+    uint256 internal constant VK_IC2_X = 0x2c4c9e8c6e4b9d9c7124b727e0b9d98c0233851652e4b1a797b220a0ca3d45ef;
+    uint256 internal constant VK_IC2_Y = 0x1a00bba5907599b893be5d77d019d268488d6b064e96264b8883fa2185f838e4;
+    uint256 internal constant VK_IC3_X = 0x14be29072d50bf9553660978b815d84861af1caa72c287e1134901bd9dd3a91b;
+    uint256 internal constant VK_IC3_Y = 0x2626411bf93262b590e8d27e29d7405c5743fed8439634e2d8fde70a76c7a2dd;
 
     error PairingPrecompileFailed();
     error EcOpPrecompileFailed();

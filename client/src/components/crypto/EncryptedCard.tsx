@@ -74,17 +74,18 @@ const Face = styled.div`
 `;
 
 const FaceFront = styled(Face)`
-  background: linear-gradient(145deg, #1a3050, #0d1f35);
-  border: 2px solid #2a4a70;
+  /* 未开封口：深冰蓝（primary-900 → neutral-900），不再是脱离令牌的藏蓝 */
+  background: linear-gradient(145deg, var(--pp-primary-900), var(--pp-neutral-900));
+  border: 2px solid var(--pp-primary-700);
   color: rgba(255, 255, 255, 0.85);
 `;
 
 const FaceBack = styled(Face)`
   transform: rotateY(180deg);
-  background: linear-gradient(145deg, ${({ theme }) => theme.colors.lightestBg}, #f0f0f0);
-  border: 1px solid rgba(0, 0, 0, 0.08);
+  background: linear-gradient(145deg, ${({ theme }) => theme.colors.lightestBg}, var(--pp-neutral-100));
+  border: 1px solid var(--pp-border);
   color: ${({ $isRed, theme }: { $isRed?: boolean; theme?: any }) =>
-    $isRed ? theme?.colors?.dangerStrong ?? '#dc2626' : '#1a1a1a'};
+    $isRed ? theme?.colors?.dangerStrong ?? '#dc2626' : 'var(--pp-ink)'};
 `;
 
 // 注：styled-components 的 FaceBack 类型推断对可选 theme prop 不友好，
@@ -94,8 +95,8 @@ const FaceBackColored = styled(Face).attrs<{ $isRed: boolean }>((p) => ({
   $isRed: p.$isRed,
 }))<{ $isRed: boolean }>`
   transform: rotateY(180deg);
-  background: linear-gradient(145deg, ${({ theme }) => theme.colors.lightestBg}, #f0f0f0);
-  border: 1px solid rgba(0, 0, 0, 0.08);
+  background: linear-gradient(145deg, ${({ theme }) => theme.colors.lightestBg}, var(--pp-neutral-100));
+  border: 1px solid var(--pp-border);
   color: ${({ $isRed, theme }) =>
     $isRed ? theme.colors.dangerStrong : theme.colors.fontColorDark};
 `;
@@ -106,7 +107,7 @@ const IndexLabel = styled.span<{ $back: boolean }>`
   left: 4px;
   color: ${({ $back }) =>
     $back ? 'rgba(0, 0, 0, 0.35)' : 'rgba(255, 255, 255, 0.45)'};
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--pp-font-mono);
   line-height: 1;
 `;
 
@@ -122,7 +123,7 @@ const CipherBox = styled.div`
   left: 0;
   right: 0;
   text-align: center;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--pp-font-mono);
   color: rgba(255, 255, 255, 0.45);
   line-height: 1.1;
   padding: 0 3px;

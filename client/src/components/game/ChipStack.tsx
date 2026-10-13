@@ -108,6 +108,12 @@ const Disc = styled.span<{ $bottom: number; $rot: number; $color: string }>`
   b {
     font-family: var(--pp-font-heading);
     font-size: 8px;
+  /* 窄屏可读下限：舞台按 1600×900 设计像素等比缩放（TableStage 无下限），
+     768–1024 视口下这些微标签会画到 4–5px。只在窄视口把设计单位字号抬上来，
+     ≥1100 完全不动 ⇒ 已验收的桌面观感零变化。实测判据见任务 #84。 */
+  @media screen and (max-width: 1100px) {
+    font-size: 11px;
+  }
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     line-height: 1;

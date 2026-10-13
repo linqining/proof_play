@@ -78,7 +78,6 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
           chipsAmount={chipsAmount}
           lang={lang}
           setLang={setLang}
-          openModal={openModal}
           loggedIn={isLoggedIn}
           onLogout={handleLogout}
         />

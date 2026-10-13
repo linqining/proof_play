@@ -14,16 +14,17 @@ use groth16_wrap::felt::{felt_from_hex, felt_to_fr, felt_to_hex};
 use groth16_wrap::wrap_circuit::{WrapCircuit, WrapStatement, WrapWitness};
 use groth16_wrap::{g1_to_hex, g2_to_hex, prove_with_pk, seeded_setup, verify_with_vk, Felt252};
 
-/// 真实 prove-hand 产物的公开内存段（proving-tool/output/settlement/
-/// public_outputs.json；program_hash = 主网钉扎值 0x744d16d3…）。
-const GOLDEN_OUTPUT_HEX: [&str; 16] = [
-    "0xf",
+/// 真实 produce 腿产物的公开内存手段（proving-tool/prove-batch.sh K=4，
+/// run_b/public_outputs.json 手 0；program_hash = 批程序钉扎值）。
+/// 九人桌迁移（2026-09-30）后段形 = 前缀 16 + 16 词返回数组 = 17 felts。
+const GOLDEN_OUTPUT_HEX: [&str; 17] = [
+    "0x10",
     "0x5350324d5f4f4b",
-    "0x2a",
-    "0x5364144191559f1422d70c68e974e5989e264e83fb0e794c23b60dcf03f6643",
-    "0x3",
-    "0xa6aa",
-    "0x1995ebc947b50c02308072edc9387047e415b0519d6ff88920ed4eae2aa803e",
+    "0x1",
+    "0x1767a0cc9816b84a36293d3aab49bd5c1b5a70cda2a29237190662311f1792f",
+    "0x2",
+    "0x755d066e8c762fd3d4f6f45916c9bf1ce108acbfbc92c1d7cb575f83fad52a2",
+    "0x4336170113ca18179aa81122a40fbed44e5742d47324387fc31f023ff992557",
     "0x0",
     "0x0",
     "0x0",
@@ -31,13 +32,14 @@ const GOLDEN_OUTPUT_HEX: [&str; 16] = [
     "0x0",
     "0x0",
     "0x0",
-    "0x429d069189e0000",
-    "0x7655f9f71d5bbf3607ad0c2921cfa3b28d24cd6cdd4f5407059ba1293697a01",
+    "0x0",
+    "0xf4240",
+    "0x6976faf52111d6942ddc5a1c8d99d78ebbe625993eb5db7a183638c74b1f94f",
 ];
 const GOLDEN_PROGRAM_HASH_HEX: &str =
-    "0x744d16d382e7940b7b93c0a069ab0df04704c5b28d6476d23cca6c2370a7ad4";
+    "0x03977925c8f46d896d04f4b76c18874e0f9a05a4c860f0de56236518e9faf74d";
 const GOLDEN_HAND_BINDING_HEX: &str =
-    "0x000000000000000000000000000000000000000000000000000000000000a6aa";
+    "0x0755d066e8c762fd3d4f6f45916c9bf1ce108acbfbc92c1d7cb575f83fad52a2";
 
 fn arr2(v: &[String; 2]) -> String {
     format!("[{:?}, {:?}]", v[0], v[1])
@@ -56,6 +58,10 @@ fn main() -> Result<()> {
     let witness = WrapWitness { output };
     witness.validate().map_err(|e| anyhow::anyhow!("{e}"))?;
     let hand_binding = felt_from_hex(GOLDEN_HAND_BINDING_HEX)?;
+    anyhow::ensure!(
+        witness.output[groth16_wrap::wrap_circuit::HAND_BINDING_INDEX] == hand_binding,
+        "GOLDEN_HAND_BINDING_HEX != output[HAND_BINDING_INDEX]（金向量自相矛盾，拒绝对重型 setup）"
+    );
     let fact = witness.expected_fact(&program_hash);
     let statement = WrapStatement {
         program_hash: felt_to_fr(&program_hash),
@@ -164,23 +170,28 @@ fn main() -> Result<()> {
 
 const GOLDEN_RS_TEMPLATE: &str = r#"//! 金向量常量与解析函数 —— 由 `cargo run -p groth16-wrap --bin gen-sol` 生成。
 //!
-//! 金向量 = 固定种子 trusted setup + 真实形状 witness（settlement 公开段）的
-//! Groth16 证明；重跑 gen-sol 输出字节级一致。消费方：zchain contracts/monad
+//! 金向量 = 固定种子 trusted setup + 真实生产出证腿公开段的 Groth16 证明；
+//! 重跑 gen-sol 输出字节级一致。消费方：zchain contracts/monad
 //! 的 Groth16Verifier.sol / WrapGoldenVector.sol / WrapSettle.t.sol。
+//!
+//! 语料出处：proving-tool/prove-batch.sh K=4（2026-10-12）阶段 B 公开内存的
+//! 手 0 段 —— 九人桌迁移后的批程序段，非"形状相似的构造值"。
 //!
 //! trusted setup 口径：固定种子单方仪式（测试网口径；主网需 MPC ceremony）。
 
 use crate::felt::{felt_from_hex, felt_to_fr, felt_to_hex, fq_from_hex};
-use crate::wrap_circuit::{WrapStatement, WrapWitness};
+use crate::wrap_circuit::{WrapStatement, WrapWitness, HAND_BINDING_INDEX};
 
-/// 金向量语句 program_hash（主网钉扎的 settlement 电路哈希）。
-pub const GOLDEN_PROGRAM_HASH: &str = "0x744d16d382e7940b7b93c0a069ab0df04704c5b28d6476d23cca6c2370a7ad4";
-/// 金向量语句 hand_binding。
-pub const GOLDEN_HAND_BINDING: &str = "0x000000000000000000000000000000000000000000000000000000000000a6aa";
-/// 金向量语句 fact（= poseidon_hash_many(program_hash ‖ output)，宿主重算自证）。
+/// 金向量语句 program_hash（批量终证腿程序 settlement_batch_private 的钉扎哈希，
+/// 与 fact-verify::PINNED_BATCH_PROGRAM_HASH 同值）。
+pub const GOLDEN_PROGRAM_HASH: &str = "0x03977925c8f46d896d04f4b76c18874e0f9a05a4c860f0de56236518e9faf74d";
+/// 金向量语句 hand_binding（= GOLDEN_OUTPUT[HAND_BINDING_INDEX]，真实手段槽位 5）。
+pub const GOLDEN_HAND_BINDING: &str = "0x0755d066e8c762fd3d4f6f45916c9bf1ce108acbfbc92c1d7cb575f83fad52a2";
+/// 金向量语句 fact（= poseidon_hash_many(program_hash ‖ output)，宿主重算自证；
+/// 与 prove-batch manifest 的手 0 fact 同值，见 wrap_circuit 模块测试）。
 pub const GOLDEN_FACT: &str = "@@FACT@@";
-/// 金向量见证：完整公开内存段（16 felts，长度前缀 15 + 15 felt 返回数组）。
-pub const GOLDEN_OUTPUT: [&str; 16] = [@@OUTPUT@@];
+/// 金向量见证：完整公开内存段（17 felts，长度前缀 16 + 16 felt 返回数组）。
+pub const GOLDEN_OUTPUT: [&str; 17] = [@@OUTPUT@@];
 
 /// VK alpha（G1, [x, y]）。
 pub const GOLDEN_VK_ALPHA_G1: [&str; 2] = @@ALPHA@@;
@@ -217,6 +228,10 @@ pub fn golden_statement() -> anyhow::Result<WrapStatement> {
     let program_hash = felt_from_hex(GOLDEN_PROGRAM_HASH)?;
     let witness = golden_witness()?;
     witness.validate().map_err(|e| anyhow::anyhow!("{e}"))?;
+    anyhow::ensure!(
+        felt_to_hex(&witness.output[HAND_BINDING_INDEX]) == GOLDEN_HAND_BINDING,
+        "GOLDEN_HAND_BINDING 常量与手段槽位 {HAND_BINDING_INDEX} 不符"
+    );
     let fact = witness.expected_fact(&program_hash);
     anyhow::ensure!(felt_to_hex(&fact) == GOLDEN_FACT, "GOLDEN_FACT 常量与重算不符");
     Ok(WrapStatement {

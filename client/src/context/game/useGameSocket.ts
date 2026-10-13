@@ -66,19 +66,21 @@ export interface UseGameSocketParams {
   shuffleLoadingRef: MutableRefObject<boolean>;
 }
 
-function translateKickReason(reason: string): string {
+function translateKickReason(reason: string, t: (key: string) => string): string {
   const lower = reason.toLowerCase();
   let core: string;
   if (lower.includes('shuffle')) {
-    core = 'shuffle 超时';
+    core = t('game_kick_reason-shuffle');
   } else if (lower.includes('reveal')) {
-    core = 'reveal 超时';
+    core = t('game_kick_reason-reveal');
   } else if (lower.includes('reconstruct')) {
-    core = 'reconstruct 超时';
+    core = t('game_kick_reason-reconstruct');
   } else {
     core = reason;
   }
-  return `你因 ${core} 被移出牌桌`;
+  // 无法插值（getLocalizedString 没有插值能力），所以「谁被移出」与「原因」
+  // 分两段拼接；未登记的理由原样透出（core = reason 那条分支）。
+  return `${t('game_kick_expelled-for')} · ${core}`;
 }
 
 const BETTING_ACTIONS = new Set(['fold', 'check', 'call', 'raise']);
@@ -275,7 +277,7 @@ export const useGameSocket = (params: UseGameSocketParams): void => {
               deckPlaintext,
             });
             if (redealInfo) {
-              addMessage(`重连快照解密失败 ${redealInfo.failedCards?.length || 0} 张牌`);
+              addMessage(`${getLocalizedString('game_msg_reconnect-decrypt-failed')} · ${redealInfo.failedCards?.length || 0} ${getLocalizedString('game_msg_cards-unit')}`);
             }
           }
         }
@@ -358,7 +360,7 @@ export const useGameSocket = (params: UseGameSocketParams): void => {
                     shuffle_proof: result.shuffleResult.shuffle_proof ?? undefined,
                     mask_and_shuffle_round: result.maskAndShuffleRound ?? undefined,
                   });
-                  addMessage(`Shuffle submitted (${result.shuffleResult.output_cards.length} cards)`);
+                  addMessage(`${getLocalizedString('game_msg_shuffle-submitted')} · ${result.shuffleResult.output_cards.length} ${getLocalizedString('game_msg_cards-unit')}`);
                 }
               })();
             }
@@ -394,7 +396,7 @@ export const useGameSocket = (params: UseGameSocketParams): void => {
         setCommunityCards([]);
         setLeaveDeferred(false);
         if (reason && reason.trim()) {
-          setKickNotification(translateKickReason(reason));
+          setKickNotification(translateKickReason(reason, getLocalizedString));
         }
       });
 
@@ -439,7 +441,7 @@ export const useGameSocket = (params: UseGameSocketParams): void => {
             mask_and_shuffle_round: result.maskAndShuffleRound ?? undefined,
           });
           logger.log(SHUFFLE_SUBMIT, result);
-          addMessage(`Shuffle submitted (${result.shuffleResult.output_cards.length} cards)`);
+          addMessage(`${getLocalizedString('game_msg_shuffle-submitted')} · ${result.shuffleResult.output_cards.length} ${getLocalizedString('game_msg_cards-unit')}`);
         }
       });
 
@@ -457,9 +459,9 @@ export const useGameSocket = (params: UseGameSocketParams): void => {
       socket.on(RECONSTRUCT_RESULT, (data: { expelled?: boolean }) => {
         logger.log(RECONSTRUCT_RESULT, data);
         if (data?.expelled) {
-          addMessage('Player expelled by vote');
+          addMessage(getLocalizedString('game_msg_expelled'));
         } else {
-          addMessage('construct vote timed out');
+          addMessage(getLocalizedString('game_msg_construct-timeout'));
         }
       });
 
@@ -471,7 +473,7 @@ export const useGameSocket = (params: UseGameSocketParams): void => {
             playerPk: redealInfo.playerPk,
             failedCardIndices: redealInfo.failedCardIndices,
           });
-          addMessage(`Requesting redeal for ${redealInfo.failedCardIndices?.length || 0} failed cards...`);
+          addMessage(`${getLocalizedString('game_msg_redeal-requesting')} · ${redealInfo.failedCardIndices?.length || 0} ${getLocalizedString('game_msg_cards-unit')}`);
         }
       });
 
@@ -487,9 +489,9 @@ export const useGameSocket = (params: UseGameSocketParams): void => {
       socket.on(REDEAL_RESULT, (data: HandRevealResultData) => {
         const redealInfo = handleHandRevealResult(data);
         if (redealInfo) {
-          addMessage(`Redeal decryption still failed for ${redealInfo.failedCardIndices?.length || 0} cards`);
+          addMessage(`${getLocalizedString('game_msg_redeal-still-failed')} · ${redealInfo.failedCardIndices?.length || 0} ${getLocalizedString('game_msg_cards-unit')}`);
         } else {
-          addMessage('Redeal successful, new cards decrypted');
+          addMessage(getLocalizedString('game_msg_redeal-success'));
         }
       });
 
@@ -534,7 +536,7 @@ export const useGameSocket = (params: UseGameSocketParams): void => {
           const localized = getLocalizedString(data.key);
           if (localized !== data.key) friendly = localized;
         }
-        if (!friendly) friendly = data?.msg || '操作失败，请稍候重试';
+        if (!friendly) friendly = data?.msg || getLocalizedString('game_msg_action-failed');
         addMessage(friendly);
       });
     }
@@ -558,5 +560,5 @@ export const useGameSocket = (params: UseGameSocketParams): void => {
       // 页面关闭/刷新 → 上方 pagehide 监听。cleanup 不再做业务动作
       // （React 18 StrictMode 挂载双执行会调用 cleanup，无法区分伪卸载）。
     };
-  }, [socket, handleShuffleNotice, handleRevealNotice, handleReconstructNotice, handleHandRevealResult, handleCommunityRevealResult, resetRevealDedup, stopActionLoading, addMessage, currentTableRef, leaveTable, pkHex, setCommunityCards, setCryptoEvents, setCurrentTable, setDecryptedHandCards, setKickNotification, setLeaveDeferred, setMessages]);
+  }, [socket, handleShuffleNotice, handleRevealNotice, handleReconstructNotice, handleHandRevealResult, handleCommunityRevealResult, resetRevealDedup, stopActionLoading, addMessage, currentTableRef, leaveTable, pkHex, setCommunityCards, setCryptoEvents, setCurrentTable, setDecryptedHandCards, setKickNotification, setLeaveDeferred, setMessages, getLocalizedString]);
 }

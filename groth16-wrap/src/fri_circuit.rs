@@ -22,7 +22,7 @@ use ark_r1cs_std::fields::fp::FpVar;
 use ark_r1cs_std::GR1CSVar;
 use ark_relations::gr1cs::{ConstraintSystemRef, Result as R1CSResult, SynthesisError};
 
-use crate::felt::{felt_from_hex, felt_to_be_bytes, Felt252, Fr};
+use crate::felt::{felt_to_be_bytes, fr_from_hex, Fr};
 use crate::fri_shadow::ShadowWitness;
 use crate::poseidon::{ROUND_CONSTANTS, STATE_WIDTH};
 
@@ -120,6 +120,12 @@ struct M31 {
     bound: u32,
 }
 
+/// p = 2^31−1 在 Fr 里的乘法逆（规范化 gadget 里算商用）。
+static INV_M31_P: std::sync::LazyLock<Fr> = std::sync::LazyLock::new(|| {
+    use ark_ff::Field;
+    Fr::from(0x7FFF_FFFFu64).inverse().unwrap()
+});
+
 fn m31_modulus() -> Fr {
     Fr::from(1u64 << 31) - Fr::from(1u8)
 }
@@ -143,6 +149,38 @@ fn enforce_bits(
     }
     acc.enforce_equal(v)?;
     Ok(())
+}
+
+/// T3_TRACE=1 时打印电路侧的通道 digest，用来与宿主侧逐步对拍
+/// （digest 链上没有等式约束，上游分叉只能靠这种 trace 定位到具体某一步）。
+fn t3_trace(tag: &str, v: &CFelt) {
+    if std::env::var("T3_TRACE").as_deref() == Ok("1") {
+        eprintln!("[t3trace] circuit {tag} digest={:?}", v.value());
+    }
+}
+
+/// T3_TRACE=1：打印一组节点值 + 当前约束计数，用来把"首个 unsat 的 R1CS 下标"
+/// 映射回具体某棵树/某一层（stage 3-4 是逐层结构，只有下标区间对得上才能定位）。
+/// T3_TRACE=1：只打约束计数，把 stage 4 这种"一个循环里好几件事"的段落切开，
+/// 用来把首个 unsat 的 R1CS 下标落到具体子步骤（叶绑定 / 值检查 / 折叠 / 末层常数）。
+fn t3_mark(tag: &str, cs: &ConstraintSystemRef<Fr>) {
+    if std::env::var("T3_TRACE").as_deref() == Ok("1") {
+        eprintln!("[t3trace] circuit mark {tag} cons={}", cs.num_constraints());
+    }
+}
+
+fn t3_trace_nodes(tag: &str, cs: &ConstraintSystemRef<Fr>, vals: &[CFelt]) {
+    if std::env::var("T3_TRACE").as_deref() == Ok("1") {
+        let vs: Vec<Fr> = vals.iter().map(|v| v.value().unwrap_or(Fr::from(0u8))).collect();
+        eprintln!(
+            "[t3trace] circuit {tag} n={} cons={:?}",
+            vs.len(),
+            cs.num_constraints()
+        );
+        for (i, v) in vs.iter().enumerate() {
+            eprintln!("[t3trace]     [{i}] {v}");
+        }
+    }
 }
 
 /// Boolean 位 × 常数权重的线性项。
@@ -183,18 +221,67 @@ fn m31_add(cs: &ConstraintSystemRef<Fr>, a: &M31, b: &M31) -> R1CSResult<M31> {
 }
 
 fn m31_sub(cs: &ConstraintSystemRef<Fr>, a: &M31, b: &M31) -> R1CSResult<M31> {
-    // Fr 域内减法；bound 取保守值
-    Ok(M31 { v: &a.v - &b.v, bound: 253 })
+    // 条件加 p 的规范减法：a′ + δ·p = b′ + c，δ ∈ {0,1}，c 31 位。
+    // 以前这里直接写 `a.v - b.v` 并把 bound 记成 253 —— 那个 Fr 值在 a<b 时是
+    // r−x（负代表），后续任何"把它当 31 位整数看"的 gadget 都不可能被满足。
+    let ac = m31_canon(cs, a.clone())?;
+    let bc = m31_canon(cs, b.clone())?;
+    let avv = ac.v.value().unwrap_or(Fr::from(0u8));
+    let bvv = bc.v.value().unwrap_or(Fr::from(0u8));
+    let av = m31_int(&avv);
+    let bv = m31_int(&bvv);
+    let p_int = 0x7FFF_FFFFu128;
+    let (delta, c_int) = if av >= bv {
+        (false, av - bv)
+    } else {
+        (true, av + p_int - bv)
+    };
+    let d = Boolean::new_witness(ark_relations::ns!(cs, "sd"), || Ok(delta))?;
+    let db: CFelt = Boolean::into(d);
+    let c = CFelt::new_witness(ark_relations::ns!(cs, "sc"), || Ok(Fr::from(c_int as u64)))?;
+    let bits = c.to_bits_le()?;
+    enforce_bits(cs, &c, &bits, 31)?;
+    // a + δ·p − b == c
+    let lhs = &ac.v + &(db * const_f(cs, m31_modulus())?) - &bc.v;
+    lhs.enforce_equal(&c)?;
+    Ok(M31 { v: c, bound: 31 })
 }
 
-/// 规范化：range check < 2^31（返回带位分解的变量）。
+/// 规范化的**真归约** gadget：x = y + k·p，y 取 31 位、k 取 (bound−31+1) 位。
+///
+/// 旧实现复用同一个变量再 `enforce_bits(_, 31)`，等于要求"这个 Fr 值本身就是
+/// 31 位"—— 对线性组合（尤其减法留下的 r−x）必然不满足，就是实测
+/// `R1CS - 673035`（首层商累积与层 0 行值比坐标）那条约束的根因。
+/// y 取 x 的整数代表 mod p，k = (x − y)·p⁻¹（在 Fr 里就是真实整数 k，因为
+/// k < 2^(bound−31) < r），再把 `y + k·p == x` 作为整数等式约束住。
 fn m31_canon(cs: &ConstraintSystemRef<Fr>, x: M31) -> R1CSResult<M31> {
     if x.bound <= 31 {
         return Ok(x);
     }
-    let bits = x.v.to_bits_le()?;
-    enforce_bits(cs, &x.v, &bits, 31)?;
-    Ok(M31 { v: x.v, bound: 31 })
+    let xv = x.v.value().unwrap_or(Fr::from(0u8));
+    let p_int: u128 = 0x7FFF_FFFF;
+    // x_int mod p：按 64 位 limb 逐项累加，每步 (2^64)^i mod p 用 u128 算
+    let bigint: BigInt4 = xv.into_bigint();
+    let step = (1u128 << 64) % p_int;
+    let mut pow = 1u128;
+    let mut y_int = 0u128;
+    for limb in bigint.0.iter() {
+        y_int = (y_int + ((*limb as u128) % p_int) * pow) % p_int;
+        pow = (pow * step) % p_int;
+    }
+    let y_fr = Fr::from(y_int as u64);
+    let inv_p = *INV_M31_P;
+    let k_fr = (xv - y_fr) * inv_p;
+    let k_bits = (x.bound as usize).saturating_sub(31) + 1;
+    let y = CFelt::new_witness(ark_relations::ns!(cs, "cy"), || Ok(y_fr))?;
+    let ybits = y.to_bits_le()?;
+    enforce_bits(cs, &y, &ybits, 31)?;
+    let k = CFelt::new_witness(ark_relations::ns!(cs, "ck"), || Ok(k_fr))?;
+    let kbits = k.to_bits_le()?;
+    enforce_bits(cs, &k, &kbits, k_bits)?;
+    let rhs = &y + &(&k * const_f(cs, m31_modulus())?);
+    rhs.enforce_equal(&x.v)?;
+    Ok(M31 { v: y, bound: 31 })
 }
 
 /// 乘法 mod 2^31−1：ab = c + k·M；c、k 范围检查。要求操作数规范。
@@ -358,10 +445,15 @@ impl ChannelVar {
         let mut res = Vec::with_capacity(qm31s.len() / 2 + 2);
         res.push(self.digest.clone());
         for chunk in qm31s.chunks(2) {
+            // 宿主是 Horner：acc = 1，然后对 8 个 M31 坐标逐个 `acc = acc·2^31 + c`
+            // （等于 s^8 + c0·s^7 + … + c7）。以前这里写成 `1 + Σ c_k·s^k`，
+            // 既把起始 1 的权重弄错，也把坐标的权重方向弄反 —— 只要 mix_felts
+            // 被用到（OOD 值与末层多项式都走它），digest 就与宿主分叉，
+            // 而分叉要到下一条等式约束（stage 1 末尾的 PoW 判定）才第一次暴露。
+            let shift = const_f(cs, Fr::from(1u64 << 31))?;
             let mut acc = const_f(cs, Fr::from(1u8))?;
-            for (k, coord) in chunk.iter().flatten().enumerate() {
-                let p = const_f(cs, shift31_pows()[k])?;
-                acc = acc + (coord.clone() * p);
+            for coord in chunk.iter().flatten() {
+                acc = acc * &shift + coord.clone();
             }
             res.push(acc);
         }
@@ -433,11 +525,12 @@ pub struct FriWrapCircuit {
 }
 
 /// 公开输入顺序（链上 verifier 与测试对齐）。
+///
+/// hex 一律按 **BN254 Fr** 解析（与 `generate_constraints` 里的 `fe`、宿主
+/// `fri_shadow::from_feltj` 同一口径）；绕道 STARK 素域会把 ≥ 2^251+17·2^192+1
+/// 的根悄悄折叠一次，声明与约束就不是同一个语句了。
 pub fn public_inputs(w: &ShadowWitness) -> Vec<Fr> {
-    let fe = |hexs: &str| -> Fr {
-        let f: Felt252 = felt_from_hex(hexs).unwrap();
-        Fr::from_be_bytes_mod_order(&felt_to_be_bytes(&f))
-    };
+    let fe = |hexs: &str| -> Fr { fr_from_hex(hexs).unwrap() };
     let mut pi = Vec::new();
     pi.push(fe(&w.claim.hand_binding));
     pi.push(fe(&w.claim.payload_digest));
@@ -476,10 +569,14 @@ impl FriWrapCircuit {
 impl ark_relations::gr1cs::ConstraintSynthesizer<Fr> for FriWrapCircuit {
     fn generate_constraints(self, cs: ConstraintSystemRef<Fr>) -> Result<(), SynthesisError> {
         let w = &self.w;
-        let fe = |hexs: &str| -> Fr {
-            let f: Felt252 = felt_from_hex(hexs).unwrap();
-            Fr::from_be_bytes_mod_order(&felt_to_be_bytes(&f))
-        };
+        // 见证里的 hex 一律是 **BN254 Fr** 口径（宿主 fri_shadow 用 `fr_from_hex`
+        // 解析，即 `Fr::from_be_bytes_mod_order`）。这里以前绕道 `felt_from_hex`
+        // 先把字符串归约到 STARK 素域 p=2^251+17·2^192+1 再嵌入 Fr —— 任何
+        // ≥ p 的 Fr 值（Poseidon 根的出界概率约 1/8）都会被悄悄折叠一次，
+        // 于是同一份见证在两侧是不同的哈希输入，digest 从 mix_root(空树根)
+        // 那一步就分叉。claim 的三个字段不受影响（它们本就是 STARK felt，
+        // 宿主也是先按 32B 大端嵌入 Fr）。
+        let fe = |hexs: &str| -> Fr { fr_from_hex(hexs).unwrap() };
 
         // ---- 公开输入 ----
         let claim_hb = Self::alloc_public(&cs, fe(&w.claim.hand_binding))?;
@@ -524,26 +621,38 @@ impl ark_relations::gr1cs::ConstraintSynthesizer<Fr> for FriWrapCircuit {
                 let bigint: BigInt4 = f.into_bigint();
                 let limbs = bigint.0;
                 let bit = |i: usize| (limbs[i / 64] >> (i % 64)) & 1;
+                // 先按「从低位数起」取 8 个 32 位词：le[i] = bits[32i .. 32i+32)
+                let mut le = [0u64; 8];
                 for i in 0..8 {
                     let mut word = 0u64;
                     for b in 0..32 {
                         word |= (bit(i * 32 + b) as u64) << b;
                     }
-                    let var = CFelt::new_witness(ark_relations::ns!(cs, "cw"), || Ok(Fr::from(word)))?;
+                    le[i] = word;
+                }
+                let base = all_words.len();
+                // 词表顺序必须与宿主一致：`HandBatchClaim::mix_into` 用的是
+                // `felt.to_bytes_be()` 再按 4 字节切块 ⇒ **最高位词在前**。
+                // 这些词按词表下标进 mix_u32s 的打包权重（每块第 j 个词拿
+                // 2^(32·j)），词序一错 digest 就与宿主分叉；而 digest 链上没有
+                // 等式约束，分叉要等到 stage 1 末尾的 PoW 判定才第一次暴露
+                // （实测首个 unsat 停在 R1CS - 27735 就是这个原因）。
+                for i in (0..8).rev() {
+                    let var = CFelt::new_witness(ark_relations::ns!(cs, "cw"), || Ok(Fr::from(le[i])))?;
+                    // 32 位范围检查与 m31_witness 用同一个 helper：
+                    // var == Σ_{k<32} bit_k·2^k（位的布尔性由 to_bits_le 自己强制）。
+                    // 这里以前手写成「var·2^bi == bit_bi」逐位相等 —— 那条等式对
+                    // 任何非零字都不成立（当时的表现是 R1CS - 640 不满足）。
                     let bits = var.to_bits_le()?;
-                    for (bi, b) in bits.iter().take(32).enumerate() {
-                        let p = const_f(&cs, Fr::from(1u64 << bi))?;
-                        let t = &var.clone() * p;
-                        let bb: CFelt = b.clone().into();
-                        t.enforce_equal(&bb)?;
-                    }
+                    enforce_bits(&cs, &var, &bits, 32)?;
                     all_words.push(var);
                 }
-                // 线性绑定 felt == Σ word_i·2^(32(7−i))
+                // 线性绑定 felt == Σ_k all_words[base+k]·2^(32(7−k))
+                // （base+k 装的是 le[7−k]，所以权重回到 2^(32(7−k))）
                 let mut recon = const_f(&cs, Fr::from(0u8))?;
-                for (i, _) in (0..8).enumerate() {
-                    let wv = all_words[all_words.len() - 8 + i].clone();
-                    let p = const_f(&cs, fr_pow(1u64 << 32, 7 - i))?;
+                for k in 0..8 {
+                    let wv = all_words[base + k].clone();
+                    let p = const_f(&cs, fr_pow(1u64 << 32, 7 - k))?;
                     recon = recon + (wv * p);
                 }
                 if std::env::var("T3_SKIP").as_deref() != Ok("1a") {
@@ -554,19 +663,38 @@ impl ark_relations::gr1cs::ConstraintSynthesizer<Fr> for FriWrapCircuit {
                 all_words.push(cv.clone());
             }
             all_words.push(log_size_var.clone());
-            // 打包 + 长度填充 + mix
+            let trace_on = std::env::var("T3_TRACE").as_deref() == Ok("1");
+            if trace_on {
+                let vs: Vec<Fr> = all_words
+                    .iter()
+                    .map(|v| v.value().unwrap_or(Fr::from(0u8)))
+                    .collect();
+                eprintln!("[t3trace] circuit claim words n={} {:?}", vs.len(), vs);
+            }
+            // 打包 + 长度填充 + mix（逐字对齐宿主 `mix_u32s`）：
+            // 先给**词表**补 `padding_len` 个 0，再按 7 个一组切块。宿主的
+            // `chunk.iter().rev().fold(0, |cur,y| cur·2^32 + y)` 展开后是
+            // `chunk[0]·2^0 + chunk[1]·2^32 + … + chunk[6]·2^192`，也就是
+            // **块内下标 j 拿权重 2^(32·j)**：rev 只决定 Horner 的累加顺序，
+            // 不决定谁在高次位 —— rev 的第一个元素 chunk[6] 会被后面 6 次
+            // 乘 shift 抬到 2^192，最后进入的 chunk[0] 权重是 2^0。
+            // 这里曾写成 `chunk.iter().rev().enumerate()` 配 `2^(32k)`（k 是
+            // rev 之后的序号），等于把整块权重**镜像翻转**：词表与 padding_len
+            // 两边逐字相同，5 个打包 felt 却全错，digest 从第一步就分叉
+            // （T3_TRACE 实测：宿主块 [12345,0,…] → 12345，电路 → 12345·2^192）。
             let padding_len = 6 - ((all_words.len() + 6) % 7);
+            let mut padded: Vec<CFelt> = all_words.clone();
+            for _ in 0..padding_len {
+                padded.push(const_f(&cs, Fr::from(0u8))?);
+            }
             let mut felts: Vec<CFelt> = Vec::new();
-            for chunk in all_words.chunks(7) {
+            for chunk in padded.chunks(7) {
                 let mut acc = const_f(&cs, Fr::from(0u8))?;
-                for (k, word) in chunk.iter().rev().enumerate() {
-                    let p = const_f(&cs, fr_pow(1u64 << 32, k))?;
+                for (j, word) in chunk.iter().enumerate() {
+                    let p = const_f(&cs, fr_pow(1u64 << 32, j))?;
                     acc = acc + (word.clone() * p);
                 }
                 felts.push(acc);
-            }
-            for _ in 0..padding_len {
-                felts.push(const_f(&cs, Fr::from(0u8))?);
             }
             if padding_len != 0 {
                 let pad_val = Fr::from((7 - padding_len) as u64)
@@ -575,16 +703,32 @@ impl ark_relations::gr1cs::ConstraintSynthesizer<Fr> for FriWrapCircuit {
                 let last = felts.last_mut().unwrap();
                 *last = last.clone() + const_f(&cs, pad_val)?;
             }
+            if trace_on {
+                let vs: Vec<Fr> = felts
+                    .iter()
+                    .map(|f| f.value().unwrap_or(Fr::from(0u8)))
+                    .collect();
+                eprintln!(
+                    "[t3trace] circuit padding_len={} felts={:?} digest_in={:?}",
+                    padding_len,
+                    vs,
+                    ch.digest.value().unwrap_or(Fr::from(0u8))
+                );
+            }
             if std::env::var("T3_SKIP").as_deref() != Ok("1b") {
                 let mut all = vec![ch.digest.clone()];
                 all.extend(felts);
                 ch.digest = fr_hash_many_var(&cs, &all)?;
             }
         }
+        t3_trace("after claim mix", &ch.digest);
         ch.mix_root(&cs, &empty_root)?;
+        t3_trace("after mix empty_root", &ch.digest);
         ch.mix_root(&cs, &trace_root)?;
+        t3_trace("after mix trace_root", &ch.digest);
         let _rc_a = ch.draw_secure_felt(&cs)?;
         ch.mix_root(&cs, &quotient_root)?;
+        t3_trace("after mix quotient_root", &ch.digest);
         {
             let _t = ch.draw_secure_felt(&cs)?;
         }
@@ -600,6 +744,7 @@ impl ark_relations::gr1cs::ConstraintSynthesizer<Fr> for FriWrapCircuit {
                 .collect();
             ch.mix_felts(&cs, &qm31s)?;
         }
+        t3_trace("after mix ood values", &ch.digest);
         let _rc_b = ch.draw_secure_felt(&cs)?;
         let mut alphas: Vec<[CFelt; 4]> = Vec::new();
         for r in &fri_root_vars {
@@ -615,6 +760,7 @@ impl ark_relations::gr1cs::ConstraintSynthesizer<Fr> for FriWrapCircuit {
             ]];
             ch.mix_felts(&cs, &last_q)?;
         }
+        t3_trace("after mix last_layer_poly", &ch.digest);
         {
             let prefixed = fr_hash_many_var(
                 &cs,
@@ -626,7 +772,16 @@ impl ark_relations::gr1cs::ConstraintSynthesizer<Fr> for FriWrapCircuit {
             )?;
             let hash = fr_hash_many_var(&cs, &[prefixed, pow_var.clone()])?;
             let bits = hash.to_bits_le()?;
-            for b in bits.iter().take(crate::fri_shadow::POW_BITS as usize) {
+            // 前导零的**位置**要与宿主 `verify_pow_nonce` 完全一致：它取的是
+            // bits[128..256]（limbs[2] | limbs[3]<<64，注释里写的"stwo 的
+            // bytes[16..] 口径"）再数 `trailing_zeros`，也就是**第 128 位起**的
+            // 连续零，不是最低 128 位以下。以前这里写 `take(POW_BITS)` 从 bit 0
+            // 开始判零 —— 那不是同一个条件，实测就是 R1CS - 28377 不满足的根因。
+            for b in bits
+                .iter()
+                .skip(128)
+                .take(crate::fri_shadow::POW_BITS as usize)
+            {
                 b.enforce_equal(&Boolean::constant(false))?;
             }
         }
@@ -652,10 +807,25 @@ impl ark_relations::gr1cs::ConstraintSynthesizer<Fr> for FriWrapCircuit {
                         masked = masked + ({ let bb: CFelt = Boolean::into(bits[b].clone()); bb * p });
                     }
                     // 单热选择器：Σ s_i = 1 且 masked == Σ s_i·q_i
+                    //
+                    // 选择子的**见证值**必须按 masked 真去找公开集合里的命中项，
+                    // 不能一律填 false：填 false 时 Σ s_i = 0，第一条
+                    // `sum.enforce_equal(1)` 当场不满足（实测首个 unsat 停在
+                    // R1CS - 29673 就是这里）。找不到命中项时仍然给 0 号位，
+                    // 让 `recon.enforce_equal(masked)` 把真实的不满足暴露出来，
+                    // 而不是让 Σs=0 这条先遮掉信息。
+                    let mv = masked.value().unwrap_or(Fr::from(0u8));
+                    let hit = query_vars
+                        .iter()
+                        .position(|qv| qv.value().unwrap_or(Fr::from(0u8)) == mv)
+                        .unwrap_or(0);
                     let mut sel = Vec::with_capacity(nq);
                     let mut sum = const_f(&cs, Fr::from(0u8))?;
-                    for _ in 0..nq {
-                        let s = Boolean::new_witness(ark_relations::ns!(cs, "sel"), || Ok(false))?;
+                    for i in 0..nq {
+                        let on = i == hit;
+                        let s = Boolean::new_witness(ark_relations::ns!(cs, "sel"), move || {
+                            Ok(on)
+                        })?;
                         sum = sum + { let bb: CFelt = Boolean::into(s.clone()); bb };
                         sel.push(s);
                     }
@@ -673,9 +843,16 @@ impl ark_relations::gr1cs::ConstraintSynthesizer<Fr> for FriWrapCircuit {
 
         if std::env::var("T3_SKIP").as_deref() == Ok("3") { return Ok(()); }
         // ---- 3. PCS 树 Merkle 路径 ----
+        // 结构与宿主 `shadow_merkle_walk` 逐行对齐：一次走**全部**查询位置、
+        // 逐层把相邻成对的位置合并（共享兄弟节点不需要见证），只有落单的位置
+        // 才消费一个兄弟见证，见证按**正序**消费（宿主 reverse + pop 抵消）。
+        // 旧写法是每个 query 单独走 `lifting_log_size` 层、每层都取一个兄弟 ——
+        // 那既高估了见证量（`wit.next()` 直接断流 = AssignmentMissing），
+        // 也把共享子树的结构算错了，约束本身不可能满足。
         for (ti, tree) in w.pcs_trees.iter().enumerate() {
             let root_var = if ti == 0 { trace_root.clone() } else { quotient_root.clone() };
-            for (qi, row) in tree.leaf_rows.iter().enumerate() {
+            let mut leaves: Vec<CFelt> = Vec::new();
+            for row in tree.leaf_rows.iter() {
                 let mut words_v: Vec<CFelt> = Vec::new();
                 for chunk in row.chunks(8) {
                     let mut acc = const_f(&cs, Fr::from(0u8))?;
@@ -687,22 +864,57 @@ impl ark_relations::gr1cs::ConstraintSynthesizer<Fr> for FriWrapCircuit {
                     words_v.push(acc);
                 }
                 words_v.push(const_f(&cs, Fr::from(((row.len() + 7) / 8) as u64))?);
-                let mut node = fr_hash_many_var(&cs, &words_v)?;
-                let mut wit = tree.hash_witness.iter();
-                let mut pos = w.queries[qi];
-                for _ in 0..w.lifting_log_size {
-                    let sib_hex = wit.next().ok_or(SynthesisError::AssignmentMissing)?;
-                    let sib = CFelt::new_witness(ark_relations::ns!(cs, "sib"), || Ok(fe(sib_hex)))?;
-                    let (l, r) = if pos & 1 == 0 {
-                        (node, sib)
-                    } else {
-                        (sib, node)
-                    };
-                    node = fr_hash_many_var(&cs, &[l, r])?;
-                    pos >>= 1;
-                }
-                node.enforce_equal(&root_var)?;
+                leaves.push(fr_hash_many_var(&cs, &words_v)?);
             }
+            t3_trace_nodes(&format!("tree{ti} leaves"), &cs, &leaves);
+            // 消费顺序 = **正序**。宿主的 `wit.reverse()` 之后再 `wit.pop()`：
+            // reverse 把表倒过来，pop 从尾取，两次反向相互抵消，取到的正好是
+            // `hash_witness` 的**第 0 个**元素，随后依次 1、2…（等价于
+            // `.iter() + next()`）。这里曾写成 `.iter().rev() + next()`，
+            // 看着像"逆序消费见证"，其实与宿主差了整个表序的镜像 —— 纯合并
+            // 的层不受影响，第一个"落单取兄弟"的节点就开始分叉（实测 tree0
+            // 层 1 下标 2 起两侧节点值不同，最终根不等，首个 unsat 停在
+            // R1CS - 220427 = 那棵树的 `enforce_equal(root)`）。
+            let mut wit = tree.hash_witness.iter();
+            let mut prev: Vec<(usize, CFelt)> =
+                w.queries.iter().cloned().zip(leaves).collect();
+            for _ in 0..w.lifting_log_size {
+                let mut curr: Vec<(usize, CFelt)> = Vec::new();
+                let mut i = 0;
+                while i < prev.len() {
+                    if i + 1 < prev.len() && prev[i].0 ^ 1 == prev[i + 1].0 {
+                        let h = fr_hash_many_var(
+                            &cs,
+                            &[prev[i].1.clone(), prev[i + 1].1.clone()],
+                        )?;
+                        curr.push((prev[i].0 >> 1, h));
+                        i += 2;
+                    } else {
+                        let sib_hex = wit.next().ok_or(SynthesisError::AssignmentMissing)?;
+                        let sib =
+                            CFelt::new_witness(ark_relations::ns!(cs, "sib"), || Ok(fe(sib_hex)))?;
+                        let h = if prev[i].0 & 1 == 0 {
+                            fr_hash_many_var(&cs, &[prev[i].1.clone(), sib])?
+                        } else {
+                            fr_hash_many_var(&cs, &[sib, prev[i].1.clone()])?
+                        };
+                        curr.push((prev[i].0 >> 1, h));
+                        i += 1;
+                    }
+                }
+                {
+                    let hs: Vec<CFelt> = curr.iter().map(|(_, h)| h.clone()).collect();
+                    let ps: Vec<usize> = curr.iter().map(|(p, _)| *p).collect();
+                    t3_trace_nodes(&format!("tree{ti} curr (pos {ps:?})"), &cs, &hs);
+                }
+                prev = curr;
+            }
+            // 宿主还要求见证恰好用完（`shadow witness too long`），这里同口径：
+            // 多出来的见证意味着电路少绑了层，绝不能静默通过。
+            if wit.next().is_some() {
+                return Err(SynthesisError::AssignmentMissing);
+            }
+            prev[0].1.enforce_equal(&root_var)?;
         }
 
         if std::env::var("T3_SKIP").as_deref() == Ok("4") { return Ok(()); }
@@ -713,6 +925,7 @@ impl ark_relations::gr1cs::ConstraintSynthesizer<Fr> for FriWrapCircuit {
         use stwo::core::poly::circle::CanonicCoset;
         use stwo::core::poly::line::LineDomain;
         let mut next_expected: Vec<QM31> = Vec::new();
+        t3_mark("stage4 start", &cs);
         for (li, layer) in w.fri_layers.iter().enumerate() {
             let expect_now = std::mem::take(&mut next_expected);
             let root_var = fri_root_vars[li].clone();
@@ -763,6 +976,7 @@ impl ark_relations::gr1cs::ConstraintSynthesizer<Fr> for FriWrapCircuit {
                         leaf_nodes.push(fr_hash_many_var(&cs, &msgs)?);
                     }
                 }
+                // 见证正序消费（宿主 reverse + pop 抵消；口径同 stage 3）
                 let mut wit = layer.hash_witness.iter();
                 let mut prev: Vec<(usize, CFelt)> =
                     positions.iter().cloned().zip(leaf_nodes).collect();
@@ -790,6 +1004,7 @@ impl ark_relations::gr1cs::ConstraintSynthesizer<Fr> for FriWrapCircuit {
                 }
                 prev[0].1.enforce_equal(&root_var)?;
             }
+            t3_mark(&format!("L{li} rootbind"), &cs);
 
             // 查询位置值检查 + 折叠
             let alpha0 = qm31_from_vars(&alphas[0]);
@@ -815,13 +1030,25 @@ impl ark_relations::gr1cs::ConstraintSynthesizer<Fr> for FriWrapCircuit {
                                 &cs,
                                 &w.tables.per_query[qi],
                                 &row_vals,
-                                bit_rev_ref(pos, w.lifting_log_size),
+                                // 传**原始位置**：宿主 `first_domain.at(bit_rev(pos, lifting))`
+                                // 只翻转一次，而 `accumulate_quotients_var` 内部就已经
+                                // 按同一条公式做 `bit_rev(pos, lifting_log)`。这里以前
+                                // 又翻了一次 —— bit_rev 是自身的对合，两次等于没翻，
+                                // 于是取到的是 domain.at(pos) 而不是 domain.at(bit_rev(pos))，
+                                // 商累积的 dy 全错（实测首个 unsat 落在 L0 第一个
+                                // 值检查：R1CS - 673035）。
+                                pos,
                                 first_domain_gen_log,
                             )?
                         } else {
                             // 规范化后比较
                             expect_now[qi].clone()
                         };
+                        if std::env::var("T3_TRACE").as_deref() == Ok("1") && qi < 3 {
+                            let gv: Vec<Fr> = qm31_coords(&got).iter().map(|m| m.v.value().unwrap_or(Fr::from(0u8))).collect();
+                            let wv: Vec<Fr> = qm31_coords(&want).iter().map(|m| m.v.value().unwrap_or(Fr::from(0u8))).collect();
+                            eprintln!("[t3trace] circuit L{li} qi={qi} pos={pos} got={gv:?} want={wv:?}");
+                        }
                         // 相等约束（逐坐标）
                         let got_c = qm31_canon(&cs, got.clone())?;
                         let want_c = qm31_canon(&cs, want)?;
@@ -833,12 +1060,16 @@ impl ark_relations::gr1cs::ConstraintSynthesizer<Fr> for FriWrapCircuit {
                         qi += 1;
                     }
                 }
+                if si == 0 {
+                    t3_mark(&format!("L{li} first valuecheck"), &cs);
+                }
                 let (v0, v1) = (qm31_canon(&cs, rows[si][0].clone())?, qm31_canon(&cs, rows[si][1].clone())?);
                 let folded = if li == 0 {
                     // fold_circle_into_line
                     let rc = crate::fri_shadow::circle_y_inv(
                         first_domain_gen_log,
-                        bit_rev_ref(*start, first_domain_gen_log),
+                        // 同上：circle_y_inv 内部已做 bit_rev，调用方不要再翻
+                        *start,
                     );
                     let f1 = qm31_mul_scalar(&cs, &v1, rc)?;
                     let f0 = v0.clone();
@@ -848,7 +1079,8 @@ impl ark_relations::gr1cs::ConstraintSynthesizer<Fr> for FriWrapCircuit {
                     qm31_add(&cs, &f0c, &prod)?
                 } else {
                     let dom_log = w.lifting_log_size - li as u32;
-                    let x_inv = crate::fri_shadow::line_x_inv(dom_log, bit_rev_ref(*start, dom_log));
+                    // 同上：line_x_inv 内部已做 bit_rev
+                    let x_inv = crate::fri_shadow::line_x_inv(dom_log, *start);
                     let f1 = qm31_mul_scalar(&cs, &v1, x_inv)?;
                     let f0 = v0.clone();
                     let f0c = qm31_canon(&cs, f0)?;
@@ -858,6 +1090,7 @@ impl ark_relations::gr1cs::ConstraintSynthesizer<Fr> for FriWrapCircuit {
                 };
                 folded_next.push(qm31_canon(&cs, folded)?);
             }
+            t3_mark(&format!("L{li} end"), &cs);
             next_expected = folded_next;
             cur_positions = crate::fri_shadow::fold_queries(&cur_positions, crate::fri_shadow::FOLD_STEP);
             if li + 1 < w.n_fri_layers && next_expected.len() != cur_positions.len() {
@@ -866,6 +1099,7 @@ impl ark_relations::gr1cs::ConstraintSynthesizer<Fr> for FriWrapCircuit {
         }
 
         // ---- 5. 末层常数 ----
+        t3_mark("before last-const", &cs);
         let last_const_vars = last_poly_vars.clone();
         for v in &next_expected {
             let coords = qm31_coords(v);
@@ -921,6 +1155,12 @@ fn accumulate_quotients_var(
     let domain = CanonicCoset::new(lifting_log).circle_domain();
     let dp = domain.at(crate::fri_shadow::bit_rev(pos, lifting_log));
     let dy = dp.y.0;
+    if std::env::var("T3_TRACE").as_deref() == Ok("1") {
+        eprintln!(
+            "[t3trace] circuit qacc pos={pos} bit_rev={} dy={dy}",
+            crate::fri_shadow::bit_rev(pos, lifting_log)
+        );
+    }
     let mut acc = zero_qm31(cs)?;
     for batch in &table.batches {
         let mut num = zero_qm31(cs)?;
@@ -968,6 +1208,8 @@ fn group_subsets_local(positions: &[usize]) -> Vec<(usize, Vec<usize>)> {
     crate::fri_shadow::group_subsets(positions)
 }
 
+/// 几何常数的 bit_rev 一律由被调 helper（`circle_y_inv` / `line_x_inv` /
+/// `accumulate_quotients_var`）内部完成，调用方只传原始位置。
 fn bit_rev_ref(i: usize, log: u32) -> usize {
     crate::fri_shadow::bit_rev(i, log)
 }

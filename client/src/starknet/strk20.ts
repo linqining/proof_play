@@ -229,47 +229,45 @@ export function walletErrText(e: unknown): string {
  * 官方错误码表（types-js wallet-api errors）→ 可操作的中文提示。
  * 返回 null 表示没有映射，调用方原样透出原始错误文本。
  */
-function friendlyWalletError(msg: string): string | null {
+// export 仅为可测性：这段映射是「钱包错误码 → locale key」的唯一口，
+// 一旦有人把文案改回中文字面量，测试要能立刻发现（领取弹窗路径无法在
+// CI 里用真 Ready 钱包跑，单测是唯一可用的验证面）。
+export function friendlyWalletError(msg: string): { key: string; detail?: string } | null {
   const code = Number(/code[":\s]+(\d+)/.exec(msg)?.[1] ?? 0);
-  if (code === 118 || /NOT_REGISTERED/i.test(msg)) {
-    return '钱包尚未在隐私池注册：请先在 Ready 内做一次 Shield（入池），钱包会自动完成注册，再回来操作。';
-  }
-  if (code === 119 || /INSUFFICIENT_PRIVATE_BALANCE/i.test(msg)) {
-    return '池内屏蔽余额不足：请先在 Ready 内将足额 STRK shield 入池后再试。';
-  }
+  if (code === 118 || /NOT_REGISTERED/i.test(msg)) return { key: 'claim_err_pool-not-registered' };
+  if (code === 119 || /INSUFFICIENT_PRIVATE_BALANCE/i.test(msg)) return { key: 'claim_err_pool-balance-low' };
+  // 114 / 162 保留原始错误片段：这两类的根因就在钱包返回的文本里，
+  // 翻译它等于丢掉排障线索（数据不译，只有解说走 locale）。
   if (code === 114 || /INVALID_REQUEST_PAYLOAD/i.test(msg)) {
-    return (
-      '钱包校验 STRK20 请求失败（' + msg.slice(0, 120) +
-      '）。多为池内无私密票据（未 shield/未注册）或钱包侧 schema 校验不通过——' +
-      '先在 Ready 里 Shield 入池后再试；若已入池仍报此错，把 Console 里 [strk20] 日志发维护者。'
-    );
+    return { key: 'claim_err_schema-review-failed', detail: msg.slice(0, 120) };
   }
   if (code === 162 || /API_VERSION_NOT_SUPPORTED/i.test(msg)) {
-    return (
-      '钱包不支持本 dapp 请求的 Wallet API 版本（' + msg.slice(0, 120) +
-      '）。请更新 Ready 扩展后重试；若仍报错，把 Console 里 [strk20] 日志发维护者。'
-    );
+    return { key: 'claim_err_api-version', detail: msg.slice(0, 120) };
   }
   if (code === 151 || /TOKEN_NOT_SUPPORTED/i.test(msg) || /not supported for private tokens/i.test(msg)) {
-    return (
-      '钱包当前不对该代币开放私密操作（151 TOKEN_NOT_SUPPORTED）。最常见原因是' +
-      '**钱包网络不在 Sepolia**：Ready 重装/更新后默认主网，而本 dapp 是 Sepolia 应用——' +
-      '请把 Ready 切到 Sepolia Testnet 后重试。若网络正确仍报此错，说明钱包版本尚未' +
-      '对 Sepolia STRK 开放私密代币（钱包内 STRK 资产页也没有 Shield/入池 入口），' +
-      '只能等待钱包恢复或换主网验证；并把 Console 里 [strk20] 日志发维护者。'
-    );
+    return { key: 'claim_err_token-not-supported' };
   }
-  if (code === 163 || /UNKNOWN_ERROR/i.test(msg)) {
-    return (
-      '钱包在处理私密交易时内部失败（163 UNKNOWN_ERROR）。常见于钱包未入池、'
-      + '钱包版本变更后的 payload 校验或钱包侧证明服务异常：先在 Ready 内做一次 '
-      + 'Shield/入池（钱包会自动完成注册）再回来重试；若已入池仍报此错，'
-      + '把 Console 里 [strk20] 日志发维护者。'
-    );
-  }
+  if (code === 163 || /UNKNOWN_ERROR/i.test(msg)) return { key: 'claim_err_wallet-internal' };
   return null;
 }
 
+/** 把钱包原始错误 + （可选）干跑诊断组装成结构化失败结果。 */
+export function walletFailure(
+  msg: string,
+  diag?: { key: string; detail?: string },
+): TxResult {
+  const f = friendlyWalletError(msg);
+  const detail = [f?.detail, diag?.detail].filter(Boolean).join(' · ');
+  return {
+    hash: '',
+    success: false,
+    errorKey: f?.key,
+    errorDiagKey: diag?.key,
+    // 没有映射时保留原始钱包文本（可操作的信息 > 一句通用失败）
+    error: f ? undefined : msg,
+    errorDetail: detail || undefined,
+  };
+}
 /**
  * 提交用 api_version 的选择。稳定版优先：钱包可能同时声明 shadow-account
  * 预发布线（如 '0.10.4-rc.1'），Ready 对未识别的版本串会回未映射的
@@ -606,10 +604,7 @@ export async function shieldForPoolRegistration(
     hash: '',
     success: false,
     notRegistered: true,
-    error:
-      '池注册需要在 Ready 钱包内完成（viewing key 只保存在钱包中，dapp 无法代注册）：' +
-      '打开 Ready → STRK 资产页「Shield / 入池」→ 做一次小额入池（钱包会自动完成注册），' +
-      '完成后回到本弹窗点「重新校验」。',
+    errorKey: 'claim_err_pool-not-registered',
   });
   const { CANONICAL_STRK_ADDRESS } = await import('./starknetGameActions');
   // Ready 的 payload schema 对金额只认规范化 0x 十六进制（十进制字符串直接
@@ -630,7 +625,7 @@ export async function shieldForPoolRegistration(
     // 118：从未入池的钱包不能 deposit——唯一出路是钱包内 Shield（自动注册）
     if (/NOT_REGISTERED/i.test(msg)) return notRegisteredResult();
     const friendly = friendlyWalletError(msg);
-    if (friendly) return { hash: '', success: false, error: friendly };
+    if (friendly) return walletFailure(msg);
     throw e;
   }
 }
@@ -715,20 +710,16 @@ export async function claimRewardsPrivate(
         const prepare = v6?.strk20PrepareInvoke;
         if (typeof prepare === 'function') {
           await prepare.call(v6, actions, true);
-          const diag =
-            '干跑（证明+池校验，不经 paymaster）通过 → 合约/池/证明均正常，' +
-            '失败发生在 paymaster 提交层（Avnu/Ready 侧），请附带本条日志向钱包/Avnu 反馈。';
-          logger.warn('[strk20] private claim dry-run:', diag);
-          return { hash: '', success: false, error: `${friendlyWalletError(msg) ?? msg} ｜ ${diag}` };
+          logger.warn('[strk20] private claim dry-run passed; failure is in the paymaster layer');
+          return walletFailure(msg, { key: 'claim_err_dryrun-passed-paymaster' });
         }
       } catch (pe) {
         const pmsg = walletErrText(pe);
-        const diag = `干跑（不经 paymaster）复现失败 → 钱包/池层拒绝，根因：${pmsg.slice(0, 300)}`;
-        logger.warn('[strk20] private claim dry-run:', diag);
-        return { hash: '', success: false, error: `${friendlyWalletError(msg) ?? msg} ｜ ${diag}` };
+        logger.warn('[strk20] private claim dry-run failed:', pmsg);
+        return walletFailure(msg, { key: 'claim_err_dryrun-failed', detail: pmsg.slice(0, 300) });
       }
     }
-    return { hash: '', success: false, error: friendlyWalletError(msg) ?? msg };
+    return friendlyWalletError(msg) ? walletFailure(msg) : { hash: '', success: false, error: msg };
   }
 }
 

@@ -15,6 +15,7 @@
 //! `TEXAS_APPCHAIN*`（运行时；见 [`runtime::AppchainConfig::from_env`]）。
 
 pub mod bridge;
+pub mod evm_signer;
 pub mod exit;
 pub mod keys;
 pub mod monad_bridge;

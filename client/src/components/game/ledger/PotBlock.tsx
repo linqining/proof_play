@@ -5,7 +5,7 @@ import { Table } from '../../../types/game';
 import ChipStack from '../ChipStack';
 
 /**
- * 彩池胶囊（design/proofplay-table PotPill 的迁移版，保留账簿的拆解行）。
+ * 彩池胶囊（design/proofplay-table PotPill 的迁移版，保留主池/边池/待跟/台费拆解行）。
  *
  * 绑定真实字段：table.pot（合计）/ mainPot（主池）/ sidePots（边池，含可争人数）
  * / callAmount（待跟）/ rakeCollected + rakeBps + rakeCap（台费口径）。
@@ -153,6 +153,15 @@ export const PotBlock: React.FC<PotBlockProps> = ({ table, chipBump = false }) =
     rows.push({
       k: t('game_pot_rake-cap-lbl'),
       v: fmt(table.rakeCap),
+      cls: 'dim',
+    });
+  }
+  // 桌台累计台费（跨手不清零的那个口径，见 `types/game.ts::rakeCollectedTotal`）。
+  // 抽过钱才占一行：0 值出现在牌桌上是噪音。
+  if (table.rakeCollectedTotal && table.rakeCollectedTotal > 0) {
+    rows.push({
+      k: t('game_pot_rake-table-total-lbl'),
+      v: fmt(table.rakeCollectedTotal),
       cls: 'dim',
     });
   }

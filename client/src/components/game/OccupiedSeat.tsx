@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import styled from 'styled-components';
 import userImages from './userImages';
 import { EmptySeat } from './seatStyles';
+import { useContentContext } from '../../context/content/contentContext';
 
 interface OccupiedSeatProps {
   hasTurn: boolean;
@@ -28,6 +29,7 @@ const TurnCountdown: React.FC<{ deadlineMs: number; totalMs: number }> = ({
   deadlineMs,
   totalMs,
 }) => {
+  const { getLocalizedString } = useContentContext();
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -42,7 +44,7 @@ const TurnCountdown: React.FC<{ deadlineMs: number; totalMs: number }> = ({
   const color = frac > 0.33 ? '#3B82F6' : frac > 0.15 ? '#B45309' : '#DC2626';
 
   return (
-    <div className="circle-timer" role="timer" aria-label={`行动剩余 ${secs} 秒`}>
+    <div className="circle-timer" role="timer" aria-label={`${getLocalizedString('game_a11y_action-time-left')} · ${secs}s`}>
       <svg width="130" height="130" viewBox="0 0 130 130">
         <circle
           cx="65"

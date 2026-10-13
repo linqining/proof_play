@@ -82,7 +82,10 @@ pub const ACC_GENESIS: u64 = 0;
 #[derive(Debug, Clone)]
 pub struct HandEntry {
     pub statement: BatchStatement,
-    /// 长度前缀 15 + 'SP2M_OK' + 14 felts（wrap_circuit.rs:60-66 同形）。
+    /// 九人桌公开段（17 词）：长度前缀 16 + 'SP2M_OK' MAGIC + hand_id +
+    /// registered_digest + n + hand_binding + cm×9 + total_winnings +
+    /// action_log_digest（wrap_circuit `OUTPUT_LEN=17`/`SEGMENT_LEN=16`、
+    /// 合约 SETTLEMENT_SEGMENT_LEN=16、fact-verify BATCH_SEGMENT_LEN=17 同一事实）。
     pub segment: Vec<Felt252>,
 }
 
@@ -748,22 +751,19 @@ mod tests {
         assert_eq!(felt_to_hex(&fact), golden::GOLDEN_FACT, "host fact 公式必须与金向量一致");
     }
 
-    /// combined 金向量手：17 词输出 = [acc_i] ++ golden v2 段（去长度前缀
-    /// 的 15 词 + 补位 1 词 = 16 词），acc 链确定性生成（acc_{i+1} = poseidon([acc_i, i])——
+    /// combined 金向量手：17 词输出 = [acc_i] ++ golden v2 段 16 词（九人桌
+    /// 金向量自带 cm×9，无需补位词），acc 链确定性生成（acc_{i+1} = poseidon([acc_i, i])——
     /// 生产者不变量的 host 镜像形态）、手序号进 hand_id 槽位、binding
     /// 逐手递增；fact 用 [`combined_expected_fact`] 新公式。
     fn combined_golden_hands(k: u64) -> (Felt252, Vec<CombinedHandEntry>) {
         let program_hash = felt_from_hex(golden::GOLDEN_PROGRAM_HASH).unwrap();
-        let mut base_v2: Vec<Felt252> = golden::GOLDEN_OUTPUT
+        let base_v2: Vec<Felt252> = golden::GOLDEN_OUTPUT
             .iter()
-            .skip(1) // wrap 段 [0] = 长度前缀 15，combined 输出无前缀
+            .skip(1) // wrap 段 [0] = 长度前缀 16，combined 输出无前缀
             .map(|h| felt_from_hex(h).unwrap())
             .collect();
-        assert_eq!(base_v2.len(), 15, "groth16 金向量 v2 段 15 词");
-        // 9 人桌：语句段 15 → 16 词——金向量没有第 9 个 cm 槽，确定性补一
-        // 词（形状测试语料，不进任何公式锚）。
-        base_v2.push(Felt252::from(0x5E47u64));
-        assert_eq!(base_v2.len(), 16, "v2 公开段 16 词（cm×9）");
+        assert_eq!(base_v2.len(), groth16_wrap::wrap_circuit::OUTPUT_LEN - 1,
+            "金向量 v2 段必须自带 cm×9（九人桌口径，无补位词）");
         let mut acc = acc_genesis();
         let hands = (0..k)
             .map(|i| {
@@ -932,14 +932,13 @@ mod tests {
     /// 只钉链格式形状，不涉曲线点）。
     fn fold_golden_hands(k: u64) -> (Felt252, Felt252, Vec<FoldHandEntry>) {
         let program_hash = felt_from_hex(golden::GOLDEN_PROGRAM_HASH).unwrap();
-        let mut base_v2: Vec<Felt252> = golden::GOLDEN_OUTPUT
+        let base_v2: Vec<Felt252> = golden::GOLDEN_OUTPUT
             .iter()
-            .skip(1) // wrap 段 [0] = 长度前缀 15，combined/fold 段无前缀
+            .skip(1) // wrap 段 [0] = 长度前缀 16，combined/fold 段无前缀
             .map(|h| felt_from_hex(h).unwrap())
             .collect();
-        assert_eq!(base_v2.len(), 15, "groth16 金向量 v2 段 15 词");
-        base_v2.push(Felt252::from(0x5E47u64)); // 9 人桌 cm×9 补位（同 combined 侧）
-        assert_eq!(base_v2.len(), 16, "v2 公开段 16 词（cm×9）");
+        assert_eq!(base_v2.len(), groth16_wrap::wrap_circuit::OUTPUT_LEN - 1,
+            "金向量 v2 段必须自带 cm×9（九人桌口径，无补位词）");
         let roster_d = poseidon_hash_many(&[Felt252::from(0x1057u64), Felt252::from(k)]);
         // 确定性批终 acc（批级折叠形态；只求金向量可复现）。
         let claims: Vec<Felt252> = (0..k)
@@ -1114,14 +1113,13 @@ mod tests {
     /// binding 逐手全局唯一。fact 用 [`fold_expected_fact`] 逐手重算。
     fn fold_multitable_hands(table_sizes: &[u64]) -> (Felt252, Vec<FoldHandEntry>) {
         let program_hash = felt_from_hex(golden::GOLDEN_PROGRAM_HASH).unwrap();
-        let mut base_v2: Vec<Felt252> = golden::GOLDEN_OUTPUT
+        let base_v2: Vec<Felt252> = golden::GOLDEN_OUTPUT
             .iter()
-            .skip(1) // wrap 段 [0] = 长度前缀 15，combined/fold 段无前缀
+            .skip(1) // wrap 段 [0] = 长度前缀 16，combined/fold 段无前缀
             .map(|h| felt_from_hex(h).unwrap())
             .collect();
-        assert_eq!(base_v2.len(), 15, "groth16 金向量 v2 段 15 词");
-        base_v2.push(Felt252::from(0x5E47u64)); // 9 人桌 cm×9 补位（同上）
-        assert_eq!(base_v2.len(), 16, "v2 公开段 16 词（cm×9）");
+        assert_eq!(base_v2.len(), groth16_wrap::wrap_circuit::OUTPUT_LEN - 1,
+            "金向量 v2 段必须自带 cm×9（九人桌口径，无补位词）");
         let k_total: u64 = table_sizes.iter().sum();
         // 确定性批终 acc（跨桌 claims 桌序串接后仍单次折叠，规格 M6）。
         let claims: Vec<Felt252> = (0..k_total)
@@ -1374,12 +1372,13 @@ mod tests {
     /// 累加链接：确定性、换根输出/换根/换序都改变后续 fact（终证语句负例的 host 面）。
     #[test]
     fn accumulator_chain_links() {
-        let aph = felt_from_hex(
-            "0x744d16d382e7940b7b93c0a069ab0df04704c5b28d6476d23cca6c2370a7ad4",
-        )
-        .unwrap();
-        let (ph, hands) = golden_hands(2);
-        let _ = ph;
+        // `aph` 必须就是这批语句**自己**的 program_hash：`BatchPlan::new` 是用
+        // plan 级 program_hash 重算每手 fact 的（chain.rs:110），传第二个哈希去
+        // 喂一个由第一个哈希出证的 fixture 必然被 fail-closed 门拒掉。
+        // 这里以前钉死 legacy 单手结算哈希 `0x744d16d3…` 并 `let _ = ph` 把真正的
+        // 哈希丢掉——九人桌迁移把金向量 program_hash 换成批量哈希后这条就红了
+        // （红得对：它证明那道门真的在拦"事实与公言不符"的输入）。
+        let (aph, hands) = golden_hands(2);
         let plan = BatchPlan::new(aph, hands).unwrap();
         let root = plan.keccak_batch_root().unwrap();
         let w = plan.leaf_output_words().unwrap();

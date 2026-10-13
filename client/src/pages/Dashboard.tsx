@@ -12,17 +12,23 @@ const PageWrapper = styled.div`
   display: flex;
   align-items: center;
   justify-content: center;
-  /* 账簿纸白（原冷灰 #f1f5f9 残留清除） */
-  background: ${({ theme }) => theme.colors.lightBg};
+  /* 冷色页面底（neutral-50），卡面另叠玻璃 */
+  background: var(--pp-neutral-50);
+  color: var(--pp-ink);
+  font-family: var(--pp-font-body);
   padding: 2rem;
 `;
 
+/** 玻璃卡面：半透白 + 18px 折射 + 内高光边 + 16px 主圆角。 */
 const DashboardCard = styled.div`
   width: 100%;
   max-width: 600px;
-  background: ${({ theme }) => theme.colors.lightestBg};
-  border: 1px solid ${({ theme }) => theme.colors.borderSubtle};
-  border-radius: ${({ theme }) => theme.radius.sm};
+  background: var(--pp-glass-strong);
+  backdrop-filter: blur(18px) saturate(1.15);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
+  border: 1px solid var(--pp-glass-border);
+  border-radius: var(--pp-radius-lg);
+  box-shadow: var(--pp-shadow-glass);
   padding: 2.5rem 2rem;
 `;
 
@@ -33,11 +39,11 @@ const LogoWrapper = styled.div`
 `;
 
 const FormTitle = styled.h2`
-  font-family: 'Inter', -apple-system, sans-serif;
+  font-family: var(--pp-font-body);
   font-size: 1.5rem;
   font-weight: 700;
   text-align: center;
-  color: ${({ theme }) => theme.colors.fontColorDark};
+  color: var(--pp-ink);
   margin-bottom: 2rem;
   letter-spacing: -0.02em;
 `;
@@ -63,21 +69,22 @@ const FormGroup = styled.div`
 
 const StyledLabel = styled.label`
   font-size: 0.85rem;
-  color: #475569;
+  color: var(--pp-ink-soft);
   font-weight: 500;
 `;
 
 const StyledInput = styled(Input)`
-  background: ${({ theme }) => theme.colors.lightestBg} !important;
-  border: 1px solid rgba(203, 213, 225, 0.8) !important;
-  border-radius: 10px !important;
-  color: ${({ theme }) => theme.colors.fontColorDark} !important;
+  background: var(--pp-surface) !important;
+  border: 1px solid var(--pp-border-strong) !important;
+  border-radius: var(--pp-radius-md) !important;
+  color: var(--pp-ink) !important;
+  font-family: var(--pp-font-body);
   height: 44px;
   font-size: 1rem;
 
   &:focus {
-    border-color: ${({ theme }) => theme.colors.secondaryCta} !important;
-    box-shadow: 0 0 0 3px rgba(11, 107, 69, 0.15);
+    border-color: var(--pp-primary) !important;
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
   }
 `;
 
@@ -86,18 +93,19 @@ const StyledInput = styled(Input)`
    Button variant 补回。 */
 const BackButton = styled(Button)`
   background: transparent !important;
-  color: #64748b !important;
-  border: 1px solid rgba(203, 213, 225, 0.8) !important;
-  border-radius: 10px !important;
+  color: var(--pp-ink-muted) !important;
+  border: 1px solid var(--pp-border-strong) !important;
+  border-radius: var(--pp-radius-md) !important;
+  font-family: var(--pp-font-heading);
   font-weight: 500 !important;
   height: 40px;
   transition:
-    border-color 0.25s ease,
-    color 0.25s ease !important;
+    border-color var(--pp-dur-base) var(--pp-ease),
+    color var(--pp-dur-base) var(--pp-ease) !important;
 
   &:hover {
-    border-color: rgba(11, 107, 69, 0.4) !important;
-    color: ${({ theme }) => theme.colors.secondaryCta} !important;
+    border-color: rgba(59, 130, 246, 0.4) !important;
+    color: var(--pp-primary-700) !important;
   }
 `;
 

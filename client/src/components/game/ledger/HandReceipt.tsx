@@ -13,16 +13,21 @@ import { fontMono } from '../../../styles/theme';
 import { ShieldCheck, CheckCircle2, AlertTriangle } from 'lucide-react';
 
 /**
- * 本手凭证（design/table T6）：一张横向账页，三段同页——
+ * 本手凭证（design/table T6 · 玻璃语言）：一张浮层玻璃卡，三段同页——
  * ① 牌局流水（街段轨 + 逐动作）② 彩池结算（每家净结果 + 台费）③ 公平性证明
  * （洗牌层 + 结算回执 + 链上元数据，数据源 D1 证明通道）。
+ * 容器统一 --pp-glass-strong + 冷墨遮罩；分隔线为实底细线，无票据齿孔与印章斜置。
  */
 
 const Overlay = styled.div`
   position: fixed;
   inset: 0;
   z-index: 500;
-  background: rgba(20, 19, 15, 0.42);
+  /* 深色牌桌上的白单据：这一处用 --pp-scrim-strong（淡纱不足以把它从台面推出来），
+     其余浮层（弹窗/抽屉）一律 --pp-scrim，见 Global.ts 的 scrim 注释。 */
+  background: var(--pp-scrim-strong);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -34,7 +39,13 @@ const Doc = styled.div`
   width: min(1080px, 94vw);
   max-height: 86vh;
   overflow: auto;
-  background: ${({ theme }) => theme.colors.lightBg};
+  background: var(--pp-glass-strong);
+  backdrop-filter: blur(18px) saturate(1.15);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
+  border: 1px solid var(--pp-glass-border);
+  border-radius: var(--pp-radius-xl);
+  box-shadow: var(--pp-shadow-glass-strong);
+  color: var(--pp-ink);
 `;
 
 const Head = styled.div`
@@ -42,12 +53,13 @@ const Head = styled.div`
   align-items: baseline;
   gap: 14px;
   padding: 12px 56px 12px 18px;
-  background: ${({ theme }) => theme.colors.lightestBg};
-  border-bottom: 1px dashed ${({ theme }) => theme.colors.borderMuted};
+  background: rgba(255, 255, 255, 0.72);
+  border-bottom: 1px solid var(--pp-border);
   flex-wrap: wrap;
 `;
 
 const Title = styled.div`
+  font-family: var(--pp-font-heading);
   font-size: 16px;
   font-weight: 700;
   display: flex;
@@ -55,10 +67,10 @@ const Title = styled.div`
   gap: 9px;
   flex-wrap: wrap;
   .hand {
-    font-family: ${({ theme }) => theme.fonts.fontFamilySansSerif};
+    font-family: var(--pp-font-body);
     font-size: 11px;
     font-weight: 500;
-    color: ${({ theme }) => theme.colors.softerText};
+    color: var(--pp-ink-muted);
     letter-spacing: 0.06em;
   }
 `;
@@ -72,34 +84,38 @@ const HeadRight = styled.div`
 `;
 
 const NetChip = styled.span`
-  font-family: ${({ theme }) => theme.fonts.fontFamilySansSerif};
+  font-family: var(--pp-font-heading);
   font-variant-numeric: tabular-nums;
   font-size: 10.5px;
-  color: ${({ theme }) => theme.colors.mutedText};
-  border: 1px solid ${({ theme }) => theme.colors.borderMuted};
-  border-radius: 2px;
-  padding: 2px 7px;
-  background: ${({ theme }) => theme.colors.lightestBg};
+  color: var(--pp-ink-soft);
+  border: 1px solid var(--pp-border);
+  border-radius: var(--pp-radius-full);
+  padding: 3px 10px;
+  background: rgba(255, 255, 255, 0.8);
   white-space: nowrap;
   b {
-    color: ${({ theme }) => theme.colors.fontColorDark};
+    color: var(--pp-ink);
+    font-weight: 600;
   }
 `;
 
+/* 结算状态标（原语出「印章」斜置样式）：安静胶囊，绿只用于「已验证/已结算」语义 */
 const Seal = styled.span<{ $ok: boolean }>`
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-family: ${({ theme }) => theme.fonts.fontFamilySansSerif};
-  font-size: 9px;
-  letter-spacing: 0.13em;
+  gap: 5px;
+  font-family: var(--pp-font-heading);
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
-  padding: 3px 7px;
-  border: 1.5px solid currentColor;
-  border-radius: 2px;
-  transform: rotate(-4deg);
+  padding: 4px 11px;
+  border: 1px solid
+    ${({ $ok }) => ($ok ? 'rgba(24, 166, 106, 0.35)' : 'rgba(220, 38, 38, 0.3)')};
+  border-radius: var(--pp-radius-full);
   font-weight: 600;
-  color: ${({ $ok, theme }) => ($ok ? theme.colors.success : theme.colors.danger)};
+  color: ${({ $ok }) => ($ok ? 'var(--pp-verification-strong)' : 'var(--pp-danger)')};
+  background: ${({ $ok }) =>
+    $ok ? 'rgba(24, 166, 106, 0.08)' : 'rgba(220, 38, 38, 0.07)'};
 `;
 
 const Body = styled.div`
@@ -112,7 +128,7 @@ const Body = styled.div`
 
 const Col = styled.section`
   padding: 14px 16px;
-  border-left: 1px solid ${({ theme }) => theme.colors.borderSubtle};
+  border-left: 1px solid var(--pp-border);
   min-width: 0;
   &:first-child {
     border-left: none;
@@ -185,9 +201,9 @@ const LR = styled.div`
 `;
 
 const ActionList = styled.div`
-  border: 1px solid ${({ theme }) => theme.colors.borderSubtle};
-  border-radius: 3px;
-  background: ${({ theme }) => theme.colors.lightestBg};
+  border: 1px solid var(--pp-border);
+  border-radius: var(--pp-radius-md);
+  background: rgba(255, 255, 255, 0.8);
   padding: 2px 10px;
   max-height: 240px;
   overflow: auto;
@@ -206,16 +222,16 @@ const ActionRow = styled.div`
   .tk {
     width: 22px;
     height: 22px;
-    border: 1px solid ${({ theme }) => theme.colors.borderMuted};
-    border-radius: 2px;
+    border: 1px solid var(--pp-border);
+    border-radius: var(--pp-radius-sm);
     display: flex;
     align-items: center;
     justify-content: center;
-    font-family: ${({ theme }) => theme.fonts.fontFamilySansSerif};
+    font-family: var(--pp-font-heading);
     font-size: 10px;
     font-weight: 700;
-    color: ${({ theme }) => theme.colors.mutedText};
-    background: ${({ theme }) => theme.colors.surfaceMutedPlain};
+    color: var(--pp-ink-muted);
+    background: var(--pp-neutral-100);
   }
   .n {
     font-size: 12px;
@@ -254,18 +270,18 @@ const LayerRow = styled.div`
   .ic {
     width: 22px;
     height: 22px;
-    border: 1px solid rgba(11, 107, 69, 0.4);
-    border-radius: 2px;
+    border: 1px solid rgba(24, 166, 106, 0.35);
+    border-radius: var(--pp-radius-sm);
     display: flex;
     align-items: center;
     justify-content: center;
-    color: ${({ theme }) => theme.colors.success};
-    background: rgba(11, 107, 69, 0.06);
+    color: var(--pp-verification);
+    background: var(--pp-verification-wash);
   }
   .ic.bad {
-    color: ${({ theme }) => theme.colors.danger};
-    border-color: rgba(168, 50, 38, 0.4);
-    background: rgba(168, 50, 38, 0.06);
+    color: var(--pp-danger);
+    border-color: rgba(220, 38, 38, 0.3);
+    background: var(--pp-danger-wash);
   }
   b {
     display: block;
@@ -294,20 +310,21 @@ const LayerRow = styled.div`
 `;
 
 const SettleCard = styled.div`
-  border: 1px solid ${({ theme }) => theme.colors.borderSubtle};
-  border-radius: 3px;
-  background: ${({ theme }) => theme.colors.lightestBg};
+  border: 1px solid var(--pp-border);
+  border-radius: var(--pp-radius-md);
+  background: rgba(255, 255, 255, 0.8);
   padding: 10px 12px;
   margin-bottom: 10px;
 `;
 
+/* 链上回执原文：摘要串走等宽字体，浅灰洗底而不是纸底 */
 const Raw = styled.div`
-  font-family: ${({ theme }) => theme.fonts.fontFamilySansSerif};
+  font-family: var(--pp-font-mono);
   font-size: 9.5px;
-  color: ${({ theme }) => theme.colors.mutedText};
-  background: ${({ theme }) => theme.colors.surfaceMutedPlain};
-  border: 1px solid ${({ theme }) => theme.colors.borderSubtle};
-  border-radius: 2px;
+  color: var(--pp-ink-muted);
+  background: var(--pp-neutral-100);
+  border: 1px solid var(--pp-border);
+  border-radius: var(--pp-radius-md);
   padding: 8px 10px;
   word-break: break-all;
   line-height: 1.65;
@@ -369,10 +386,10 @@ export const HandReceipt: React.FC<HandReceiptProps> = ({ tableId, handSeq, visi
             right: 12,
             width: 28,
             height: 28,
-            border: '1px solid #c3bba7',
-            borderRadius: 3,
-            background: '#fffdf7',
-            color: '#4b4840',
+            border: '1px solid var(--pp-border)',
+            borderRadius: 'var(--pp-radius-full)',
+            background: 'rgba(255, 255, 255, 0.85)',
+            color: 'var(--pp-ink-soft)',
             fontSize: 14,
             cursor: 'pointer',
             zIndex: 2,
@@ -423,7 +440,7 @@ export const HandReceipt: React.FC<HandReceiptProps> = ({ tableId, handSeq, visi
         </Head>
 
         {error && (
-          <div style={{ padding: '12px 18px', color: '#a83226', fontSize: 12 }}>{error}</div>
+          <div style={{ padding: '12px 18px', color: 'var(--pp-danger)', fontSize: 12 }}>{error}</div>
         )}
 
         <Body>

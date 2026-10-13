@@ -3,6 +3,7 @@ import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { Socket } from 'socket.io-client';
 import type { WasmClientPlayer } from '@linqining/client-wasm';
 import { guardRevealAssignment, recordOwnCards } from './revealOwnCardGuard';
+import { streetLabel } from '../../helpers/actionLabels';
 import { recordOwnHoleCiphertexts } from './ownHoleCards';
 import type { Card, Table } from '../../types/game';
 import type { SubmitRevealToken } from '../../api/secretPokerClient';
@@ -336,7 +337,7 @@ export const useCryptoOperations = (
           `refusing to surrender decryption shares for them. Server orchestration is hostile or buggy.`
       );
       addMessage(
-        `安全守卫：检测到 ${phase} 编排中混入你自己的手牌，已拒绝出 ${guard.blocked.length} 个 token（防偷看保护）`
+        `${t('game_msg_guard-mixed-hole-cards')} · ${streetLabel(phase, t)} · ${guard.blocked.length} ${t('game_msg_tokens-unit')}`,
       );
     }
     if (guard.conservativelyBlocked) {
@@ -344,7 +345,7 @@ export const useCryptoOperations = (
         `[Reveal] GUARD: no own-card anchors established yet (no HAND_REVEAL_RESULT) — ` +
           `conservatively refusing hand-card tokens for phase=${phase}`
       );
-      addMessage(`安全守卫：未建立手牌锚点，保守拒绝 ${phase} 的手牌 token 提交`);
+      addMessage(`${t('game_msg_guard-no-anchor')} · ${streetLabel(phase, t)}`);
     }
     cardsForPhase = guard.allowed;
 
@@ -376,7 +377,7 @@ export const useCryptoOperations = (
       revealSubmittedRef.current = { key: dedupKey, ts: Date.now() };
       logger.log('[Reveal] Submitted tokens:', { gameId: table_id, pkHex, tokens });
 
-      addMessage(`${t('game_zk_reveal-submitted')} · ${phase} · ${tokens.length}`);
+      addMessage(`${t('game_zk_reveal-submitted')} · ${streetLabel(phase, t)} · ${tokens.length}`);
     } catch (e) {
       const err = e as Error;
       logger.error('[Reveal] Failed:', e);

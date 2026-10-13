@@ -24,7 +24,11 @@ const Backdrop = styled.div`
   position: fixed;
   inset: 0;
   z-index: ${({ theme }) => theme.zIndex.modal};
-  background-color: rgba(20, 19, 15, 0.42);
+  /* 遮罩：设计侧 dialog 的 bg-black/10 + backdrop-blur-xs。深纱会把白玻璃面
+     合成成灰（见 Global.ts 的 --pp-scrim 注释），所以这里只能是淡纱。 */
+  background-color: var(--pp-scrim);
+  backdrop-filter: blur(var(--pp-scrim-blur));
+  -webkit-backdrop-filter: blur(var(--pp-scrim-blur));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -59,10 +63,14 @@ const Shell = styled.div<{ $width: string; $fullScreen: boolean }>`
   max-width: ${({ $width }) => $width};
   max-height: calc(100dvh - 2rem);
   padding: 1.5rem 1.25rem;
-  background: ${({ theme }) => theme.colors.surfaceGlass};
-  border: 1px solid ${({ theme }) => theme.colors.borderSubtle};
+  /* 浮层卡片：强玻璃面 + 磨砂 + 冷灰 hairline + 抬升阴影。
+     边不用白色亮边：面板与页面都是白，白边等于没有边。 */
+  background: var(--pp-glass-strong);
+  backdrop-filter: blur(18px) saturate(1.15);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
+  border: 1px solid var(--pp-glass-edge);
   border-radius: ${({ theme }) => theme.radius.xl};
-  box-shadow: ${({ theme }) => theme.other.cardDropShadow};
+  box-shadow: var(--pp-shadow-glass-strong);
   overflow-y: auto;
   overscroll-behavior: contain;
 

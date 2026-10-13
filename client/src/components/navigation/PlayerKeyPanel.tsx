@@ -18,34 +18,51 @@ import authContext from '../../context/auth/authContext';
 import contentContext from '../../context/content/contentContext';
 import { PlayerContext as playerContext } from '../../context/player/PlayerContext';
 import { logger } from '../../helpers/logger';
+import { Clock, KeyRound, Shuffle } from 'lucide-react';
 
 const Panel = styled.div`
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
   padding: 0.75rem;
-  border: 1px solid ${({ theme }) => theme.colors.borderSubtle};
-  border-radius: ${({ theme }) => theme.radius.sm};
+  /* 抽屉里的内嵌面板：半透玻璃面 + 冷色 hairline + 轻抬升阴影 */
+  background: var(--pp-glass);
+  backdrop-filter: blur(18px) saturate(1.15);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
+  border: 1px solid var(--pp-border);
+  border-radius: var(--pp-radius-lg);
   margin: 0.5rem;
-  background: ${({ theme }) => theme.colors.lightestBg};
+  box-shadow: var(--pp-shadow-glass);
 `;
 
-// 账簿章（原稿 .ch 语言）：passphrase=felt / random=play / legacy=灰，方角 2px
+// 密钥模式标签：玻璃药丸 tag（细边 + 淡色 wash + 小图标）。
+// 口令派生用主色蓝（值得留意的状态），随机密钥/legacy 走中性 slate——
+// 绿色在本产品只保留给「已验证 / 证明通过」，不拿来标身份模式。
 const ModeTag = styled.span<{ $mode: string }>`
-  font-family: ${({ theme }) => theme.fonts.fontFamilySansSerif};
-  font-size: 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--pp-font-body);
+  font-size: 11px;
   font-weight: 600;
-  padding: 1.5px 6px;
-  border-radius: 2px;
+  line-height: 1.7;
+  padding: 1px 9px;
+  border-radius: var(--pp-radius-full);
   border: 1px solid;
   ${({ $mode, theme }) => {
     if ($mode === 'passphrase')
-      return `color: ${theme.colors.success}; border-color: rgba(11,107,69,.4); background: rgba(11,107,69,.06);`;
+      return `color: ${theme.colors.primaryCtaDarker}; border-color: rgba(59, 130, 246, 0.28); background: ${theme.colors.iceBlueWash};`;
     if ($mode === 'random')
-      return `color: ${theme.colors.info}; border-color: rgba(21,80,127,.4); background: rgba(21,80,127,.06);`;
-    return `color: ${theme.colors.softerText}; border-color: ${theme.colors.borderMuted}; background: ${theme.colors.surfaceMutedPlain};`;
+      return `color: ${theme.colors.mutedText}; border-color: ${theme.colors.borderMuted}; background: ${theme.colors.surfaceMuted};`;
+    return `color: ${theme.colors.softerText}; border-color: ${theme.colors.borderSubtle}; background: ${theme.colors.surfaceMutedPlain};`;
   }}
 `;
+
+const MODE_ICON: Record<string, typeof KeyRound> = {
+  passphrase: KeyRound,
+  random: Shuffle,
+  legacy: Clock,
+};
 
 const PlayerKeyPanel: React.FC = () => {
   const theme = useTheme();
@@ -66,6 +83,9 @@ const PlayerKeyPanel: React.FC = () => {
         : mode === 'legacy'
           ? t('playerkey-mode-legacy')
           : mode;
+
+  // 标签小图标：模式未知时退回通用的钥匙图标
+  const ModeIcon = MODE_ICON[keyMode ?? ''] ?? KeyRound;
 
   const handleSwitch = (kind: 'passphrase' | 'random') => {
     setBusy(true);
@@ -97,9 +117,14 @@ const PlayerKeyPanel: React.FC = () => {
     <Panel>
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
         <Text style={{ fontWeight: 700, margin: 0 }}>{t('playerkey-title')}</Text>
-        {keyMode && <ModeTag $mode={keyMode}>{modeLabel(keyMode)}</ModeTag>}
+        {keyMode && (
+          <ModeTag $mode={keyMode}>
+            <ModeIcon size={11} aria-hidden="true" />
+            {modeLabel(keyMode)}
+          </ModeTag>
+        )}
       </div>
-      <Text style={{ fontSize: '0.72rem', margin: 0, wordBreak: 'break-all', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' }}>
+      <Text style={{ fontSize: '0.72rem', margin: 0, wordBreak: 'break-all', fontFamily: 'var(--pp-font-mono)' }}>
         {t('playerkey-current-pk')}
         {pkHex ? `${pkHex.slice(0, 18)}…` : t('playerkey-no-key')}
       </Text>
@@ -141,7 +166,7 @@ const PlayerKeyPanel: React.FC = () => {
           style={{
             fontSize: '0.72rem',
             margin: 0,
-            color: msg.ok ? '#0b6b45' : '#a83226',
+            color: msg.ok ? 'var(--pp-verification-strong)' : 'var(--pp-danger)',
             wordBreak: 'break-word',
           }}
         >

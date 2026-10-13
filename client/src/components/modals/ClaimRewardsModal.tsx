@@ -104,7 +104,7 @@ const HeroSub = styled.span`
 const HeroAddr = styled.span`
   align-self: flex-end;
   flex: none;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--pp-font-mono);
   font-size: 0.68rem;
   opacity: 0.75;
 `;
@@ -287,7 +287,7 @@ const SuccessRing = styled.div`
 
 /** 等宽小字段（提现单 id / tx 哈希）：长哈希必须可断行，不能撑破弹窗 */
 const MonoLine = styled.div`
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--pp-font-mono);
   font-size: 0.7rem;
   line-height: 1.5;
   word-break: break-all;
@@ -691,6 +691,26 @@ const ClaimModal: React.FC<ClaimRewardsModalProps> = ({ isOpen, chipsAmount, onC
     onClose();
   };
 
+  /**
+   * 结构化失败 → 界面语言文本。
+   *
+   * starknet/strk20.ts 以前直接把整段中文排障指引塞进 res.error，UI 原样
+   * setError，于是 en/de 玩家在领取弹窗里读到中文。现在模块回 locale key
+   * （errorKey / errorDiagKey），原始钱包错误片段作为**数据**留在 errorDetail
+   * 附在后面——排障要的是那段文本，但它不该被当成需要翻译的文案。
+   */
+  const claimErrorText = (
+    res: { error?: string; errorKey?: string; errorDiagKey?: string; errorDetail?: string },
+    fallbackKey: string,
+  ) => {
+    const parts = [
+      res.errorKey ? t(res.errorKey) : res.error,
+      res.errorDiagKey ? t(res.errorDiagKey) : '',
+      res.errorDetail || '',
+    ].filter(Boolean);
+    return parts.join(' · ') || t(fallbackKey);
+  };
+
   const handleClaim = async (kind: 'private' | 'public') => {
     if (!account || pending) return;
     if (amountInvalid || claimWei <= 0n) {
@@ -708,8 +728,8 @@ const ClaimModal: React.FC<ClaimRewardsModalProps> = ({ isOpen, chipsAmount, onC
     if (res.success) {
       setDone({ hash: res.hash, kind });
     } else {
-      setError(res.error || t('claim-error-failed'));
-      logger.warn('[ClaimModal] claim failed:', res.error);
+      setError(claimErrorText(res, 'claim-error-failed'));
+      logger.warn('[ClaimModal] claim failed:', res.error ?? { errorKey: res.errorKey, errorDiagKey: res.errorDiagKey, errorDetail: res.errorDetail });
     }
   };
 
@@ -728,8 +748,8 @@ const ClaimModal: React.FC<ClaimRewardsModalProps> = ({ isOpen, chipsAmount, onC
         setUnlockDeadline(sess ? sess.unlockDeadlineSec : 0);
       });
     } else {
-      setError(res.error || t('claim-error-failed'));
-      logger.warn('[ClaimModal] unlock failed:', res.error);
+      setError(claimErrorText(res, 'claim-error-failed'));
+      logger.warn('[ClaimModal] unlock failed:', res.error ?? { errorKey: res.errorKey, errorDiagKey: res.errorDiagKey, errorDetail: res.errorDetail });
     }
   };
 
@@ -773,7 +793,7 @@ const ClaimModal: React.FC<ClaimRewardsModalProps> = ({ isOpen, chipsAmount, onC
       if (res.success) {
         await runChecks(false);
       } else {
-        setError(res.error || t('claim-error-shield'));
+        setError(claimErrorText(res, 'claim-error-shield'));
         if (res.notRegistered) setPoolGuideOpen(true);
       }
     } catch (e) {

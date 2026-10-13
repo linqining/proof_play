@@ -198,6 +198,64 @@ pub fn proof_size_bytes(proof: &Proof<Bn254>) -> usize {
     buf.len()
 }
 
+/// 把 ProvingKey 压缩序列化落盘，返回写出的字节数。
+///
+/// 用途：**形状级**密钥工件复用 —— `seeded_setup` 是固定种子的确定性过程，
+/// 同形状在任何机器上产出同一份 PK/VK，所以 setup 只需在任一台机上跑一次，
+/// 之后把这份文件（与 K 无关）随镜像/对象存储分发，弹性/预热出证机直接 `load_pk`。
+///
+/// # Errors
+/// 序列化失败或写盘失败。
+pub fn save_pk_compressed(pk: &ProvingKey<Bn254>, path: &std::path::Path) -> Result<usize> {
+    let buf = pk_to_compressed_bytes(pk)?;
+    let n = buf.len();
+    std::fs::write(path, &buf)
+        .with_context(|| format!("write PK {}", path.display()))?;
+    Ok(n)
+}
+
+/// PK → 压缩字节（落盘/传输用）。
+///
+/// # Errors
+/// 序列化失败。
+pub fn pk_to_compressed_bytes(pk: &ProvingKey<Bn254>) -> Result<Vec<u8>> {
+    use ark_serialize::CanonicalSerialize;
+    let mut buf = Vec::new();
+    pk.serialize_compressed(&mut buf)
+        .context("PK 压缩序列化")?;
+    Ok(buf)
+}
+
+/// 压缩字节 → PK。**逐点校验且单线程**，所以这份反序列化并不便宜（实测见
+/// `docs/PROVING_CAPACITY.md` §10e：670 MiB 的 RootCircuit PK 反序列化比现场
+/// `seeded_setup` 更慢 ⇒ 弹性出证的口径是"现场重跑 setup"，不是"传 PK"）。
+///
+/// # Errors
+/// 反序列化失败（形状/版本不符时在这里 fail-closed）。
+pub fn pk_from_compressed_bytes(bytes: &[u8]) -> Result<ProvingKey<Bn254>> {
+    use ark_serialize::CanonicalDeserialize;
+    let mut cursor: &[u8] = bytes;
+    ProvingKey::<Bn254>::deserialize_compressed(&mut cursor)
+        .context("PK 反序列化失败（形状/版本与这份工件不符）")
+        .map_err(Into::into)
+}
+
+/// 从盘读回 ProvingKey（压缩口径）。读盘与反序列化分开计时，便于判"慢在哪一步"。
+///
+/// # Errors
+/// 读盘失败或反序列化失败。
+pub fn load_pk_compressed(
+    path: &std::path::Path,
+) -> Result<(ProvingKey<Bn254>, std::time::Duration, std::time::Duration)> {
+    let t = std::time::Instant::now();
+    let bytes = std::fs::read(path).with_context(|| format!("read PK {}", path.display()))?;
+    let t_read = t.elapsed();
+    let t = std::time::Instant::now();
+    let pk = pk_from_compressed_bytes(&bytes)?;
+    let t_dec = t.elapsed();
+    Ok((pk, t_read, t_dec))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

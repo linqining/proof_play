@@ -8,13 +8,15 @@
 //! 3. `fact`        —— `poseidon_hash_many([program_hash ‖ output])`
 //!    （fact-verify/src/lib.rs:78-83 `fact_for_output` 同式）。
 //!
-//! 见证：Cairo 程序公开内存段 `output`（16 felts = 长度前缀 15 + 15 felt
+//! 见证：Cairo 程序公开内存段 `output`（17 felts = 长度前缀 16 + 16 felt
 //! 返回数组 `[MAGIC, hand_id, registered_digest, n_expected, hand_binding,
-//! cm_0..cm_7, total_winnings, action_log_digest]`，与真实产物
-//! proving-tool/output/settlement/public_outputs.json 同形）。
+//! cm_0..cm_8, total_winnings, action_log_digest]`，与真实产物同形 —— 出处
+//! proving-tool/prove-batch.sh K=4 真出证的 run_b/public_outputs.json 手段
+//! （2026-09-30 九人桌迁移后 SETTLEMENT_SEGMENT_LEN=16；历史八人桌为
+//! 前缀 15 + cm_0..cm_7，见 docs/MONAD_TESTNET_RUNBOOK.md §6.2）。
 //!
 //! # 约束
-//! - `output[0] == 15` 与 `output[1] == MAGIC('SP2M_OK')`：作为常量直接进
+//! - `output[0] == 16` 与 `output[1] == MAGIC('SP2M_OK')`：作为常量直接进
 //!   哈希预映像 —— 任何满足语句的证明必然提交到该形状（哈希抗碰）。
 //! - `output[5]` 的哈希槽位就是与公开输入 `hand_binding` 位绑定的那个变量
 //!   —— 反拼装绑定（P/G 两轨同 binding，见 src/hand_binding.rs）。
@@ -40,10 +42,16 @@ use ark_r1cs_std::fields::fp::FpVar;
 use ark_r1cs_std::GR1CSVar;
 use ark_relations::gr1cs::{ConstraintSynthesizer, ConstraintSystemRef, Result as R1CSResult, SynthesisError};
 
-/// 公开内存段总长（长度前缀 1 + 返回数组 15）。
-pub const OUTPUT_LEN: usize = 16;
+/// 公开内存段总长（长度前缀 1 + 返回数组 16）。
+///
+/// 九人桌口径（2026-09-30 迁移）：与合约
+/// `poker_contracts/src/poker_dual_settlement.cairo:301`
+/// `SETTLEMENT_SEGMENT_LEN = 16`、`fact-verify/src/lib.rs:144`
+/// `BATCH_SEGMENT_LEN = 17`、`stark-recursion chain.rs COMBINED_OUTPUT_LEN`
+/// 同一事实；改一处必同步全部（前任漂移的根因就是这里停在 16/15）。
+pub const OUTPUT_LEN: usize = 17;
 /// 返回数组长度前缀（output[0]）。
-pub const SEGMENT_LEN: u64 = 15;
+pub const SEGMENT_LEN: u64 = 16;
 /// 公开段成功标记 'SP2M_OK'（output[1]）。
 pub const SEGMENT_MAGIC: u64 = 0x5350324d5f4f4b;
 /// hand_binding 在返回数组中的下标（= 公开段 output 下标 5）。
@@ -57,25 +65,25 @@ pub struct WrapStatement {
     pub fact: Fr,
 }
 
-/// Groth16 见证（完整公开内存段，16 felts）。
+/// Groth16 见证（完整公开内存段，17 felts）。
 #[derive(Debug, Clone)]
 pub struct WrapWitness {
-    /// `[15, MAGIC, hand_id, registered_digest, n_expected, hand_binding,
-    ///  cm_0..cm_7, total_winnings, action_log_digest]`
+    /// `[16, MAGIC, hand_id, registered_digest, n_expected, hand_binding,
+    ///  cm_0..cm_8, total_winnings, action_log_digest]`
     pub output: Vec<Felt252>,
 }
 
 impl WrapWitness {
-    /// 形状校验（与真实 prove-hand 产物同形）。
+    /// 形状校验（与真实 prove-batch 产物手段同形）。
     ///
     /// # Errors
-    /// 长度不是 16、长度前缀 ≠ 15、MAGIC 不符。
+    /// 长度不是 17、长度前缀 ≠ 16、MAGIC 不符。
     pub fn validate(&self) -> Result<(), String> {
         if self.output.len() != OUTPUT_LEN {
             return Err(format!("output len = {}, expected {OUTPUT_LEN}", self.output.len()));
         }
         if self.output[0] != Felt252::from(SEGMENT_LEN) {
-            return Err("output[0] must be the length prefix 15".into());
+            return Err("output[0] must be the length prefix 16".into());
         }
         if self.output[1] != Felt252::from(SEGMENT_MAGIC) {
             return Err("output[1] must be MAGIC 'SP2M_OK' (0x5350324d5f4f4b)".into());
@@ -127,9 +135,9 @@ pub(crate) fn enforce_wrap_body(
     let hb_nn = witness_felt(cs.clone(), hb_felt)?;
     bind_felt_public(hb_pub, &hb_nn)?;
 
-    // 预映像 = [program_hash ‖ output]（17 felts）：
-    //   [0]=ph_nn  [1]=C15  [2]=CMAGIC  [3..5]=out2..4  [6]=hb_nn(=out5)
-    //   [7..16]=out6..15
+    // 预映像 = [program_hash ‖ output]（18 felts）：
+    //   [0]=ph_nn  [1]=C16  [2]=CMAGIC  [3..5]=out2..4  [6]=hb_nn(=out5)
+    //   [7..17]=out6..16
     let mut preimage: Vec<CircuitFelt> = Vec::with_capacity(OUTPUT_LEN + 1);
     preimage.push(ph_nn.clone());
     preimage.push(constant_felt(cs.clone(), Felt252::from(SEGMENT_LEN))?);
@@ -182,19 +190,23 @@ mod tests {
     use super::*;
     use crate::felt::felt_to_fr;
 
+    /// 真实语料：prove-batch K=4（2026-10-12 真出证）阶段 B 公开内存的手 0 段。
+    /// program_hash = 批程序钉扎值；fact 由宿主 `expected_fact` 重算，与
+    /// manifest 的 fact 一致性由 `groth16-wrap/tests/roundtrip.rs` 与
+    /// `gen-sol-batch --statements-json` 的 fail-closed 对拍把关。
     fn sample() -> (WrapStatement, WrapWitness) {
         let program_hash = crate::felt::felt_from_hex(
-            "0x744d16d382e7940b7b93c0a069ab0df04704c5b28d6476d23cca6c2370a7ad4",
+            "0x03977925c8f46d896d04f4b76c18874e0f9a05a4c860f0de56236518e9faf74d",
         )
         .unwrap();
         let output: Vec<Felt252> = [
-            "0xf",
+            "0x10",
             "0x5350324d5f4f4b",
-            "0x2a",
-            "0x5364144191559f1422d70c68e974e5989e264e83fb0e794c23b60dcf03f6643",
-            "0x3",
-            "0xa6aa",
-            "0x1995ebc947b50c02308072edc9387047e415b0519d6ff88920ed4eae2aa803e",
+            "0x1",
+            "0x1767a0cc9816b84a36293d3aab49bd5c1b5a70cda2a29237190662311f1792f",
+            "0x2",
+            "0x755d066e8c762fd3d4f6f45916c9bf1ce108acbfbc92c1d7cb575f83fad52a2",
+            "0x4336170113ca18179aa81122a40fbed44e5742d47324387fc31f023ff992557",
             "0x0",
             "0x0",
             "0x0",
@@ -202,8 +214,9 @@ mod tests {
             "0x0",
             "0x0",
             "0x0",
-            "0x429d069189e0000",
-            "0x7655f9f71d5bbf3607ad0c2921cfa3b28d24cd6cdd4f5407059ba1293697a01",
+            "0x0",
+            "0xf4240",
+            "0x6976faf52111d6942ddc5a1c8d99d78ebbe625993eb5db7a183638c74b1f94f",
         ]
         .iter()
         .map(|h| crate::felt::felt_from_hex(h).unwrap())
@@ -212,7 +225,12 @@ mod tests {
         let fact = witness.expected_fact(&program_hash);
         let statement = WrapStatement {
             program_hash: felt_to_fr(&program_hash),
-            hand_binding: felt_to_fr(&crate::felt::felt_from_hex("0xa6aa").unwrap()),
+            hand_binding: felt_to_fr(
+                &crate::felt::felt_from_hex(
+                    "0x755d066e8c762fd3d4f6f45916c9bf1ce108acbfbc92c1d7cb575f83fad52a2",
+                )
+                .unwrap(),
+            ),
             fact: felt_to_fr(&fact),
         };
         (statement, witness)
@@ -254,11 +272,30 @@ mod tests {
                 .is_err(),
             "broken MAGIC must be rejected at witness validation"
         );
-        // 前缀破坏同理
+        // 前缀破坏同理：15 是迁移前（八人桌）旧口径，必须被拒绝
         let (statement, mut witness) = sample();
-        witness.output[0] = Felt252::from(14u64);
+        witness.output[0] = Felt252::from(15u64);
         assert!(WrapCircuit { statement, witness }
             .generate_constraints(cs)
             .is_err());
+    }
+
+    /// 语料锚点：宿主 fact 公式必须与生产出证腿（batch_inputs.rs:245-256
+    /// `poseidon_hash_many([program_hash ‖ 17 词手段])`）逐字同值。
+    /// 这一条把「wrap 侧 fact」钉在真实 manifest 上，形状一漂移即红。
+    #[test]
+    fn host_fact_matches_production_manifest() {
+        let (statement, witness) = sample();
+        let program_hash = crate::felt::felt_from_hex(
+            "0x03977925c8f46d896d04f4b76c18874e0f9a05a4c860f0de56236518e9faf74d",
+        )
+        .unwrap();
+        let fact = witness.expected_fact(&program_hash);
+        assert_eq!(
+            crate::felt::felt_to_hex(&fact),
+            "0x0341290832453562fd7fc8366174dab03fa2489eb8ed6b930c3eca7bdc6b1d73",
+            "手 0 fact 必须等于 prove-batch manifest 的 fact"
+        );
+        assert_eq!(felt_to_fr(&fact), statement.fact);
     }
 }

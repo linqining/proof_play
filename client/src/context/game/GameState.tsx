@@ -18,6 +18,7 @@ import { useGameActions } from './useGameActions';
 import { useGameSocket } from './useGameSocket';
 import { useActionLoading } from '../../hooks/useActionLoading';
 import { logger } from '../../helpers/logger';
+import { settlementEventLine } from '../../helpers/actionLabels';
 import { useContentContext } from '../content/contentContext';
 
 const GameState: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -142,6 +143,7 @@ const GameState: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     pkHex,
     getPlayerKeys,
     addMessage,
+    t: getLocalizedString,
     currentTableRef,
     currentTable,
     seatId,
@@ -154,24 +156,20 @@ const GameState: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isActionLoading, startActionLoading, stopActionLoading } = useActionLoading({ currentTable });
 
   // D4：结算终局事件（appchain/dual/legacy 出口成功、拒绝与终局失败都会
-  // 广播）。落账 + 一条玩家可见的系统消息（binding 截断展示）。
+  // 广播）。落账 + 一条玩家可见的系统消息；文案走 settlementEventLine
+  // （状态经 settlementStatusLabel，链上锚截断展示，手数缺失时不印时间戳）。
   useEffect(() => {
     if (!socket) return;
     const onSettlement = (r: SettlementReceipt) => {
       logger.log('[SETTLEMENT_RESULT]', r);
       setSettlementReceipts((prev) => ({ ...prev, [r.handId]: r }));
-      const label = r.handSeq ?? r.handId;
-      const binding = r.handBinding ? ` · binding ${r.handBinding.slice(0, 12)}…` : '';
-      const extra = r.blockNumber ? ` · block #${r.blockNumber}` : '';
-      addMessage(
-        `Hand #${label}: settlement ${r.status} (${r.exit}${binding}${extra})`,
-      );
+      addMessage(settlementEventLine(r, getLocalizedString));
     };
     socket.on(SETTLEMENT_RESULT, onSettlement);
     return () => {
       socket.off(SETTLEMENT_RESULT, onSettlement);
     };
-  }, [socket, addMessage]);
+  }, [socket, addMessage, getLocalizedString]);
 
   // 真实路由离开 /play 时向服务器离桌（stand up）。
   //

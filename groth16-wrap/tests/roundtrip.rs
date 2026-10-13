@@ -5,45 +5,20 @@
 
 use groth16_wrap::batch_circuit::{BatchCircuit, BatchHand};
 use groth16_wrap::felt::{felt_from_hex, felt_to_fr};
-use groth16_wrap::wrap_circuit::{WrapCircuit, WrapStatement, WrapWitness};
+use groth16_wrap::wrap_circuit::{
+    WrapCircuit, WrapStatement, WrapWitness, OUTPUT_LEN, SEGMENT_LEN, SEGMENT_MAGIC,
+};
 use ark_relations::gr1cs::ConstraintSynthesizer;
-use groth16_wrap::{golden, prove_with_pk, seeded_setup, verify_with_vk, Fr};
+use groth16_wrap::{golden, pk_from_compressed_bytes, pk_to_compressed_bytes, prove_with_pk, seeded_setup, verify_with_vk, Fr};
 
-/// 真实 prove-hand 产物的公开内存段（proving-tool/output/settlement/
-/// public_outputs.json，program_hash = 主网钉扎值）。
+/// 真实生产出证腿产物的公开内存手段（gen-sol 语料：prove-batch K=4 手 0，
+/// program_hash = 批程序钉扎值）。语句与见证都取自 `golden.rs` 常量本身 ——
+/// 本文件不再抄第二份字面量，形状漂移时不会"测试还绿、常量已旧"。
 fn golden_segment() -> (WrapStatement, WrapWitness) {
-    let program_hash = felt_from_hex(golden::GOLDEN_PROGRAM_HASH).unwrap();
-    let output: Vec<Felt252> = [
-        "0xf",
-        "0x5350324d5f4f4b",
-        "0x2a",
-        "0x5364144191559f1422d70c68e974e5989e264e83fb0e794c23b60dcf03f6643",
-        "0x3",
-        "0xa6aa",
-        "0x1995ebc947b50c02308072edc9387047e415b0519d6ff88920ed4eae2aa803e",
-        "0x0",
-        "0x0",
-        "0x0",
-        "0x0",
-        "0x0",
-        "0x0",
-        "0x0",
-        "0x429d069189e0000",
-        "0x7655f9f71d5bbf3607ad0c2921cfa3b28d24cd6cdd4f5407059ba1293697a01",
-    ]
-    .iter()
-    .map(|h| felt_from_hex(h).unwrap())
-    .collect();
-    let witness = WrapWitness { output };
-    // fact 由宿主 poseidon（与 starknet-crypto 对拍过）计算
-    let fact = witness.expected_fact(&program_hash);
-    let hand_binding = felt_from_hex(golden::GOLDEN_HAND_BINDING).unwrap();
-    let statement = WrapStatement {
-        program_hash: felt_to_fr(&program_hash),
-        hand_binding: felt_to_fr(&hand_binding),
-        fact: felt_to_fr(&fact),
-    };
-    (statement, witness)
+    (
+        golden::golden_statement().expect("golden statement"),
+        golden::golden_witness().expect("golden witness"),
+    )
 }
 
 use groth16_wrap::Felt252;
@@ -83,14 +58,30 @@ fn tampered_statements_are_rejected() {
     );
 }
 
-/// 见证形状违规（MAGIC / 长度前缀）必须被 validate 拒绝。
+/// 金向量段形 = 九人桌口径（前缀 16 + 16 词返回数组 = 17 felts）。
+/// 这一条是"形状漂移"的正向闸：产物或电路任一侧回到旧口径即红。
+#[test]
+fn golden_segment_is_nine_max_shape() {
+    let (_, witness) = golden_segment();
+    assert_eq!(witness.output.len(), OUTPUT_LEN, "段长必须 = OUTPUT_LEN");
+    assert_eq!(witness.output[0], Felt252::from(SEGMENT_LEN), "前缀必须是 16");
+    assert_eq!(witness.output[1], Felt252::from(SEGMENT_MAGIC), "[1] 必须是 MAGIC");
+    witness.validate().expect("九人桌段形必须被接受");
+}
+
+/// 见证形状违规（长度 / 长度前缀 / MAGIC）必须被 validate 拒绝。
 #[test]
 fn witness_validation_gates() {
     let (_, mut witness) = golden_segment();
-    witness.output[0] = Felt252::from(14u64);
-    assert!(witness.validate().is_err());
+    // 旧（八人桌）前缀 15 —— 迁移后必须拒绝
     witness.output[0] = Felt252::from(15u64);
+    assert!(witness.validate().is_err());
+    witness.output[0] = Felt252::from(SEGMENT_LEN);
     witness.output[1] += Felt252::from(1u64);
+    assert!(witness.validate().is_err());
+    // 段被截短一词
+    let (_, w) = golden_segment();
+    witness.output = w.output[..OUTPUT_LEN - 1].to_vec();
     assert!(witness.validate().is_err());
 }
 
@@ -162,4 +153,32 @@ fn golden_vector_constants_verify_locally() {
     let ok = verify_with_vk(&vk, &[statement.program_hash, statement.hand_binding, statement.fact], &proof)
         .expect("verify");
     assert!(ok, "committed golden vector must verify");
+}
+
+/// PK 工件往返：压缩字节 → 反序列化 → 用"加载出来的 PK"出证，必须与
+/// "现场 setup 的 PK"出出**逐字节相同**的证明（`seeded_setup`/`prove_with_pk`
+/// 都是固定种子），并且链下验证通过、篡改公开输入被拒。
+///
+/// 这条是弹性/预热出证方案的地基：它证明"换机器、换进程、走盘"都不会改变
+/// VK 与证明，因此链上那份已部署的 verifier 不会因为出证机不同而拒收。
+/// （**跨架构**仍未证 —— 见 docs/PROVING_CAPACITY.md §10e 的待办。）
+#[test]
+fn pk_artifact_roundtrip_yields_identical_proof() {
+    let (statement, witness) = golden_segment();
+    let circuit = WrapCircuit { statement, witness };
+
+    let pk = seeded_setup(circuit.clone()).expect("setup");
+    let fresh = prove_with_pk(&pk, &circuit).expect("prove fresh");
+
+    let bytes = pk_to_compressed_bytes(&pk).expect("pk serialize");
+    let pk2 = pk_from_compressed_bytes(&bytes).expect("pk deserialize");
+    let loaded = prove_with_pk(&pk2, &circuit).expect("prove loaded");
+
+    assert_eq!(pk.vk, pk2.vk, "PK 工件往返后 VK 必须逐字相同");
+    assert_eq!(fresh, loaded, "同种子下证明必须逐字相同（弹性机可 diff 自检）");
+
+    let pubs = [statement.program_hash, statement.hand_binding, statement.fact];
+    assert!(verify_with_vk(&pk2.vk, &pubs, &loaded).expect("verify"), "加载 PK 的证明要能验");
+    let tampered = [statement.program_hash, statement.hand_binding, statement.fact + Fr::from(1u64)];
+    assert!(!verify_with_vk(&pk2.vk, &tampered, &loaded).expect("verify neg"), "篡改 fact 必须被拒");
 }

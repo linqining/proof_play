@@ -144,8 +144,12 @@ pub struct ClientTable {
     pub win_events: Vec<crate::pokergame::table_summary::WinEvent>,
     pub went_to_showdown: bool,
     pub side_pots: Vec<SidePot>,
-    /// 本手已收台费（摊牌结算时按链上口径收取）
+    /// 本手已收台费（摊牌结算时按链上口径收取，下一手开局清零）
     pub rake_collected: u64,
+    /// 本桌**累计**已收台费（进程内桌台生命周期，重启归零；权威收入账在链上）。
+    /// 与上面那个字段是两个口径，别混用——见 `TableSummaryV2::rake_collected_total`。
+    #[serde(default)]
+    pub rake_collected_total: u64,
     /// #17 抗审查承诺向量：座位 → 已接受最大动作 seq（含 auto 代打）
     pub accepted_seqs: Vec<AcceptedSeqEntry>,
     pub history: Vec<serde_json::Value>,
@@ -614,6 +618,8 @@ impl Table {
             went_to_showdown: self.summary.went_to_showdown,
             side_pots: self.summary.side_pots.clone(),
             rake_collected: self.summary.rake_collected,
+            // 桌台累计（口径与幂等见 `rake::book_hand_rake`）；上一行是本手值
+            rake_collected_total: self.summary.rake_collected_total,
             accepted_seqs: {
                 let mut v: Vec<AcceptedSeqEntry> = self
                     .accepted_seq

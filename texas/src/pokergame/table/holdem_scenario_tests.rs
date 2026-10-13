@@ -564,6 +564,9 @@ mod showdown_settlement {
 
         // 期望：P2 一对 A 胜；contested = 2000 → rake = 100（5% ≤ cap）。
         assert_eq!(t.summary.rake_collected, 100);
+        // 桌台累计：摊牌路径必须把本手台费记进 total（#58 缺的就是这个数——
+        // per-hand 字段每手清零，拿它当累计读必然得到 0/单手）。
+        assert_eq!(t.summary.rake_collected_total, 100);
         assert_eq!(t.local_seats.get(&2).unwrap().stack, 2000 + 1900);
         assert_eq!(t.local_seats.get(&1).unwrap().stack, 2000);
         // pot 保留净额（record_hand_history 以 pot + rake 重建毛额；
@@ -672,6 +675,47 @@ mod showdown_settlement {
         for id in 1..=3 {
             assert_eq!(t.local_seats.get(&id).unwrap().stack, 1000 + 285);
         }
+    }
+
+    /// 桌台**累计**台费（`rake_collected_total`）的三条口径：跨手累加、per-hand
+    /// 清零不动它、同一手内重复结算不双计。#58 的成因就是只有一个口径字段、且它是
+    /// 单手的（每手开局清零），于是"这桌一共抽了多少"在接口上恒读 0。
+    #[test]
+    fn rake_total_accumulates_across_hands_and_survives_reset() {
+        let mut t = showdown_table(40_199, &[(1, 2000, 1000, false), (2, 2000, 1000, false)]);
+        hole(&mut t, 1, [CardRank::King, CardRank::King]);
+        hole(&mut t, 2, [CardRank::Ace, CardRank::Ace]);
+        board(
+            &mut t,
+            [
+                CardRank::Nine,
+                CardRank::Four,
+                CardRank::Two,
+                CardRank::Seven,
+                CardRank::Jack,
+            ],
+        );
+        t.settle_hand();
+        assert_eq!(t.summary.rake_collected, 100, "手 1 本手台费");
+        assert_eq!(t.summary.rake_collected_total, 100, "摊牌路径要落累计");
+
+        // 下一手开局的清零点：只清"本手展示值"，累计必须留着。
+        t.reset_board_and_pot();
+        assert_eq!(t.summary.rake_collected, 0, "per-hand rake resets for the next hand");
+        assert_eq!(t.summary.rake_collected_total, 100, "lifetime total survives the reset");
+
+        // 手 2：摆成争夺层 400（两家都未弃牌）→ 5% = 20，累到同一口径上。
+        t.set_pot(400);
+        t.collect_rake_for_settlement();
+        assert_eq!(t.summary.rake_collected, 20);
+        assert_eq!(t.summary.rake_collected_total, 120, "第二手的台费继续累加");
+
+        // 同一手内重复抽水（揭牌回调重入的最坏形态）：累计不得双计。这里只钉累计
+        // 口径——pot 被二次扣减是 `collect_rake_for_settlement` 自身的既有行为，
+        // 不属本用例范围，改动它要另开一条（生产路径上 ShowdownReveal 只完成一次）。
+        t.set_pot(400);
+        t.collect_rake_for_settlement();
+        assert_eq!(t.summary.rake_collected_total, 120, "同手重复结算不重复计入累计");
     }
 
     /// 不足 5 张公共牌 → 评估为空 → F5 平分路径（eligible 序 =
@@ -901,6 +945,8 @@ mod blinds_betting_and_fold_win {
         let expected = fold_win_rake(800, &[500, 300], 0, true);
         assert_eq!(t.summary.rake_collected, expected);
         assert_eq!(expected, 30);
+        // 弃牌终局路径也要落桌台累计（两条终局路径少接一条，house 收入就少报一条）。
+        assert_eq!(t.summary.rake_collected_total, 30, "fold-win path books the lifetime total");
         assert_eq!(t.local_seats.get(&1).unwrap().stack, 500 + 770);
         // 初始买入：座 1 = 500(下注) + 500(剩余)；座 2 = 300 + 1000。
         assert_eq!(
@@ -910,6 +956,8 @@ mod blinds_betting_and_fold_win {
         );
     }
 
+    /// 桌台**累计**台费的跨手/幂等口径测试见 `showdown_settlement::rake_total_accumulates_across_hands_and_survives_reset`
+    /// （需要摊牌夹具）。本 mod 只验弃牌终局那一条路径的入账。
     fn stacks_sum(t: &Table) -> u64 {
         t.local_seats.values().map(|s| s.stack).sum()
     }

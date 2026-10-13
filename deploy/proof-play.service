@@ -1,0 +1,66 @@
+# ============================================================================
+# proof-play.service —— apex（secretpokers.com）上的新 Monad 版实例
+#
+# 部署位置：stark:/etc/systemd/system/proof-play.service
+#   二进制  /opt/proof-play/texas            （由 /opt/proof-play/src 在**本机**构建）
+#   配置    /opt/proof-play/texas.env        （模板 deploy/proof-play.env，chmod 600）
+#   数据    /var/lib/proof-play/             （StateDirectory 自动建并 chown 给服务用户）
+#
+# 与生产 :9001 的关系：两套并存、互不覆盖。
+#   texas.service        = 旧 poker_texas_air（Starknet），:9001，2026-09-19 那份二进制
+#   proof-play.service   = 本仓库（Monad），:9101
+#   ⚠ 现网那个 texas.service **没有 EnvironmentFile、没有 User=（以 root 跑）、而且是
+#   disabled**（重启即不上来）——它靠 WorkingDirectory 里 dotenv 读 /opt/texas/.env。
+#   仓库里 deploy/texas.service 早就把这三条写对了，但从没装上去。apex 这一份按仓库形态装。
+#
+# 首次安装（root，一次到位；每条都带验证口径，别看"起起来了"就当通过）：
+#   useradd -r -m -d /var/lib/proof-play -s /usr/sbin/nologin proof-play   # 已存在则跳过
+#   install -d -o proof-play -g proof-play /var/lib/proof-play/appchain /var/lib/proof-play/secrets
+#   install -m 600 -o proof-play -g proof-play /opt/proof-play/texas.env /opt/proof-play/texas.env
+#   cp proof-play.service /etc/systemd/system/ && systemctl daemon-reload
+#   systemctl enable --now proof-play
+#   # 收口四条（systemd 的行为在 macOS 开发机上无法验，必须到 Linux 上实测）：
+#   systemctl show proof-play -p EnvironmentFiles -p User -p StateDirectory -p MainPID
+#   ls -ld /var/lib/proof-play/appchain
+#   curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:9101/
+#   journalctl -u proof-play --since -5m | grep -E 'payout_signing|appchain|listening'
+#
+# 钱那条腿的判据不是"界面能点"：`proven=true` 计数要随手数继续涨，`[appchain-exit]`
+# 必须是 INFO；一旦它变成 WARN(hooks:339)，牌还在发而钱已经不成功了（runbook §5）。
+# 当前 env 是 provider=mock + payout=simulate（轮换前故意不碰真钱），所以这些日志
+# 现在只该用来验"服务形态对不对"，不该被当成资金闭环的证据。
+# ============================================================================
+
+[Unit]
+Description=ProofPlay apex game server (Monad, :9101, secretpokers.com)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# 专用账号：进程会读得出金私钥与 WAL 里的身份性秘密；不给它专用账号
+# 就等于把权限门交给 root 自己管（同一族缺陷在 texas.service 上真踩过）。
+User=proof-play
+Group=proof-play
+WorkingDirectory=/opt/proof-play
+ExecStart=/opt/proof-play/texas
+# 缺了这条 = env 被整个忽略，服务以 provider=mock 起来，界面照常发牌而
+# 买入/出金一条链都不碰（2026-10-12 那次"跑起来但形态不对"的真身）。
+EnvironmentFile=/opt/proof-play/texas.env
+# 自动创建 /var/lib/proof-play 并 chown；WAL 与出金 key 都落这里。
+# 千万别让 WAL 落 /tmp：里面是 custody-secret / *-seed，重启被清 = 全部 note
+# 永久不可达 = 钱消失（runbook §5d）。
+StateDirectory=proof-play
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+LimitCORE=0
+# 内存护栏（可选，按需打开）：本进程内出证 TEXAS_PROVER_MODE=dev 的 STARK 批终证
+# 实测峰值 1.79–2.00 GiB（K=8），这机 avail≈5.7 G。**不要**在这里跑 Groth16 包裹
+# （任何形状 >8 G，限核不省内存，§10a″）——那条走 scripts/elastic-wrap.sh 派弹性机。
+# MemoryHigh=3G
+# MemoryMax=5G
+
+[Install]
+WantedBy=multi-user.target

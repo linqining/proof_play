@@ -27,7 +27,7 @@ const Ring = styled.div<{ $size: number; $thickness: number; $color: string; $tr
 `;
 
 /**
- * 统一 Spinner 组件（账簿配色：felt 主色 + 淡纸轨道）
+ * 统一 Spinner 组件（玻璃实验室配色：primary 主色 + 中性轨道）
  * 替代 SecretPokerGameTable / ZkLoginCallback / Spinner styled 中的 4 套实现
  */
 const Spinner: React.FC<SpinnerProps> = ({

@@ -39,6 +39,9 @@ starknet = "0.17"
 url = "2"
 # Monad(EVM) L1Bridge 事件主题 / selector 哈希（monad_bridge.rs）。
 sha3 = { workspace = true }
+# Monad 出金腿本地签名（EIP-155，evm_signer.rs）：公共测试网 RPC 不提供
+# eth_sendTransaction（实测 -32601），必须自签后走 eth_sendRawTransaction。
+secp256k1 = { workspace = true }
 clap = { version = "4", features = ["derive"] }
 borsh = "1.5"
 # SNIP-36：prover 返回的 base64 证明 → uint32 数组（proof 字段）。

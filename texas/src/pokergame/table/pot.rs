@@ -221,6 +221,13 @@ impl Table {
             return;
         }
         let allocations = crate::pokergame::rake::allocate_rake(&layers, total_rake, contested_gross);
+        // 桌台累计先按"本手是否已记过"入账（幂等），再写本手展示值——顺序反了
+        // 会让判据永远看到 0，同一手重复结算就双计（见 `rake::book_hand_rake`）。
+        crate::pokergame::rake::book_hand_rake(
+            self.summary.rake_collected,
+            &mut self.summary.rake_collected_total,
+            total_rake,
+        );
         self.summary.rake_collected = total_rake;
         // compute_rake 已 min(基数) 封顶；saturating 作第二道防线（audit M4）
         self.set_pot(gross_pot.saturating_sub(total_rake));

@@ -59,8 +59,9 @@ export default function CryptoEventStream({
       style={{
         maxHeight: '100%',
         overflowY: 'auto',
-        background: 'rgba(248, 245, 236, 0.6)',
-        borderRadius: 3,
+        // 列表底：slate 浅洗（外层 ZkPanel / CryptoPanel 已提供玻璃面，不再叠 backdrop-filter）
+        background: 'rgba(241, 245, 249, 0.6)',
+        borderRadius: 'var(--pp-radius-md)',
         padding: '0.5rem',
         display: 'flex',
         flexDirection: 'column',
@@ -72,7 +73,7 @@ export default function CryptoEventStream({
         // 空状态
         <div
           style={{
-            color: '#8a8578',
+            color: 'var(--pp-ink-muted)',
             fontStyle: 'italic',
             textAlign: 'center',
             padding: '1.5rem 0',
@@ -94,16 +95,16 @@ export default function CryptoEventStream({
                 display: 'flex',
                 alignItems: 'flex-start',
                 gap: '0.6rem',
-                background: '#fffdf7',
-                borderRadius: 3,
+                background: 'var(--pp-glass-strong)',
+                borderRadius: 'var(--pp-radius-md)',
                 padding: '0.55rem 0.7rem',
                 cursor: onSelect ? 'pointer' : 'default',
                 // 选中项加 play 语义左边框高亮
                 borderLeft: isSelected
-                  ? '3px solid #15507f'
+                  ? '3px solid var(--pp-primary)'
                   : '3px solid transparent',
-                boxShadow: '0 1px 0 rgba(20, 19, 15, 0.04)',
-                transition: 'background 0.15s ease',
+                boxShadow: '0 1px 2px rgba(15, 23, 42, 0.05)',
+                transition: 'background var(--pp-dur-fast) var(--pp-ease)',
               }}
             >
               {/* 左侧图标 */}
@@ -112,9 +113,9 @@ export default function CryptoEventStream({
                   flexShrink: 0,
                   width: 28,
                   height: 28,
-                  borderRadius: 3,
-                  background: 'rgba(21, 80, 127, 0.08)',
-                  color: '#15507f',
+                  borderRadius: 'var(--pp-radius-sm)',
+                  background: 'var(--pp-primary-100)',
+                  color: 'var(--pp-primary-700)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -146,14 +147,14 @@ export default function CryptoEventStream({
                     style={{
                       fontWeight: 700,
                       fontSize: '0.78rem',
-                      color: '#14130f',
+                      color: 'var(--pp-ink)',
                       letterSpacing: '0.04em',
                     }}
                   >
                     {ev.event_type.toUpperCase()}
                   </span>
                   {/* 玩家 pk 截断显示 */}
-                  <span style={{ fontSize: '0.72rem', color: '#5f5b50' }}>
+                  <span style={{ fontSize: '0.72rem', color: 'var(--pp-ink-soft)' }}>
                     {truncatePk(ev.player_pk)}
                   </span>
                   {/* 洗牌层号（层 i / N） */}
@@ -161,7 +162,7 @@ export default function CryptoEventStream({
                     <span
                       style={{
                         fontSize: '0.68rem',
-                        color: '#7d5308',
+                        color: 'var(--pp-ink-soft)',
                         fontWeight: 600,
                       }}
                     >
@@ -173,7 +174,7 @@ export default function CryptoEventStream({
                     <span
                       style={{
                         fontSize: '0.72rem',
-                        color: '#15507f',
+                        color: 'var(--pp-primary-700)',
                         fontWeight: 600,
                       }}
                     >
@@ -185,7 +186,7 @@ export default function CryptoEventStream({
                     style={{
                       fontSize: '0.7rem',
                       fontWeight: 600,
-                      color: ev.verified ? '#0b6b45' : '#a83226',
+                      color: ev.verified ? 'var(--pp-verification-strong)' : 'var(--pp-danger)',
                     }}
                   >
                     {ev.verified ? t('crypto_verified') : t('crypto_failed')}
@@ -195,7 +196,7 @@ export default function CryptoEventStream({
                     <span
                       style={{
                         fontSize: '0.66rem',
-                        color: '#825510',
+                        color: 'var(--pp-urgent)',
                         fontWeight: 600,
                       }}
                     >
@@ -221,7 +222,7 @@ export default function CryptoEventStream({
                   <div
                     style={{
                       fontSize: '0.7rem',
-                      color: '#5f5b50',
+                      color: 'var(--pp-ink-muted)',
                       whiteSpace: 'nowrap',
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
@@ -237,7 +238,7 @@ export default function CryptoEventStream({
                 style={{
                   flexShrink: 0,
                   fontSize: '0.7rem',
-                  color: '#8a8578',
+                  color: 'var(--pp-ink-muted)',
                   alignSelf: 'flex-start',
                 }}
               >

@@ -4,6 +4,7 @@ import authContext from '../../context/auth/authContext';
 import { useContentContext } from '../../context/content/contentContext';
 import { useGlobalContext } from '../../context/global/globalContext';
 import { formatSessionMoney } from '../../helpers/sessionCurrency';
+import { CLAIM_ENTRY_ENABLED } from '../../helpers/claimEntry';
 import ClaimRewardsModal from '../modals/ClaimRewardsModal';
 
 /**
@@ -13,6 +14,10 @@ import ClaimRewardsModal from '../modals/ClaimRewardsModal';
  * 为什么用横幅而不是自动弹窗：资金提醒需要"处理前一直看得见"，弹窗
  * 会被秒关并遗忘；强打断的角色由离开牌桌时刻的内联提示承担。
  * 可关闭，但 24 小时后回归（localStorage 时间戳）。
+ *
+ * CLAIM_ENTRY_ENABLED=false 时整条不渲染（不只是藏 CTA）：这条横幅的话术是
+ * "钱不会自动回到钱包，点这里领"，而领取入口当前不存在——只留一句警告等于
+ * 告诉用户钱被扣住了却没有任何出路，比不提醒更糟。
  */
 
 const DISMISS_KEY = 'funds_banner_dismissed_at';
@@ -44,10 +49,14 @@ const Banner = styled.section`
   align-items: center;
   gap: 0.9rem;
   padding: 0.8rem 1.1rem;
-  background: linear-gradient(135deg, #fffbeb, #fef3c7);
-  border: 1px solid rgba(245, 158, 11, 0.35);
+  /* 玻璃浮条 + 冷/金警示洗底（令牌口径：urgent 表催办，funds-gold 表真实资金） */
+  background: linear-gradient(135deg, rgba(180, 83, 9, 0.06), rgba(201, 162, 39, 0.1));
+  backdrop-filter: blur(18px) saturate(1.15);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
+  border: 1px solid var(--pp-border);
   border-left: 4px solid ${({ theme }) => theme.colors.warning};
   border-radius: ${({ theme }) => theme.radius.md};
+  box-shadow: var(--pp-shadow-glass);
 
   @media screen and (max-width: 640px) {
     flex-wrap: wrap;
@@ -72,20 +81,20 @@ const BannerText = styled.div`
 
 const BannerTitle = styled.p`
   margin: 0;
-  font-family: ${({ theme }) => theme.fonts.fontFamilySansSerif};
+  font-family: var(--pp-font-body);
   font-weight: 600;
   font-size: 0.95rem;
-  color: #78350f;
+  color: var(--pp-ink);
 
   strong {
-    font-family: 'JetBrains Mono', monospace;
+    font-family: var(--pp-font-mono);
   }
 `;
 
 const BannerDesc = styled.p`
   margin: 0.15rem 0 0;
   font-size: 0.8rem;
-  color: #92400e;
+  color: var(--pp-ink-soft);
   line-height: 1.4;
 `;
 
@@ -94,16 +103,19 @@ const ClaimCta = styled.button`
   padding: 0.55rem 1.2rem;
   border: none;
   border-radius: ${({ theme }) => theme.radius.sm};
-  background: #b45309;
+  background: var(--pp-urgent);
   color: #fff;
-  font-family: ${({ theme }) => theme.fonts.fontFamilySansSerif};
+  font-family: var(--pp-font-body);
   font-weight: 600;
   font-size: ${({ theme }) => theme.fontSize.sm};
   cursor: pointer;
-  transition: background-color 0.15s ease;
+  transition:
+    filter var(--pp-dur-fast) var(--pp-ease),
+    box-shadow var(--pp-dur-fast) var(--pp-ease);
 
+  /* 悬停用亮度而不是另一个硬编码棕 hex——令牌集里 urgent 只有一档 */
   &:hover {
-    background: #92400e;
+    filter: brightness(0.88);
   }
 
   &:focus-visible {
@@ -149,7 +161,7 @@ const UnclaimedFundsBanner: React.FC = () => {
   const [dismissed, setDismissed] = useState(wasRecentlyDismissed);
   const [showClaim, setShowClaim] = useState(false);
 
-  if (!isLoggedIn || dismissed || chipsAmount === null || chipsAmount <= 0) {
+  if (!isLoggedIn || dismissed || chipsAmount === null || chipsAmount <= 0 || !CLAIM_ENTRY_ENABLED) {
     return null;
   }
 
@@ -168,7 +180,8 @@ const UnclaimedFundsBanner: React.FC = () => {
         <Banner role="status" aria-live="polite">
         <BannerIcon aria-hidden="true">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-            <circle cx="12" cy="12" r="10" fill="#f59e0b" />
+            {/* SVG 表现属性不吃 var()（跨浏览器不稳），写死 urgent 令牌值 */}
+            <circle cx="12" cy="12" r="10" fill="#B45309" />
             <path
               d="M12 7v6m0 3h.01"
               stroke="#fff"

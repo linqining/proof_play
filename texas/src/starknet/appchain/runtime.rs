@@ -804,10 +804,12 @@ pub fn init(config: AppchainConfig) -> Result<Arc<AppchainRuntime>, String> {
         "monad" => match super::monad_bridge::MonadVaultProvider::from_env() {
             Ok(p) => {
                 tracing::info!(
-                    "[appchain] monad provider ready (rpc={}, bridge=0x{}, payout_mode={})",
+                    "[appchain] monad provider ready (rpc={}, bridge=0x{}, payout_mode={}, \
+                     payout_signing={})",
                     p.rpc_url_for_log(),
                     hex::encode(p.bridge_for_log()),
                     p.payout_mode_for_log(),
+                    p.payout_signing_for_log(),
                 );
                 Arc::new(p)
             }

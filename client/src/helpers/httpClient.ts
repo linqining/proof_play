@@ -1,10 +1,11 @@
 import axios from 'axios';
+import { API_BASE_URL } from './apiBase';
 import { getToken } from './getToken';
 
-const baseURL = '/api';
-
+// baseURL 与 socket 走同一判据（见 apiBase.ts）：跨域部署时不会出现
+// 「WS 连上了、REST 全 404」的劈叉。
 export const httpClient = axios.create({
-  baseURL,
+  baseURL: API_BASE_URL,
   headers: {
     'Content-Type': 'application/json',
   },

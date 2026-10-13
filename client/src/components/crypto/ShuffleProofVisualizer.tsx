@@ -35,13 +35,16 @@ function truncateHex(hex: string | undefined | null, prefix = 10): string {
 
 /* ===================== styled components ===================== */
 
+/* 证明卡：浮层玻璃面（--pp-glass-strong + 背景模糊），描边随验证态着色 */
 const Card = styled.div<{ $borderColor: string }>`
-  background: ${({ theme }) => theme.colors.lightestBg};
+  background: var(--pp-glass-strong);
+  backdrop-filter: blur(18px) saturate(1.15);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
   border-radius: ${({ theme }) => theme.radius.md};
   padding: 1rem;
   border: 1px solid ${({ $borderColor }) => $borderColor};
-  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.05);
-  font-family: 'Inter', sans-serif;
+  box-shadow: var(--pp-shadow-glass);
+  font-family: var(--pp-font-body);
   color: ${({ theme }) => theme.colors.fontColorDarkLighter};
 `;
 
@@ -82,7 +85,7 @@ const HexRowContainer = styled.div`
   justify-content: space-between;
   gap: 0.5rem;
   background: rgba(248, 250, 252, 0.8);
-  border-radius: 6px;
+  border-radius: var(--pp-radius-md);
   padding: 0.35rem 0.55rem;
 `;
 
@@ -95,16 +98,16 @@ const HexRowLabel = styled.span`
 
 const HexRowValue = styled.span`
   font-size: 0.75rem;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--pp-font-mono);
   color: ${({ theme }) => theme.colors.softText};
 `;
 
 const DerivedTag = styled.span`
   font-size: 0.62rem;
-  color: #8b5cf6;
-  border: 1px solid rgba(139, 92, 246, 0.4);
-  border-radius: 4px;
-  padding: 0 0.25rem;
+  color: var(--pp-primary-700);
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  border-radius: var(--pp-radius-full);
+  padding: 0 0.3rem;
   margin-left: 0.35rem;
   white-space: nowrap;
 `;
@@ -114,7 +117,7 @@ const ProofRowContainer = styled.div`
   align-items: center;
   gap: 0.5rem;
   background: rgba(248, 250, 252, 0.8);
-  border-radius: 6px;
+  border-radius: var(--pp-radius-md);
   padding: 0.35rem 0.55rem;
 `;
 
@@ -125,7 +128,7 @@ const ProofIconWrap = styled.span`
 
 const ProofName = styled.span`
   font-size: 0.75rem;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--pp-font-mono);
   color: ${({ theme }) => theme.colors.fontColorDarkLighter};
   font-weight: 600;
 `;
@@ -142,7 +145,7 @@ const ProofDesc = styled.span`
 const HighlightsDivider = styled.div`
   margin-top: 0.5rem;
   padding-top: 0.75rem;
-  border-top: 1px dashed ${({ theme }) => theme.colors.borderSubtle};
+  border-top: 1px solid var(--pp-border);
 `;
 
 const HighlightsList = styled.ul`
@@ -181,11 +184,11 @@ const FailureBanner = styled.div`
   gap: 0.4rem;
   margin-bottom: 0.6rem;
   padding: 0.45rem 0.6rem;
-  border-radius: 6px;
-  background: rgba(239, 68, 68, 0.08);
-  border: 1px solid rgba(239, 68, 68, 0.35);
+  border-radius: var(--pp-radius-md);
+  background: var(--pp-danger-wash);
+  border: 1px solid rgba(220, 38, 38, 0.35);
   font-size: 0.72rem;
-  color: #b91c1c;
+  color: var(--pp-danger);
 `;
 
 /* ===================== component ===================== */

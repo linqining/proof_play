@@ -110,6 +110,25 @@ pub fn fold_win_rake(pot: u64, bets: &[u64], winner_idx: usize, flop_seen: bool)
     compute_rake(contested, rake_params())
 }
 
+/// 把"本手台费"计入"本桌累计台费"——**唯一**的累计入口，两条终局路径（摊牌
+/// [`crate::pokergame::table::Table::collect_rake_for_settlement`] 与弃牌终局
+/// [`crate::pokergame::table::Table::end_without_showdown`]）都必须经过它，
+/// 少接一条就等于 house 收入少报（这条链路 2026-10-09 起就是踩在"只有一个口径
+/// 字段、且它是单手的"上）。
+///
+/// 幂等判据用 `per_hand_before`（本手已显示的台费）：`summary.rake_collected`
+/// 在每一手开局被 `reset_board_and_pot` 清零，所以"本手已经记过"必然表现为
+/// `per_hand_before != 0`，同一手内重复结算不再累加。
+///
+/// 口径边界（别越界引用）：这是**进程内**桌台生命周期累计，重启归零；house 的
+/// 权威收入账在链上（rake 打给运营方/treasury），运营对账以链上转账为准。
+pub fn book_hand_rake(per_hand_before: u64, total: &mut u64, rake: u64) {
+    if per_hand_before != 0 {
+        return;
+    }
+    *total = total.saturating_add(rake);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -224,5 +243,43 @@ mod tests {
     fn fold_win_zero_pot_and_bounds() {
         assert_eq!(fold_win_rake(0, &[0, 0], 0, true), 0);
         assert_eq!(fold_win_rake(100, &[100], 5, true), 0);
+    }
+
+    // ---- 累计台费口径（rake_collected_total）----
+
+    /// 第一手：per-hand 从 0 起 → 累加。
+    #[test]
+    fn book_hand_rake_adds_first_hand() {
+        let mut total = 0;
+        book_hand_rake(0, &mut total, 100);
+        assert_eq!(total, 100);
+    }
+
+    /// 同一手内重复结算（per-hand 已被赋值）不得重复计入——累计字段唯一
+    /// 能被写坏的方式就是这个（摊牌路径在 `on_reveal_complete` 里被再次触发）。
+    #[test]
+    fn book_hand_rake_is_idempotent_within_a_hand() {
+        let mut total = 0;
+        book_hand_rake(0, &mut total, 100);
+        book_hand_rake(100, &mut total, 95); // 同手第二次：本手已有值 → 忽略
+        assert_eq!(total, 100);
+    }
+
+    /// 跨手：下一手开局 per-hand 归零 → 再抽的手费继续累加（这就是 #58 缺的那个数）。
+    #[test]
+    fn book_hand_rake_accumulates_across_hands() {
+        let mut total = 0;
+        book_hand_rake(0, &mut total, 100); // 手 1
+        book_hand_rake(0, &mut total, 35); // 手 2（per-hand 已在 start_hand 清零）
+        book_hand_rake(0, &mut total, 0); // 手 3：翻前弃牌不抽
+        assert_eq!(total, 135);
+    }
+
+    /// 饱和：累计绝不因为 u64 溢出而回绕成小数（回绕会让 house 收入凭空变负）。
+    #[test]
+    fn book_hand_rake_saturates_instead_of_wrapping() {
+        let mut total = u64::MAX - 10;
+        book_hand_rake(0, &mut total, 1000);
+        assert_eq!(total, u64::MAX);
     }
 }

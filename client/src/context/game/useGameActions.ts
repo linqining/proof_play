@@ -68,6 +68,11 @@ export interface UseGameActionsParams {
   pkHex: string | null;
   getPlayerKeys: () => WasmClientPlayer | null;
   addMessage: (message: string) => void;
+  /**
+   * 翻译函数由 `GameState` 注入（与 `useCryptoOperations` 同一口径：本文件是
+   * `context/game/` 下的纯 hook，不在里面调 `useContentContext()`）。
+   */
+  t: (key: string) => string;
   currentTableRef: MutableRefObject<Table | null>;
   /** 当前 table 状态（来自 React state，用于在 useEffect 中响应 roundState 变化） */
   currentTable: Table | null;
@@ -118,6 +123,7 @@ export const useGameActions = (params: UseGameActionsParams): UseGameActionsRetu
     pkHex,
     getPlayerKeys,
     addMessage,
+    t,
     currentTableRef,
     currentTable,
     seatId,
@@ -330,7 +336,7 @@ export const useGameActions = (params: UseGameActionsParams): UseGameActionsRetu
       setLeaveDeferred(false);
     } catch (e) {
       logger.error('[performDeferredLeave] failed:', e);
-      addMessage(`Failed to complete leave: ${(e as Error).message || e}`);
+      addMessage(`${t('game_msg_leave-failed')}: ${(e as Error).message || e}`);
       setLeaveDeferred(false);
     } finally {
       deferredLeaveInFlightRef.current = false;
@@ -384,7 +390,7 @@ export const useGameActions = (params: UseGameActionsParams): UseGameActionsRetu
       return;
     }
     if (ack === 'timeout') {
-      addMessage('离桌确认超时，仍会在本手结束后为你离桌 / leave ack timed out, retrying after the hand');
+      addMessage(t('game_msg_leave-ack-timeout'));
     }
     enterDeferredLeave(tableId, usePkHex, shouldNavigate);
   };
@@ -402,34 +408,34 @@ export const useGameActions = (params: UseGameActionsParams): UseGameActionsRetu
     // 这里只是省一次无谓的买入流程。
     if (currentTableRef.current?.closed) {
       logger.warn('[SitDown] table is closed — rejected locally');
-      addMessage('本桌已关闭，不再接受入座 / Table closed');
+      addMessage(t('game_table_closed'));
       return;
     }
     const keys = playerKeys || getPlayerKeys();
     if (!keys) {
       logger.error('[SitDown] No player keys available');
-      addMessage('Cannot sit down: no player keys');
+      addMessage(t('game_msg_cannot-sit_no-player-keys'));
       return;
     }
     if (!pkHex) {
       logger.error('[SitDown] No pkHex available');
-      addMessage('Cannot sit down: no public key');
+      addMessage(t('game_msg_cannot-sit_no-public-key'));
       return;
     }
     if (!currentTableRef.current) {
       logger.error('[SitDown] No current table');
-      addMessage('Cannot sit down: no table data');
+      addMessage(t('game_msg_cannot-sit_no-table-data'));
       return;
     }
     const token = getToken();
     if (!token) {
       logger.error('[SitDown] No auth token available');
-      addMessage('Cannot sit down: please connect your wallet first');
+      addMessage(t('game_msg_cannot-sit_connect-wallet'));
       return;
     }
     if (!walletAddress) {
       logger.error('[SitDown] No wallet connected');
-      addMessage('Cannot sit down: no wallet connected');
+      addMessage(t('game_msg_cannot-sit_no-wallet'));
       return;
     }
     // ----- ZChain 钱包买入：扩展弹窗签 buy_in 结构化操作（真实验名），
@@ -438,17 +444,17 @@ export const useGameActions = (params: UseGameActionsParams): UseGameActionsRetu
     if (isZChainSession()) {
       const token = getToken();
       if (!token || !walletAddress || !currentTableRef.current) {
-        addMessage('Cannot sit down: no wallet connected');
+        addMessage(t('game_msg_cannot-sit_no-wallet'));
         return;
       }
       let buyinDigest = '';
       try {
-        addMessage('Confirming buy-in in ProofPlay Wallet...');
+        addMessage(t('game_msg_buyin-confirm-wallet'));
         buyinDigest = await zchainSignBuyIn(walletAddress, Number(tableId));
       } catch (e) {
         const err = e as { code?: string; message?: string };
         logger.error('[SitDown] ZChain buy_in signing failed:', err);
-        addMessage(`Sit down failed: ProofPlay Wallet ${err?.code ?? ''} ${err?.message ?? e}`);
+        addMessage(`${t('game_msg_sit-failed')}: ProofPlay Wallet ${err?.code ?? ''} ${err?.message ?? e}`);
         return;
       }
       let pkProof: unknown;
@@ -458,7 +464,7 @@ export const useGameActions = (params: UseGameActionsParams): UseGameActionsRetu
       } catch (e) {
         const err = e as Error;
         logger.error('[SitDown] pk proof generation failed:', err);
-        addMessage(`Sit down failed: ${err.message || err}`);
+        addMessage(`${t('game_msg_sit-failed')}: ${err.message || err}`);
         return;
       }
       const outcome = await new Promise<{ failed: boolean; msg: string } | null>((resolve) => {
@@ -490,11 +496,11 @@ export const useGameActions = (params: UseGameActionsParams): UseGameActionsRetu
         }, 6000);
       });
       if (outcome === null) {
-        addMessage('Joined table (ProofPlay Wallet buy-in confirmed)');
+        addMessage(t('game_msg_joined-appchain'));
         logger.log('[SitDown] zchain join accepted');
         return;
       }
-      addMessage(`Sit down failed: ${outcome.msg}`);
+      addMessage(`${t('game_msg_sit-failed')}: ${outcome.msg}`);
       logger.error('[SitDown] zchain join rejected:', outcome.msg);
       return;
     }
@@ -506,7 +512,7 @@ export const useGameActions = (params: UseGameActionsParams): UseGameActionsRetu
     if (isMonadSession()) {
       const token = getToken();
       if (!token || !walletAddress || !currentTableRef.current) {
-        addMessage('Cannot sit down: no wallet connected');
+        addMessage(t('game_msg_cannot-sit_no-wallet'));
         return;
       }
       let depositTxHash: string | undefined;
@@ -514,14 +520,14 @@ export const useGameActions = (params: UseGameActionsParams): UseGameActionsRetu
       if (available < amount) {
         try {
           const shortfall = amount - available;
-          addMessage(`Confirming MON buy-in in wallet (${shortfall} chips via L1Bridge deposit)...`);
+          addMessage(`${t('game_msg_monad-confirm')} · ${shortfall} ${t('game_shell_chips-unit')}`);
           const receipt = await monadBuyInDeposit(shortfall);
           depositTxHash = receipt.transactionHash;
           logger.log('[SitDown] L1Bridge deposit tx:', depositTxHash);
         } catch (e) {
           const err = e as { message?: string };
           logger.error('[SitDown] Monad L1Bridge buy-in failed:', err);
-          addMessage(`Sit down failed: Monad buy-in ${err?.message ?? e}`);
+          addMessage(`${t('game_msg_sit-failed')}: Monad buy-in ${err?.message ?? e}`);
           return;
         }
       } else {
@@ -534,7 +540,7 @@ export const useGameActions = (params: UseGameActionsParams): UseGameActionsRetu
       } catch (e) {
         const err = e as Error;
         logger.error('[SitDown] pk proof generation failed:', err);
-        addMessage(`Sit down failed: ${err.message || err}`);
+        addMessage(`${t('game_msg_sit-failed')}: ${err.message || err}`);
         return;
       }
       const outcome = await new Promise<{ failed: boolean; msg: string } | null>((resolve) => {
@@ -566,11 +572,11 @@ export const useGameActions = (params: UseGameActionsParams): UseGameActionsRetu
         }, 6000);
       });
       if (outcome === null) {
-        addMessage('Joined table (Monad L1Bridge buy-in confirmed)');
+        addMessage(t('game_msg_joined-monad'));
         logger.log('[SitDown] monad join accepted');
         return;
       }
-      addMessage(`Sit down failed: ${outcome.msg}`);
+      addMessage(`${t('game_msg_sit-failed')}: ${outcome.msg}`);
       logger.error('[SitDown] monad join rejected:', outcome.msg);
       return;
     }
@@ -580,12 +586,12 @@ export const useGameActions = (params: UseGameActionsParams): UseGameActionsRetu
     const readyAccount = await waitForAccount();
     if (!readyAccount) {
       logger.error('[SitDown] No Starknet account available (waited 6s)');
-      addMessage('钱包账户未就绪：请在钱包扩展中确认已连接后重试');
+      addMessage(t('game_msg_wallet-not-ready'));
       return;
     }
 
     // ----- Starknet 买入（一次性）：私密路径优先（Plan B），公开路径回退 -----
-    addMessage('Submitting the STRK20 buy-in...');
+    addMessage(t('game_msg_strk-submit'));
     const depositResult = await submitBuyIn(readyAccount, amount);
     let depositTxHashUsed: string | undefined;
     if (!depositResult.success) {
@@ -598,14 +604,13 @@ export const useGameActions = (params: UseGameActionsParams): UseGameActionsRetu
       const devFallback =
         import.meta.env.DEV &&
         window.confirm(
-          `链上买入失败：${failMsg}\n\n` +
-            '开发模式：跳过链上买入直接入座？（不产生真实链上交易，筹码按 dev 余额入账）',
+          `${t('game_msg_chain-buyin-failed')}: ${failMsg}\n\n` + t('game_msg_dev-skip-question'),
         );
       if (!devFallback) {
-        addMessage(`Sit down failed: ${failMsg}`);
+        addMessage(`${t('game_msg_sit-failed')}: ${failMsg}`);
         return;
       }
-      addMessage('Dev fallback: 跳过链上买入入座（无 deposit 凭证）');
+      addMessage(t('game_msg_dev-fallback'));
       depositTxHashUsed = undefined;
     } else {
       logger.log('[SitDown] PokerVault deposit tx:', depositResult.hash);
@@ -636,7 +641,7 @@ export const useGameActions = (params: UseGameActionsParams): UseGameActionsRetu
       const deckEncrypted = table.shuffleState?.deck_encrypted || table.deck?.cards;
       if (!deckEncrypted || deckEncrypted.length === 0) {
         logger.error('[SitDown] No deck_encrypted available');
-        addMessage('Cannot sit down: no encrypted deck');
+        addMessage(t('game_msg_cannot-sit_no-encrypted-deck'));
         return;
       }
       // 入座统一走 plain join（对齐 texas_poker_move main 的 join 语义）：
@@ -651,7 +656,7 @@ export const useGameActions = (params: UseGameActionsParams): UseGameActionsRetu
       } catch (e) {
         const err = e as Error;
         logger.error('[SitDown] pk proof generation failed:', err);
-        addMessage(`Sit down failed: ${err.message || err}`);
+        addMessage(`${t('game_msg_sit-failed')}: ${err.message || err}`);
         return;
       }
 
@@ -686,18 +691,18 @@ export const useGameActions = (params: UseGameActionsParams): UseGameActionsRetu
       });
 
       if (outcome === null) {
-        addMessage('Joined table and shuffled successfully');
+        addMessage(t('game_msg_joined-shuffled'));
         logger.log('[SitDown] join accepted (no error within window)');
         return;
       }
       const busyRetry = /洗牌|牌局进行中/.test(outcome.msg);
       if (!busyRetry && !/remask|shuffle|c1|deck|mismatch/i.test(outcome.msg)) {
-        addMessage(`Sit down failed: ${outcome.msg}`);
+        addMessage(`${t('game_msg_sit-failed')}: ${outcome.msg}`);
         logger.error('[SitDown] join rejected:', outcome.msg);
         return;
       }
       logger.warn(`[SitDown] join deferred (attempt ${attempt}/${MAX_ATTEMPTS}): ${outcome.msg} — retrying`);
-      addMessage(`桌面忙，正在自动重试入座（${attempt}/${MAX_ATTEMPTS}）…`);
+      addMessage(`${t('game_msg_sit-retry')} · ${attempt}/${MAX_ATTEMPTS}`);
       await new Promise((r) => setTimeout(r, 3000));
     }
   };

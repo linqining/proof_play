@@ -9,8 +9,8 @@ type UseNavMenuReturn = [
 const useNavMenu = (): UseNavMenuReturn => {
   const [showNavMenu, setShowNavMenu] = useState(false);
 
-  // 账簿语言：遮罩只用纯色暗纱（NavMenuWrapper），不再对背景内容做
-  // filter: blur 毛玻璃处理——零玻璃拟态。
+  // 抽屉遮罩为暗纱 + 轻微背景模糊（NavMenuWrapper 上的 blur(2px)）；
+  // 这里只负责锁滚动与开合状态，不做样式。
   const openNavMenu = (): void => {
     document.body.style.overflow = 'hidden';
     setShowNavMenu(true);

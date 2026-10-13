@@ -15,9 +15,12 @@ const Wrapper = styled.div`
   & ${Input} {
     text-align: center;
     padding: 0.5rem 1rem 0.5rem 2rem;
-    background: #f7f2dc;
-    opacity: 0.75;
-    border-radius: 40px;
+    /* 只读筹码栏：浅灰玻璃底而不是纸底；靠底色+边框表达「不可编辑」，
+       不用 opacity（会把等宽数字压成低对比） */
+    background: var(--pp-neutral-100);
+    color: var(--pp-ink);
+    border: 1px solid var(--pp-border);
+    border-radius: var(--pp-radius-full);
   }
 `;
 

@@ -81,12 +81,13 @@ const Button = styled.button.withConfig({
 
   &:focus-visible {
     outline: none;
-    box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.5);
+    /* 焦点环吃 primary 令牌（原来是 legacy 靛 #4f46e5 的残留值） */
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.35);
   }
 
   &:disabled {
     background-color: ${({ theme }) => theme.colors.disabled};
-    /* 账簿亮色主题：禁用态文字用弱墨（纸白在浅底上不可读） */
+    /* 亮色玻璃主题：禁用态用弱墨而不是白字——纯白在浅灰底上不可读 */
     color: ${({ theme }) => theme.colors.softText};
     cursor: not-allowed;
     opacity: 0.6;
@@ -110,7 +111,7 @@ const Button = styled.button.withConfig({
           }
           &:focus-visible {
             color: ${({ theme }) => theme.colors.fontColorLight};
-            box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.5);
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.45);
           }
         `
       : null;
@@ -142,7 +143,7 @@ const Button = styled.button.withConfig({
       : null;
   }}
 
-  /* === variant="gradient" (品牌紫色渐变) === */
+  /* === variant="gradient"（品牌 CTA：令牌集里渐变已换成主色实底） === */
   ${({ variant, dark }) => {
     const isGradient = variant === 'gradient' || (dark && variant === undefined);
     return isGradient
@@ -164,7 +165,7 @@ const Button = styled.button.withConfig({
           }
           &:focus-visible {
             color: ${({ theme }) => theme.colors.lightestBg};
-            box-shadow: 0 0 0 3px rgba(11, 107, 69, 0.35);
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.35);
           }
           &:disabled {
             background: ${({ theme }) => theme.colors.disabled};
@@ -197,7 +198,7 @@ const Button = styled.button.withConfig({
           }
           &:focus-visible {
             border-color: ${({ theme }) => theme.colors.danger};
-            box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.3);
+            box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.35);
           }
         `
       : null}
@@ -226,7 +227,7 @@ const Button = styled.button.withConfig({
           }
           &:focus-visible {
             border-color: ${({ theme }) => theme.colors.secondaryCta};
-            box-shadow: 0 0 0 3px rgba(11, 107, 69, 0.3);
+            box-shadow: 0 0 0 3px rgba(30, 58, 138, 0.3);
             color: ${({ theme }) => theme.colors.fontColorDark};
           }
         `

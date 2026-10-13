@@ -9,36 +9,40 @@ interface OnchainVerificationBadgeProps {
   compact?: boolean // 紧凑模式，只显示图标
 }
 
-// 基础徽章样式：圆角 6px 小徽章，与 SecretPokerGameTable 内联风格一致
+// 基础徽章样式：玻璃胶囊（--pp-radius-full），摘要串走等宽字体。
 const baseStyle: CSSProperties = {
   display: 'inline-flex',
   alignItems: 'center',
   gap: '0.3rem',
-  padding: '0.25rem 0.5rem',
-  borderRadius: '6px',
+  padding: '0.25rem 0.6rem',
+  borderRadius: 'var(--pp-radius-full)',
+  border: '1px solid var(--pp-border)',
   fontSize: '0.78rem',
-  fontFamily: 'monospace',
+  fontFamily: 'var(--pp-font-mono)',
   lineHeight: 1.2,
   whiteSpace: 'nowrap',
   textDecoration: 'none',
   userSelect: 'none',
 }
 
-// 三种状态颜色 — 选用 WCAG AA 4.5:1 对比的色值，避免在浅色背景上看不清。
-// 同时为链接态设置 minHeight=44px 满足 Apple HIG 触控目标。
+// 三种状态颜色 — 全部吃设计令牌：绿只在「链上已验证」出现（--pp-verification），
+// 红 = --pp-danger，灰 = --pp-ink-soft。对比度按 AA 4.5:1 取值。
+// 同时为链接态设置 minHeight 满足 Apple HIG 触控目标。
 const greenStyle: CSSProperties = {
-  background: 'rgba(16,185,129,0.18)',
-  color: '#047857',
+  background: 'rgba(24,166,106,0.10)',
+  borderColor: 'rgba(24,166,106,0.35)',
+  color: 'var(--pp-verification-strong)',
   fontWeight: 600,
 }
 const redStyle: CSSProperties = {
-  background: 'rgba(239,68,68,0.18)',
-  color: '#b91c1c',
+  background: 'var(--pp-danger-wash)',
+  borderColor: 'rgba(220,38,38,0.3)',
+  color: 'var(--pp-danger)',
   fontWeight: 600,
 }
 const grayStyle: CSSProperties = {
-  background: 'rgba(100,116,139,0.18)',
-  color: '#334155',
+  background: 'var(--pp-neutral-100)',
+  color: 'var(--pp-ink-soft)',
   fontWeight: 600,
 }
 

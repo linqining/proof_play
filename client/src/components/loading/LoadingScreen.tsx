@@ -7,7 +7,7 @@ const fadeIn = keyframes`
   to { opacity: 1; }
 `;
 
-// 账簿加载屏：纸面（pg）+ 极淡账格横纹，零光晕零网格面具。
+// 玻璃加载屏：neutral 冷底 + 极淡 slate 横纹，只提供尺度感，不做纸面纹理模拟。
 const StyledLoadingScreen = styled.div`
   width: 100%;
   min-height: 100dvh;
@@ -16,7 +16,7 @@ const StyledLoadingScreen = styled.div`
   justify-content: center;
   align-items: center;
   overflow: hidden;
-  background: ${({ theme }) => theme.colors.lightBg};
+  background: var(--pp-neutral-50);
   animation: ${fadeIn} 0.3s ease-out;
 
   &::before {
@@ -26,7 +26,7 @@ const StyledLoadingScreen = styled.div`
     background: repeating-linear-gradient(
       180deg,
       transparent 0 27px,
-      rgba(20, 19, 15, 0.035) 27px 28px
+      rgba(15, 23, 42, 0.04) 27px 28px
     );
     pointer-events: none;
   }

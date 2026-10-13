@@ -130,8 +130,11 @@ interface SuitSpec {
   $color: string
 }
 
+/* 漂浮花色：吃真实牌面语义——黑桃/梅花为冷墨 slate，红桃/方块为低透红。
+   这里的红不是「危险状态」色，而是牌面固有色（低 alpha，装饰层 aria-hidden），
+   与 --pp-danger 的报错用途不冲突。 */
 const SUIT_SPECS: SuitSpec[] = [
-  // Spade — top-left, ledger real-gold
+  // Spade — top-left, ink
   {
     Icon: Spade,
     $anim: floatA,
@@ -140,9 +143,9 @@ const SUIT_SPECS: SuitSpec[] = [
     $size: 64,
     $delay: '0s',
     $duration: '14s',
-    $color: 'rgba(125, 83, 8, 0.55)',
+    $color: 'rgba(15, 23, 42, 0.5)',
   },
-  // Heart — top-right, indigo
+  // Heart — top-right, card red
   {
     Icon: Heart,
     $anim: floatB,
@@ -151,9 +154,9 @@ const SUIT_SPECS: SuitSpec[] = [
     $size: 56,
     $delay: '-3s',
     $duration: '16s',
-    $color: 'rgba(11, 107, 69, 0.5)',
+    $color: 'rgba(220, 38, 38, 0.3)',
   },
-  // Diamond — bottom-right, ledger real-gold light
+  // Diamond — bottom-right, card red light
   {
     Icon: Diamond,
     $anim: floatC,
@@ -162,9 +165,9 @@ const SUIT_SPECS: SuitSpec[] = [
     $size: 52,
     $delay: '-6s',
     $duration: '18s',
-    $color: 'rgba(125, 83, 8, 0.35)',
+    $color: 'rgba(220, 38, 38, 0.22)',
   },
-  // Club — bottom-left, indigo
+  // Club — bottom-left, ink light
   {
     Icon: Club,
     $anim: floatD,
@@ -173,7 +176,7 @@ const SUIT_SPECS: SuitSpec[] = [
     $size: 60,
     $delay: '-9s',
     $duration: '15s',
-    $color: 'rgba(75, 72, 64, 0.45)',
+    $color: 'rgba(15, 23, 42, 0.36)',
   },
 ]
 

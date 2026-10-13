@@ -27,7 +27,14 @@ export interface TxResult {
   /** Starknet transaction hash (hex 0x... string). */
   hash: string;
   success: boolean;
+  /** 面向玩家的可读文本（未本地化的原始错误；优先用 errorKey）。 */
   error?: string;
+  /** locale key：UI 侧用 t(errorKey) 解析，才能跟着界面语言走。 */
+  errorKey?: string;
+  /** 第二条诊断 key（如干跑二分定位出来的层次）。 */
+  errorDiagKey?: string;
+  /** 原始钱包错误片段等数据，不翻译，直接附在文案后。 */
+  errorDetail?: string;
 }
 
 /** 原生 STRK 写入面（买入 approve 用）。 */

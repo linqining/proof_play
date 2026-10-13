@@ -1,18 +1,25 @@
-import React, { useContext, useEffect, useRef } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
 import styled from 'styled-components';
+import { ChevronDown, QrCode } from 'lucide-react';
 import CloseButton from '../buttons/CloseButton';
 import Button from '../buttons/Button';
 import Text from '../typography/Text';
 import ColoredText from '../typography/ColoredText';
 import { PlayerName } from '../game/PlayerName';
 import ChipsAmount from '../user/ChipsAmount';
+import WalletFundingPanel from '../funds/WalletFundingPanel';
 import { Link } from 'react-router-dom';
 import lobbyIcon from '../../assets/icons/lobby-icon.svg';
 import userIcon from '../../assets/icons/user-icon.svg';
 import contentContext from '../../context/content/contentContext';
+import authContext from '../../context/auth/authContext';
 import globalContext from '../../context/global/globalContext';
 import LanguageSwitcher from './LanguageSwitcher';
 import PlayerKeyPanel from './PlayerKeyPanel';
+import {
+  MONAD_TESTNET_CHAIN_ID_DEC,
+  MONAD_TESTNET_CHAIN_PARAMS,
+} from '../../starknet/monadWallet';
 import { fontMono } from '../../styles/theme';
 
 const NavMenuWrapper = styled.div`
@@ -25,8 +32,11 @@ const NavMenuWrapper = styled.div`
   width: 100%;
   height: 100%;
   z-index: ${({ theme }) => theme.zIndex.drawer};
-  /* 账簿遮罩：纯色暗纱，零毛玻璃 */
-  background-color: rgba(20, 19, 15, 0.42);
+  /* 遮罩：与设计侧 sheet 同一条 bg-black/10 + blur(4px)。深纱会让 88% 白玻璃
+     合成成灰——抽屉"看着是灰底"就是这么来的（见 Global.ts --pp-scrim）。 */
+  background-color: var(--pp-scrim);
+  backdrop-filter: blur(var(--pp-scrim-blur));
+  -webkit-backdrop-filter: blur(var(--pp-scrim-blur));
   overscroll-behavior: contain;
 `;
 
@@ -38,10 +48,12 @@ const StyledNavMenu = styled.div`
   right: 0;
   width: 320px;
   height: 100%;
-  /* 账簿：卡白实底 + 细线桌沿，零半透明零光晕 */
-  background: ${({ theme }) => theme.colors.lightestBg};
-  border-left: 1px solid ${({ theme }) => theme.colors.borderMuted};
-  box-shadow: -6px 0 24px rgba(20, 19, 15, 0.1);
+  /* 抽屉：强玻璃面 + 磨砂；左缘一条冷灰 hairline（白面板叠白页面，亮边等于没边） */
+  background: var(--pp-glass-strong);
+  backdrop-filter: blur(18px) saturate(1.15);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
+  border-left: 1px solid var(--pp-glass-edge);
+  box-shadow: ${({ theme }) => theme.other.navMenuDropShadow};
   overflow: hidden;
 
   @media screen and (max-width: 400px) {
@@ -70,18 +82,19 @@ const MenuItem = styled(Link)`
   font-weight: 500;
   text-decoration: none;
   transition:
-    background-color 0.2s ease,
-    color 0.2s ease,
-    border-left-color 0.2s ease;
+    background-color var(--pp-dur-base) var(--pp-ease),
+    color var(--pp-dur-base) var(--pp-ease),
+    border-left-color var(--pp-dur-base) var(--pp-ease);
 
   img {
     opacity: 0.6;
-    transition: opacity 0.2s ease;
+    transition: opacity var(--pp-dur-base) var(--pp-ease);
   }
 
+  /* 悬停/聚焦态用主色蓝：绿色在本产品里只保留给「已验证」语义 */
   &:hover {
-    background-color: ${({ theme }) => theme.colors.successAlpha12} !important;
-    border-left-color: ${({ theme }) => theme.colors.success};
+    background-color: ${({ theme }) => theme.colors.iceBlueWash} !important;
+    border-left-color: ${({ theme }) => theme.colors.primaryCta};
     color: ${({ theme }) => theme.colors.fontColorDark} !important;
 
     img {
@@ -91,7 +104,7 @@ const MenuItem = styled(Link)`
 
   &:focus {
     outline: none;
-    border-left: 3px solid ${({ theme }) => theme.colors.success};
+    border-left: 3px solid ${({ theme }) => theme.colors.primaryCta};
   }
 `;
 
@@ -110,7 +123,7 @@ const MenuBody = styled.div`
 
   &::-webkit-scrollbar-thumb {
     background: ${({ theme }) => theme.colors.borderMuted};
-    border-radius: 2px;
+    border-radius: ${({ theme }) => theme.radius.pill};
   }
 `;
 
@@ -140,9 +153,9 @@ const HorizontalWrapper = styled.div`
   ${Button} {
     min-width: 6.5rem;
     background: ${({ theme }) => theme.colors.primaryCta} !important;
-    color: #fffdf7 !important;
+    color: #ffffff !important;
     border: none !important;
-    border-radius: ${({ theme }) => theme.radius.sm} !important;
+    border-radius: ${({ theme }) => theme.radius.md} !important;
     box-shadow: none !important;
   }
 `;
@@ -154,9 +167,9 @@ const SalutationText = styled(Text)`
   color: ${({ theme }) => theme.colors.fontColorDark};
   letter-spacing: -0.02em;
 
-  /* 账簿：问候地址 = felt 实色（原蓝紫渐变文字废除） */
+  /* 问候里的玩家名用主色蓝点亮（绿色保留给「已验证」语义，不作装饰色） */
   ${ColoredText} {
-    color: ${({ theme }) => theme.colors.success};
+    color: ${({ theme }) => theme.colors.primaryCta};
   }
 `;
 
@@ -166,8 +179,9 @@ const OnlineText = styled(Text)`
   color: ${({ theme }) => theme.colors.softerText};
   margin-top: 0.25rem;
 
+  /* 在线人数读数：主色蓝 + 等宽数字（不再占用验证绿） */
   ${ColoredText} {
-    color: ${({ theme }) => theme.colors.success};
+    color: ${({ theme }) => theme.colors.primaryCta};
     font-weight: 600;
     font-family: ${({ theme }) => theme.fonts.fontFamilySansSerif};
     font-variant-numeric: tabular-nums;
@@ -188,20 +202,20 @@ const IconWrapper = styled.div`
   }
 `;
 
-/* 退出登录：账簿描边钮（非主操作） */
+/* 退出登录：描边次级按钮（非主操作；危险色只在登出这一真实破坏性动作上出现） */
 const LogoutButton = styled.button`
   width: 100%;
   padding: 0.5rem 0.75rem;
   border: 1px solid ${({ theme }) => theme.colors.borderMuted};
-  border-radius: ${({ theme }) => theme.radius.sm};
+  border-radius: ${({ theme }) => theme.radius.md};
   background: transparent;
   color: ${({ theme }) => theme.colors.danger};
   font-size: 0.85rem;
   font-weight: 500;
   cursor: pointer;
   transition:
-    background-color 0.15s ease,
-    border-color 0.15s ease;
+    background-color var(--pp-dur-fast) var(--pp-ease),
+    border-color var(--pp-dur-fast) var(--pp-ease);
 
   &:hover {
     background: ${({ theme }) => theme.colors.dangerAlpha06};
@@ -209,16 +223,64 @@ const LogoutButton = styled.button`
   }
 `;
 
-/* 账簿注记行（原稿 .wm 语言） */
+/* 抽屉脚注：一行安静的产品注记（原稿的印章式大写 + 宽字距已收敛） */
 const MicroFoot = styled.div`
   margin-top: 0.6rem;
   font-family: ${({ theme }) => theme.fonts.fontFamilySansSerif};
-  font-size: 8px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-size: 10px;
+  letter-spacing: 0.02em;
   color: ${({ theme }) => theme.colors.softerText};
-  opacity: 0.7;
   text-align: center;
+`;
+
+/**
+ * 地址栏的展开触发器：抽屉里"我这笔钱怎么进来"此前只有那颗写着 coming soon 的
+ * Shop 按钮，点了什么也不能做。现在地址那一行本身就是出口（展开＝收款码 + 领取）。
+ */
+const FundToggle = styled.button`
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+  padding: 0.4rem 0.6rem;
+  min-height: 36px;
+  border-radius: ${({ theme }) => theme.radius.md};
+  border: 1px solid var(--pp-border);
+  background: var(--pp-surface);
+  color: var(--pp-ink-soft);
+  font-family: var(--pp-font-heading);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color var(--pp-dur-fast) var(--pp-ease),
+    border-color var(--pp-dur-fast) var(--pp-ease),
+    color var(--pp-dur-fast) var(--pp-ease);
+
+  &:hover {
+    border-color: var(--pp-primary-300);
+    color: var(--pp-primary-700);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--pp-primary);
+    outline-offset: 2px;
+  }
+
+  svg {
+    flex-shrink: 0;
+  }
+`;
+
+const FundDisclosure = styled.div`
+  margin-top: 0.6rem;
+  padding: 0.85rem 0.75rem;
+  border: 1px solid var(--pp-border);
+  border-radius: ${({ theme }) => theme.radius.lg};
+  background: var(--pp-glass);
+  backdrop-filter: blur(16px) saturate(1.15);
+  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+  box-shadow: var(--pp-shadow-glass);
 `;
 
 interface NavMenuProps {
@@ -227,13 +289,6 @@ interface NavMenuProps {
   chipsAmount: number | null;
   lang?: string;
   setLang?: React.Dispatch<React.SetStateAction<string>>;
-  openModal: (
-    children: () => React.ReactNode,
-    headingText: string,
-    btnText: string,
-    btnCallBack?: () => void,
-    onCloseCallBack?: () => void,
-  ) => void;
   /** 登出（MainLayout 传入：清 socket + 断钱包 + 清登录态） */
   onLogout?: () => void;
   loggedIn?: boolean;
@@ -243,13 +298,15 @@ const NavMenu: React.FC<NavMenuProps> = ({
   onClose,
   userName,
   chipsAmount,
-  openModal,
   onLogout,
   loggedIn,
 }) => {
   const { players } = useContext(globalContext)!;
   const { getLocalizedString } = useContext(contentContext)!;
+  const { walletAddress } = useContext(authContext)!;
   const menuRef = useRef<HTMLDivElement>(null);
+  /** 地址栏的收款/领取面板是否展开（抽屉内展开，不再叠一层弹窗）。 */
+  const [showFund, setShowFund] = useState(false);
 
   // 抽屉是对话框：Esc 关闭、打开期间锁定 body 滚动、关闭后焦点还原
   useEffect(() => {
@@ -292,16 +349,8 @@ const NavMenu: React.FC<NavMenuProps> = ({
     }
   };
 
-  const openShopModal = () =>
-    openModal(
-      () => (
-        <Text textAlign="center">
-            {getLocalizedString('shop-coming_soon-modal_text')}
-          </Text>
-      ),
-      getLocalizedString('shop-coming_soon-modal_heading'),
-      getLocalizedString('shop-coming_soon-modal_btn_text'),
-    );
+  /** 抽屉内展开收款/领取面板（取代原来那颗只弹 "coming soon" 的 Shop 按钮）。 */
+  const openFunding = () => setShowFund(true);
 
   return (
     <NavMenuWrapper
@@ -328,6 +377,17 @@ const NavMenu: React.FC<NavMenuProps> = ({
             <br />
             <ColoredText><PlayerName name={userName ?? getLocalizedString('main_page-guest-name')} />!</ColoredText>
           </SalutationText>
+          <FundToggle
+            type="button"
+            data-testid="navmenu-fund-toggle"
+            aria-expanded={showFund}
+            aria-controls="navmenu-fund-panel"
+            onClick={() => setShowFund((v) => !v)}
+          >
+            <QrCode size={14} />
+            <span>{getLocalizedString('fund_shop_heading')}</span>
+            <ChevronDown size={13} style={{ transform: showFund ? 'rotate(180deg)' : 'none' }} />
+          </FundToggle>
           {players && (
             <OnlineText textAlign="left">
               {getLocalizedString('game_online-lbl')} <ColoredText>{players.length}</ColoredText>
@@ -336,12 +396,17 @@ const NavMenu: React.FC<NavMenuProps> = ({
           <HorizontalWrapper>
             <ChipsAmount
               chipsAmount={chipsAmount ?? 0}
-              clickHandler={openShopModal}
+              clickHandler={openFunding}
             />
-            <Button onClick={openShopModal} small primary>
-              {getLocalizedString('shop-coming_soon-modal_heading')}
+            <Button onClick={openFunding} small primary>
+              {getLocalizedString('fund_shop_heading')}
             </Button>
           </HorizontalWrapper>
+          {showFund && (
+            <FundDisclosure id="navmenu-fund-panel">
+              <WalletFundingPanel address={walletAddress} />
+            </FundDisclosure>
+          )}
         </MenuHeader>
         <MenuBody>
           <MenuItem
@@ -385,7 +450,14 @@ const NavMenu: React.FC<NavMenuProps> = ({
               {getLocalizedString('navmenu-logout')}
             </LogoutButton>
           )}
-          <MicroFoot>zchain · appchain texas</MicroFoot>
+          {/* 网络标签：这里以前硬写着一条 "旧链 · 旧 appchain 名" 的组合——那是已退役的
+              Starknet appchain 架构标签，而且没进 locale。现在复用首页那条
+              {chainName} · chain ID {chainId}，三语与链常量都只有一份真相。 */}
+          <MicroFoot>
+            {getLocalizedString('homepage_monad-band-meta')
+              .replace('{chainName}', MONAD_TESTNET_CHAIN_PARAMS.chainName)
+              .replace('{chainId}', String(MONAD_TESTNET_CHAIN_ID_DEC))}
+          </MicroFoot>
         </MenuFooter>
       </StyledNavMenu>
     </NavMenuWrapper>

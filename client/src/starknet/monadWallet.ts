@@ -22,6 +22,17 @@
 import { keccak256Utf8, personalMessageHash } from './evmKeccak';
 import { logger } from '../helpers/logger';
 import { WEI_PER_CHIP } from '../clientConfig';
+import {
+  clearPrivySession,
+  monadProviderSource,
+  privyProvider,
+} from './privyMonad';
+import {
+  evmWalletCandidates,
+  NotEvmWalletError,
+  probeEvmProvider,
+  selectedEvmWalletKey,
+} from './evmProviders';
 
 /** EIP-1193 provider 的最小形状（本页只用到 request）。 */
 export interface Eip1193Provider {
@@ -177,10 +188,10 @@ export function buildMonadTxParams(
 
 /** 页面是否运行在带 EIP-1193 注入钱包的浏览器里（Monad 入口可用性）。 */
 export function isMonadProvider(): boolean {
-  const p = (window as { ethereum?: unknown }).ethereum as
-    | Partial<Eip1193Provider>
-    | undefined;
-  return typeof p?.request === 'function';
+  // 口径变更（2026-10-14）：以前这里只看"window.ethereum 有没有 .request"，
+  // 于是 Starknet 优先的注入（Ready 那类）也会被当成"Monad 钱包"，点下去弹错钱包。
+  // 现在交给 evmProviders 枚举 + 命名；真正能不能用由 monadConnect 的无创探测决定。
+  return evmWalletCandidates().length > 0;
 }
 
 /** 当前身份是否来自 Monad 钱包（本会话已连接）。 */
@@ -207,14 +218,44 @@ export function clearMonadSession(): void {
   } catch {
     /* ignore */
   }
+  // 会话来源标记与 provider 注册表一起清：只清地址会留下「privy 来源 + 无地址」
+  // 的半截状态，下一次 provider() 会拒绝退回注入钱包而报"未就绪"。
+  clearPrivySession();
 }
 
 function provider(): Eip1193Provider {
+  // 会话来源 = privy：只用注册进来的 Privy provider。缺失时**显式失败**，
+  // 绝不退回 window.ethereum——那会拿注入钱包的账户去签买入，资金锁错地址。
+  if (monadProviderSource() === 'privy') {
+    const pp = privyProvider();
+    if (!pp) {
+      throw new Error('Privy 钱包未就绪（provider 尚未注册），请重新连接 Privy 后再试');
+    }
+    return pp;
+  }
+  // 注入腿：只认 evmProviders 枚举出来的那几只（用户在界面上选过就用选的那只）。
+  // 直接吃 window.ethereum 是旧缺陷的本体——多只扩展共存时它是"最后覆盖者赢"，
+  // 于是点 MetaMask 的按钮可能把请求发给 Starknet 钱包。
+  const cands = evmWalletCandidates();
+  if (cands.length > 0) {
+    const sel = selectedEvmWalletKey();
+    if (sel) {
+      const hit = cands.find((c) => c.key === sel);
+      if (hit) return hit.provider;
+      logger.warn(`[Monad] 选中的钱包 ${sel} 已不在候选里，退回第一只候选`);
+    }
+    return cands[0].provider;
+  }
   const p = (window as { ethereum?: Eip1193Provider }).ethereum;
   if (!p || typeof p.request !== 'function') {
     throw new Error('Monad wallet not installed (no EIP-1193 window.ethereum)');
   }
   return p;
+}
+
+/** 当前会话是否走 Privy 嵌入式钱包（决定要不要向钱包要切链）。 */
+function onPrivyLeg(): boolean {
+  return monadProviderSource() === 'privy';
 }
 
 async function ensureMonadChain(p: Eip1193Provider): Promise<void> {
@@ -244,7 +285,17 @@ async function requestChainId(p: Eip1193Provider): Promise<string> {
  */
 export async function monadConnect(): Promise<string> {
   const p = provider();
-  await ensureMonadChain(p);
+  // Privy 嵌入式钱包不做 wallet_switchEthereumChain/addEthereumChain：
+  // 链由 PrivyProvider 的 supportedChains/defaultChain 决定（见 privyMonad.ts），
+  // 这里只验落网结果——链不对就拒，绝不带着错链去签买入。
+  if (!onPrivyLeg()) {
+    // 在**拉起钱包弹窗之前**先无创确认这真的是一只 EVM 钱包。Starknet 优先的
+    // 注入（Ready/Argent 那类）对 eth_chainId 会直接 -32601，挡在这里用户就只会
+    // 看到"没有可用钱包"，而不是"点 Monad 钱包却弹出别家的授权界面"。
+    const probe = await probeEvmProvider(p);
+    if (!probe.ok) throw new NotEvmWalletError(probe.reason ?? '注入的钱包不应答 EVM 请求');
+    await ensureMonadChain(p);
+  }
   const chainId = await requestChainId(p);
   if (chainId !== MONAD_TESTNET_CHAIN_ID_HEX) {
     throw new Error(

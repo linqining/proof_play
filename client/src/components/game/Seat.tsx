@@ -83,7 +83,7 @@ const ExchangeRate = styled.div`
   color: ${({ theme }) => theme.colors.softText};
   text-align: center;
   padding-top: 0.25rem;
-  border-top: 1px dashed rgba(148, 163, 184, 0.3);
+  border-top: 1px solid var(--pp-border);
 `;
 
 // 牌桌买入主操作：走玻璃语言的冰蓝主色（--pp-primary）。
@@ -119,7 +119,7 @@ const FaucetButton = styled.button`
   width: 100%;
   padding: 0.55rem 1rem;
   border-radius: ${({ theme }) => theme.radius.md};
-  border: 1px dashed ${({ theme }) => theme.colors.brandBlueAlpha20};
+  border: 1px solid var(--pp-primary-300);
   background: ${({ theme }) => theme.colors.brandBlueAlpha08};
   color: ${({ theme }) => theme.colors.brandBlue};
   font-size: 0.85rem;
@@ -315,7 +315,7 @@ export const BuyinForm: React.FC<BuyinFormProps> = ({
       <FormGroup>
         <Label htmlFor="amount">
           {getLocalizedString('seat_buyin-amount-label')}
-          <span style={{ color: '#8a8578', fontWeight: 400, marginLeft: 6 }}>
+          <span style={{ color: 'var(--pp-ink-muted)', fontWeight: 400, marginLeft: 6 }}>
             {`${fmtAmt(minBuyIn)} – ${fmtAmt(effectiveMax || maxBuyin)} · ${getLocalizedString('seat_buyin-step-hint')} ${fmtAmt(buyinStep)}`}
           </span>
         </Label>
@@ -329,10 +329,10 @@ export const BuyinForm: React.FC<BuyinFormProps> = ({
           step={buyinStep}
           value={amount}
           onChange={(e) => setAmount(+(e.target as HTMLInputElement).value)}
-          style={unaffordable ? { borderColor: '#a83226' } : undefined}
+          style={unaffordable ? { borderColor: 'var(--pp-danger)' } : undefined}
         />
         {unaffordable && (
-          <div style={{ color: '#a83226', fontSize: '0.78rem', marginTop: 4 }}>
+          <div style={{ color: 'var(--pp-danger)', fontSize: '0.78rem', marginTop: 4 }}>
             {withSessionCurrency(getLocalizedString('seat_buyin-unaffordable'))}
           </div>
         )}

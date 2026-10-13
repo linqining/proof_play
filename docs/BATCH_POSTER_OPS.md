@@ -98,16 +98,20 @@ alerts——那是端点口径）。
 | env | 缺省 | 说明 |
 | --- | --- | --- |
 | `TEXAS_POSTER_FOLD_ENABLED` | `false` | 攒批总开关；启用前先跑干跑冒烟 |
-| `TEXAS_POSTER_MAX_BATCH_HANDS` | `64` | K 上限（= stark-recursion `MAX_HANDS_PER_LEAF`，批尺寸须 1..=64 且 2 的幂——batch.rs `check_batch_size` 已强制，配置重复越界会被 `PosterConfig::validate` fail-closed） |
+| `TEXAS_POSTER_MAX_BATCH_HANDS` | **`8`**（2026-10-13 定版） | K 上限（批尺寸须 1..=64 且 2 的幂——batch.rs `check_batch_size` 已强制，配置重复越界会被 `PosterConfig::validate` fail-closed；政策上限 64 = stark-recursion `MAX_HANDS_PER_LEAF`）。**缺省从 64 降到 8 是因为部署机只有 4 核 8 GB**：K=8 实测 STARK 峰值 **1.79–2.00 GiB**（K=64 包络 ≤3.7 GiB，8 GB 上只能 1 路），批延迟上界从"5 分钟窗"降到"攒够 8 手即发"。代价三条要知道：①每手 STARK CPU **5.23 s vs 1.07 s（4.9×）**；②每手**磁盘**产物写入量 8×（证明体大小不随 K 缩，实测 K=8 与 K=64 都是 ~25 MB/批——FRI 参数钉死证明体；链上只写 452 B calldata）；③**目标 `RootCircuit`（1 证/批、常数 gas）下每手链上成本 0.0159 vs 0.00199 MON（8×）**——常数形状的全部节省是靠 K 摊的。现用 `BatchCircuit`（`batchN=4`）下每手 gas 几乎不变（0.0354 vs 0.0351 MON）。**K 不能把 Groth16 装进 8 GB，限核也不能**（内存由 `sub_n` 决定，最小形状 `sub_n=1` 实测 7.96 GiB；常数档 `RootCircuit` 限 4 线程实测仍 8.46 GiB，§10a″）。全部数字见 `docs/PROVING_CAPACITY.md` §7b |
 | `TEXAS_POSTER_MAX_WAIT_SECS` | `300` | 攒批时间窗（最老候选超时即按计划尺寸发，不满 K 也发） |
 | `TEXAS_POSTER_MIN_BATCH_HANDS` | `1` | 时间窗到期的触发下限（1 = 单手可成批，保 liveness；想摊薄出证成本可调 2/4） |
 | `TEXAS_POSTER_PROVE_SCRIPT` | `../proving-tool/prove-batch.sh` | 两阶段出证腿入口 |
 | `TEXAS_POSTER_PROVE_BASE_INPUT` | 空 | **启用 fold 必填**：基础手输入 JSON（102 词/手、全席非零参与者语料；缺失时 prove-batch.sh 自身 fail-closed 报错） |
-| `TEXAS_POSTER_PROVE_WORK_DIR` | `/tmp/zgame-batch-poster` | 出证工作目录（K=64 实测峰值 ~3.7GiB 内存，机器内存 ≥6G 余量） |
+| `TEXAS_POSTER_PROVE_WORK_DIR` | `/tmp/zgame-batch-poster`（**部署模板已改为显式 `/opt/texas/poster-work`**） | 出证工作目录（K=64 内存包络 **≤3.7GiB**、产物 25 MB/批；Linux 上 `/tmp` 若是 tmpfs 会直接吃 tmpfs 配额）。**`deploy-config-lint.sh --poster-only` 现已检这条**：必须显式写出、绝对路径、不落 `/tmp`（门里另有"植入 /tmp ⇒ 必须 FAIL"的正向对照）。见 `docs/PROVING_CAPACITY.md` §7 第 1 条 |
 | `TEXAS_POSTER_MAX_PROVE_ATTEMPTS` | `3` | 出证有界重试；耗尽 → 批死信、成员退回逐手驱动 |
+| `TEXAS_POSTER_PROVE_TIMEOUT_SECS` | `900` | **单次尝试**的出证墙钟上限（口径按**整趟脚本**配，不是 prove 段：实测 K=8 整趟 23.81 s / prove 段 6.56 s，差值在两次 `cargo run`）。超时后按**进程组** SIGKILL——脚本下面的 `cargo → prove-hand` 才是 GB 级内存的占用者，只杀脚本本体会把它留在场上。**弹性/burst 出证的前置条件**（spot 被回收时这条决定失败模式是"丢一批压缩"还是"poster 永久挂住 + `status` 端点一起冻"）。`0` 与非法值按代码口径**回落缺省**，不存在"无限等"这一档；lint 门要求它显式写出且为正整数。见 `docs/PROVING_CAPACITY.md` §7 第 5 条 / §10e |
 
-真机出证（`prove-batch.sh`，实测 ~51.6s/批 @K=64、431k steps）是**手动
-验收项**，不进自动化冒烟——见 `scripts/batch-poster-smoke.sh` 头注。
+真机出证（`prove-batch.sh`）是**手动验收项**，不进自动化冒烟——见
+`scripts/batch-poster-smoke.sh` 头注。**容量口径以 `docs/PROVING_CAPACITY.md` 为准**
+（2026-10-13 全曲线实测：K=64 整批墙钟 11.72 s / 68.6 CPU-s / RSS 包络 ≤3.7 GiB，
+每手边际 8,286 steps；旧文里那句"实测 ~51.6s/批 @K=64、431k steps"**出处是折叠腿
+mt8 笼内读数**，不是本腿，别拿它算节律）。
 
 ### 6.1 balance rollup（escape 地基，2026-10-01 M2）
 

@@ -337,6 +337,17 @@ impl Channel for ShadowChannel {
             *last += Fr::from((7 - padding_len) as u64) * Fr::from(1u128 << 124) * Fr::from(1u128 << 124);
         }
         let mut all = Vec::with_capacity(felts.len() + 1);
+        // T3_TRACE=1：把 mix_u32s 的**输入侧**也打出来，与电路侧逐步对拍
+        // （digest 只在末尾可比，分叉必须能定位到词表 / 填充长度 / 打包 felt 哪一行）。
+        if std::env::var("T3_TRACE").as_deref() == Ok("1") {
+            eprintln!(
+                "[t3trace] host   mix_u32s n={} padding_len={} words={:?} felts={:?}",
+                data.len(),
+                padding_len,
+                data,
+                felts
+            );
+        }
         all.push(self.digest);
         all.extend(felts);
         self.digest = fr_hash_many(&all, &rc);
@@ -977,6 +988,19 @@ pub fn shadow_merkle_walk(
     let mut wit: Vec<Fr> =
         hash_witness.iter().map(|s| from_feltj(s)).collect::<Result<Vec<_>>>()?;
     wit.reverse();
+    let tw = |tag: &str, prev: &[(usize, Fr)]| {
+        if std::env::var("T3_TRACE").as_deref() == Ok("1") {
+            eprintln!(
+                "[t3trace] host   walk {tag} n={} pos={:?}",
+                prev.len(),
+                prev.iter().map(|(p, _)| *p).collect::<Vec<_>>()
+            );
+            for (i, (_, h)) in prev.iter().enumerate() {
+                eprintln!("[t3trace]     [{i}] {h}");
+            }
+        }
+    };
+    tw("leaves", &prev);
     for _ in 0..height {
         let mut curr: Vec<(usize, Fr)> = Vec::new();
         let mut i = 0;
@@ -996,6 +1020,7 @@ pub fn shadow_merkle_walk(
                 i += 1;
             }
         }
+        tw(&format!("curr h={height}"), &curr);
         prev = curr;
     }
     if !wit.is_empty() {
@@ -1045,11 +1070,20 @@ fn shadow_channel_derive(w: &ShadowWitness) -> Result<(ShadowChannel, ShadowDeri
         cairo_program_hash: fe(&claim_j.cairo_program_hash)?,
     };
     let mut ch = ShadowChannel::default();
+    let trace = |tag: &str, ch: &ShadowChannel| {
+        if std::env::var("T3_TRACE").as_deref() == Ok("1") {
+            eprintln!("[t3trace] host   {tag} digest={:?}", ch.digest);
+        }
+    };
     claim.mix_into(&mut ch);
+    trace("after claim mix", &ch);
     ch.mix_root(from_feltj(&w.empty_tree_root)?);
+    trace("after mix empty_root", &ch);
     ch.mix_root(from_feltj(&w.trace_root)?);
+    trace("after mix trace_root", &ch);
     let random_coeff_a = ch.draw_secure_felt();
     ch.mix_root(from_feltj(&w.quotient_root)?);
+    trace("after mix quotient_root", &ch);
     let ood_point = {
         let t = ch.draw_secure_felt();
         use stwo::core::fields::FieldExpOps;
@@ -1060,6 +1094,7 @@ fn shadow_channel_derive(w: &ShadowWitness) -> Result<(ShadowChannel, ShadowDeri
     };
     let ood: Vec<SecureField> = w.ood_values.iter().map(from_qm31j).collect();
     ch.mix_felts(&ood);
+    trace("after mix ood values", &ch);
     let random_coeff_b = ch.draw_secure_felt();
     // 协议交错序：mix_root(L0) → α0 → mix_root(I_i) → α_{i+1} …（与 FriProver 一致）
     let mut alphas = Vec::with_capacity(w.n_fri_layers);
@@ -1069,6 +1104,7 @@ fn shadow_channel_derive(w: &ShadowWitness) -> Result<(ShadowChannel, ShadowDeri
         let _ = i;
     }
     ch.mix_felts(&[from_qm31j(&w.last_layer_poly)]);
+    trace("after mix last_layer_poly", &ch);
     if !ch.verify_pow_nonce(POW_BITS, w.pow_nonce) {
         bail!("shadow pow check failed");
     }
@@ -1220,10 +1256,24 @@ pub fn verify_shadow(w: &ShadowWitness) -> Result<()> {
                         row_vals.extend(w.pcs_trees[0].leaf_rows[qi].iter().map(|x| from_m31j(*x)));
                         row_vals.extend(w.pcs_trees[1].leaf_rows[qi].iter().map(|x| from_m31j(*x)));
                         let dp = first_domain.at(bit_rev(pos, w.lifting_log_size));
+                        if std::env::var("T3_TRACE").as_deref() == Ok("1") {
+                            eprintln!(
+                                "[t3trace] host   qacc pos={pos} bit_rev={} dy={}",
+                                bit_rev(pos, w.lifting_log_size),
+                                dp.y.0
+                            );
+                        }
                         accumulate_quotients(&tables.per_query[qi], &row_vals, dp.y)
                     } else {
                         expect_now[qi]
                     };
+                    if std::env::var("T3_TRACE").as_deref() == Ok("1") && qi < 3 {
+                        eprintln!(
+                            "[t3trace] host   L{li} qi={qi} pos={pos} got={:?} want={:?}",
+                            got.to_m31_array().map(|x| x.0).to_vec(),
+                            want.to_m31_array().map(|x| x.0).to_vec()
+                        );
+                    }
                     if got != want {
                         bail!("layer {li} query {pos}: eval mismatch");
                     }

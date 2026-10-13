@@ -33,6 +33,10 @@ import { getStrkBalance } from '../starknet/starknetGameActions';
 import { CHIPS_PER_STRK, STRK_DECIMALS, WEI_PER_CHIP } from '../starknet/config';
 import { isZChainSession } from '../starknet/zchainWallet';
 import { isMonadSession, monadGetBalance, monadAddress } from '../starknet/monadWallet';
+import {
+  privyProviderPending,
+  subscribePrivyProvider,
+} from '../starknet/privyMonad';
 import { ActionLoadingOverlay, LeavingOverlay, LeaveDeferredBanner } from './Play.styles';
 import { winEventLine } from '../helpers/actionLabels';
 
@@ -117,7 +121,15 @@ const Play: React.FC = () => {
       try {
         setStrkBalanceWei(await monadGetBalance(addr));
       } catch (err) {
-        logger.error('[Play] fetch MON balance failed:', err);
+        // Privy 的会话恢复比首帧慢：这时 provider 还没注册，读必然失败。
+        // 不能只 log error 就把余额停在 0n——买入面板会据此判「余额不足」，
+        // 于是 Privy 会话刷新后**永远买不进去**（2026-10-12 实机撞到的就是这条：
+        // 导航栏 9989.99 MON，弹窗 MON Balance 0）。注册事件到达时下面会重取。
+        if (privyProviderPending()) {
+          logger.warn('[Play] Privy provider 尚未恢复，等注册事件重取 MON 余额');
+        } else {
+          logger.error('[Play] fetch MON balance failed:', err);
+        }
       }
       return;
     }
@@ -133,10 +145,23 @@ const Play: React.FC = () => {
     fetchBalance();
   }, [fetchBalance]);
 
+  // Privy 会话恢复比首帧慢，provider 注册到达时补取一次：买入弹窗的数字是在
+  // openBuyinModal 里一次性算好塞进表单的（不是响应式读 state），所以必须
+  // 赶在用户点「入座」之前就把余额取对，否则面板会拿着 0 判「余额不足」。
+  useEffect(
+    () =>
+      subscribePrivyProvider((p) => {
+        if (p) void fetchBalance();
+      }),
+    [fetchBalance],
+  );
+
   // T5 买入单据：空位「入座」按钮打开（字段与校验规则与 Seat.tsx 一致）
   const openBuyinModal = useCallback(
     (seatNumber: number) => {
       if (!currentTable) return;
+      // 顺带刷新，让下一次打开拿到的是最新余额（本次打开用的是已经取到的值）。
+      void fetchBalance();
       const maxBuyin =
         currentTable.maxBuyIn && currentTable.maxBuyIn > 0
           ? currentTable.maxBuyIn
@@ -186,7 +211,7 @@ const Play: React.FC = () => {
       );
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [currentTable, strkBalanceWei, chipsAmount, walletAddress],
+    [currentTable, strkBalanceWei, chipsAmount, walletAddress, fetchBalance],
   );
 
   // T6 凭证：定位最新终局手并打开三段凭证
@@ -226,7 +251,8 @@ const Play: React.FC = () => {
    * `styles/Global.ts`），卸载即摘。实测 /play 此前一直坐在旧纸质背景上
    * （body = rgb(255,253,247)，页面上没有任何 aurora/玻璃底），而大厅与首页
    * 都已换成冷色玻璃语言——全站最该像产品的那块屏反而还带纸味。只作用于本
-   * 路由：规则页/白皮书等旧页面仍按纸色对比度配色，全局改 body 会把它们弄坏。
+   * 路由：规则页等仍按纸色对比度配色的页面还在，全局改 body 会把它们弄坏，
+   * 所以这条只作用于 /play 挂载期间。
    */
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -406,7 +432,7 @@ const Play: React.FC = () => {
         <LeavingOverlay>
           <Loader />
           <Text textAlign="center" style={{ marginTop: '1rem', color: '#fff' }}>
-            {getLocalizedString('play_leaving') || '正在离开牌桌...'}
+            {getLocalizedString('play_leaving')}
           </Text>
         </LeavingOverlay>
       )}
@@ -414,7 +440,7 @@ const Play: React.FC = () => {
         <ActionLoadingOverlay>
           <Loader />
           <Text textAlign="center" style={{ marginTop: '1rem', color: '#fff' }}>
-            {getLocalizedString('play_action-signing') || '等待签名确认...'}
+            {getLocalizedString('play_action-signing')}
           </Text>
         </ActionLoadingOverlay>
       )}
@@ -555,6 +581,7 @@ const Play: React.FC = () => {
             communityCards={communityCards ?? []}
             decryptedHandCards={decryptedHandCards}
             lastMessage={lastMessage}
+            lastHandSummary={lastHandSummary}
             onSitDown={openBuyinModal}
             /* 已入座用户不能再坐其他空位：隐藏全部入座钮 */
             canSit={!currentTable.closed && seatId == null}
@@ -604,7 +631,7 @@ const Play: React.FC = () => {
                   disabled={isLeaving}
                 >
                   {isLeaving
-                    ? getLocalizedString('play_leaving') || '离开中...'
+                    ? getLocalizedString('play_leaving')
                     : getLocalizedString('game_leave-table-btn')}
                 </ToolButton>
                 <ToolButton
@@ -613,7 +640,15 @@ const Play: React.FC = () => {
                 >
                   {getLocalizedString('game_history-open-btn')}
                 </ToolButton>
-                <ToolButton onClick={() => void openLatestReceipt()}>
+                {/* 一手都没打完过时（handId 为 0/未下发）凭证必然取不到记录：
+                    openLatestReceipt 会静默 return，按钮就成了「按了没反应」的死钮。
+                    这里显式禁用并把原因放进 title，不让用户去猜。 */}
+                <ToolButton
+                  onClick={() => void openLatestReceipt()}
+                  disabled={!currentTable.handId}
+                  /* title 只在禁用态出现：给一个能点的按钮挂"还没有一手"会自相矛盾 */
+                  title={currentTable.handId ? undefined : getLocalizedString('game_receipt-none-yet')}
+                >
                   {getLocalizedString('game_receipt-open-btn')}
                 </ToolButton>
               </>

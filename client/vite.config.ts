@@ -1,4 +1,5 @@
 import { defineConfig, loadEnv } from 'vite';
+import type { UserConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 
@@ -35,5 +36,12 @@ export default defineConfig(({ mode }) => {
       },
     },
     assetsInclude: ['**/*.wasm'],
-  };
+    // vitest 环境：monadWallet/clientConfig 在模块求值期就读 window.location，
+    // 纯 node 环境下这些测试文件根本加载不了（2026-10-11 实测 2 个文件红）。
+    // jsdom 提供 window/localStorage，Privy 桥的会话来源测试也依赖 localStorage。
+    test: {
+      environment: 'jsdom',
+      include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
+    },
+  } as UserConfig & { test: unknown };
 });

@@ -185,3 +185,46 @@ export const winAmountForSeat = (
   const hit = events?.find((e) => e.seat === seat);
   return hit && typeof hit.amount === 'number' ? hit.amount : null;
 };
+
+/** 服务端 `settlement_result`（`HandSettleReceipt`，D4 终局事件）。 */
+export interface SettlementEventLike {
+  handSeq?: number | null;
+  status?: string | null;
+  exit?: string | null;
+  handBinding?: string | null;
+  blockNumber?: number | null;
+}
+
+/**
+ * 结算终局行的本地化渲染（原先在 `GameState` 里是硬编码英文模板，于是
+ * 牌桌消息条上出现 `Hand #…: settlement settled (appchain · binding …)`——
+ * 「settlement」标签紧跟服务端原词 `settled`，与 2026-10-10 修掉的凭证印章
+ * 是同一个缺陷的另一条腿：同一映射只在一个渲染点被用）。
+ *
+ * 两个口径决策：
+ * - **手号缺失就不写号**。`handSeq` 由服务端在历史落账后回填，终局事件常常
+ *   先于落账到达（`Option::None`）；以前直接退回 `handId`，而那是个 unix
+ *   时间戳，玩家看到的是 `Hand #1791779585`（2026-10-12 实机 DOM）。
+ * - `exit`（`appchain` / `dual` / `legacy` / `legacy(dev)`）**保持原样不译**：
+ *   它是结算出口的协议身份串，和 `local settlement prover (dev)` 同一口径，
+ *   翻译它等于改证明元数据。
+ */
+export const settlementEventLine = (
+  r: SettlementEventLike,
+  t: (key: string) => string,
+): string => {
+  const hand =
+    typeof r.handSeq === 'number'
+      ? `${t('game_hd_hand-lbl')} #${r.handSeq}`
+      : t('game_evt_settlement-this-hand');
+  const status = settlementStatusLabel(r.status, t);
+  const exit = r.exit ? ` · ${r.exit}` : '';
+  const binding = r.handBinding
+    ? ` · ${t('game_rc_binding')} ${r.handBinding.slice(0, 12)}…`
+    : '';
+  const block =
+    typeof r.blockNumber === 'number' && r.blockNumber > 0
+      ? ` · ${t('game_rc_block')} #${r.blockNumber}`
+      : '';
+  return `${hand}: ${status}${exit}${binding}${block}`;
+};

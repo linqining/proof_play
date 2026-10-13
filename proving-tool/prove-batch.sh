@@ -15,14 +15,29 @@
 #     （K=1 真出证重钉；改程序源码必换哈希 → 同步更新 stark-recursion
 #      stark_final.rs 与 fact-verify 的钉扎常量）
 #   - 证明参数：params/canonical_small.json（≤6G 内存硬约束的成立前提；
-#     K=1 实测 1.87 GiB，K=64 实测 3.69 GiB，/usr/bin/time -l 2026-09-29）
+#     K=1 实测 1.87 GiB，K=64 实测 3.69 GiB，/usr/bin/time -l 2026-09-29；
+#     2026-10-13 M3 Pro/36GB 复测：K=1 1.88 GiB ✓，K=64 七样本 2.80–3.61 GiB
+#     ⇒ RSS 是包络量（~25% run 间漂移），容量一律按 **≤3.7 GiB** 引用，
+#     全曲线与拟合见 docs/PROVING_CAPACITY.md §3）
 #
 # 用法：proving-tool/prove-batch.sh <K> <base_hand_inputs.json> <out_dir> [acc_hex]
 #   K ∈ {1,2,4,…,64}；acc_hex = 累加链接入（批 n-1 的 fact；缺省 0x0 = genesis）
+#   **poster 侧缺省自 2026-10-13 起是 K=8**（`CadenceConfig::default()`，按 4 核 8 GB
+#   部署机定的），政策上限仍是 64（`stark-recursion/src/chain.rs:63`）。
+#   K=8 实测：墙钟 6.56 s（12 核暖态）/ CPU 41.8–45.1 s / 峰值 RSS 1.79–2.00 GiB /
+#   产物 24.85 MB（证明体大小由 FRI 参数定，**不随 K 缩**）——每手 CPU 是 K=64 的 4.9×。
+#   逐条代价与链上口径见 docs/PROVING_CAPACITY.md §7b。
 # 退出码：对拍失败 / 验证失败非 0（fail-closed）。
 #
-# 运维边界（2026-10-01）：本脚本是**真机出证腿**（~52s/批 @K=64，手动验收
-# 项，不进自动化冒烟）；干跑对拍（参数/路径/EXPECTED_PH↔poster 配置钉扎）
+# 运维边界（2026-10-01，容量口径 2026-10-13 复测并纠出处）：本脚本是**真机出证腿**，
+# 手动验收项，不进自动化冒烟。旧注释里的 "~52s/批 @K=64" **出处是错的**——那条
+# 51.6s 是**折叠腿** mt8 最坏形状在 4 vCPU/`MemoryMax=4600M` 笼内的读数
+# （out/fold-multitable-implementation-report.md §6.1），不是本腿。本腿自己
+# 的 pin = 单阶段 prove 4.5s（stark-recursion/src/budget.rs:11），2026-10-13
+# M3 Pro/12 核复测 4.80/5.04s ✓ 可复现，整批（两阶段+对拍+cargo 暖态）墙钟
+# **11.72s**；4 vCPU 服务器区间 **20–60s/批**。全曲线/线程/并发/RAM 包络与
+# 目标机重测命令见 **docs/PROVING_CAPACITY.md**。
+# 干跑对拍（参数/路径/EXPECTED_PH↔poster 配置钉扎）
 # 用 scripts/batch-poster-smoke.sh；daemon 侧钉扎同值见
 # batch-poster/src/config.rs FoldConfig::default——改程序源码换哈希时
 # 三处（EXPECTED_PH 行 / config.rs / stark_final.rs 钉扎）必须同步。

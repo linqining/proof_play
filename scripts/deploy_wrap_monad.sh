@@ -8,7 +8,7 @@
 # 前置：
 #   1. 金向量已生成：cargo run -p groth16-wrap --release --bin gen-sol
 #      （写入 contracts/monad/src/Groth16Verifier.sol 的 VK 常量）
-#   2. 私钥：env MONAD_KEY_FILE（默认 /tmp/monad_e2e_key.txt）
+#   2. 私钥：env MONAD_KEY_FILE（默认 ~/.config/proof-play/monad_testnet_operator.key）
 #   3. 余额门槛：写链前查余额，低于 MON_MIN_BALANCE（默认 1 MON）直接退出
 #      ——Monad 按 gas_limit×price 计费（非 used），紧 limit 口径见
 #      zchain/monad-settlement/src/bin/monad_hand_gas.rs。
@@ -26,7 +26,7 @@ ROOT="$(pwd)"
 ZCHAIN_CONTRACTS="${ZCHAIN_CONTRACTS:-$ROOT/../zchain/contracts/monad}"
 RPC="${MONAD_TESTNET_RPC_URL:-https://testnet-rpc.monad.xyz}"
 CHAIN_ID=10143
-KEY_FILE="${MONAD_KEY_FILE:-/tmp/monad_e2e_key.txt}"
+KEY_FILE="${MONAD_KEY_FILE:-${HOME}/.config/proof-play/monad_testnet_operator.key}"
 MIN_BALANCE_WEI="${MON_MIN_BALANCE:-1000000000000000000}"   # 1 MON
 CAST=/Users/mac/.foundry/bin/cast
 SOLC_DIR="$ZCHAIN_CONTRACTS/out/solc"
@@ -44,12 +44,17 @@ done
 
 # ---------- 私钥与余额门槛 ----------
 [[ -f "$KEY_FILE" ]] || { echo "error: key file $KEY_FILE 不存在" >&2; exit 1; }
+source scripts/lib/wei.sh   # wei 不能用 (( ))：>9.22 MON 的账户会溢出被判成"余额不足"
 KEY="$(tr -d '[:space:]' < "$KEY_FILE")"
 OPERATOR="$("$CAST" wallet address --private-key "$KEY")"
-BALANCE="$("$CAST" balance "$OPERATOR" --rpc-url "$RPC")"
+BALANCE="$("$CAST" balance "$OPERATOR" --rpc-url "$RPC" | tr -d '[:space:]')"
 echo "operator = $OPERATOR"
 echo "balance  = $BALANCE wei"
-if (( BALANCE < MIN_BALANCE_WEI )); then
+if ! is_wei "$BALANCE"; then
+  echo "error: 余额读取不是十进制整数（RPC 抖动或地址无效）：'$BALANCE'。不写链。" >&2
+  exit 7
+fi
+if wei_lt "$BALANCE" "$MIN_BALANCE_WEI"; then
   echo "error: 余额不足（<$MIN_BALANCE_WEI wei）——按环境约定 escalate，不写链" >&2
   exit 3
 fi

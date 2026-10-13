@@ -165,6 +165,12 @@ export interface Table {
   winEvents?: WinEvent[];
   /** 本手已收台费（摊牌结算时按链上口径收取，0 = 未抽水） */
   rakeCollected: number;
+  /**
+   * 本桌**累计**已收台费（跨手不清零）。与上面那个字段是两个口径：`rakeCollected`
+   * 每手开局清零（牌桌 UI 与链上对账都按单手读它），要看"这桌一共抽了多少"只能读这里。
+   * 口径边界：服务端进程内桌台生命周期累计，**重启归零**；权威收入在链上（rake 打给运营方地址）。
+   */
+  rakeCollectedTotal?: number;
   /** 台费费率（万分比，后端 RakeParams.rake_bps；缺省不显示费率） */
   rakeBps?: number;
   /** 台费单手上限（后端 RakeParams.rake_cap；缺省不显示上限） */
@@ -233,6 +239,10 @@ export interface TableSnapshotSummary {
   minBuyIn?: number;
   maxBuyIn?: number;
   closed?: boolean;
+  /** 台费费率（万分比，服务端 rake_params() 同源；规则页要显示真值不写死） */
+  rakeBps?: number;
+  /** 台费单手上限（筹码） */
+  rakeCap?: number;
 }
 
 export interface GameContextType {

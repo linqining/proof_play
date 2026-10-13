@@ -26,8 +26,8 @@ const ModalProvider: React.FC<ModalProviderProps> = ({ children }) => {
     if (showModal) {
       document.body.style.overflow = 'hidden';
 
-      // 账簿语言：零玻璃拟态——ModalShell 自带纯色暗纱遮罩，
-      // 这里只锁滚动与指针，不再对 layout 内容做 filter: blur。
+      // 遮罩暗纱与背景虚化都由 ModalShell 自己负责；这里只锁 body 滚动，
+      // 并屏蔽底层 layout 内容的指针事件，避免弹窗打开时穿透点击。
       if (layoutWrapper) {
         layoutWrapper.style.pointerEvents = 'none';
         layoutWrapper.tabIndex = -1;

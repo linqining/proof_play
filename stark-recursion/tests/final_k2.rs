@@ -50,16 +50,16 @@ fn golden_hands(k: u64, program_hash: Felt252) -> Vec<HandEntry> {
 }
 
 /// 批程序（settlement_batch_private 九人桌版）段形态的 K 手段：17 词 =
-/// `[16, MAGIC, hand_id, digest, n, binding, cm×9, total, ald]`（groth16 金
-/// 向量 v2 段 15 词换字面前缀 16 + cm×9 补位 1 词）。L1 终证腿
-/// （parse_final_output/verify_final_output）消费此形状。
+/// `[16, MAGIC, hand_id, digest, n, binding, cm×9, total, ald]`。groth16 金向量
+/// 段自 2026-10-12 起就是这一形状的真实手段（prove-batch K=4 手 0），既不用换
+/// 字面前缀也不用补位词。L1 终证腿（parse_final_output/verify_final_output）
+/// 消费此形状。
 fn batch_segments(k: u64) -> Vec<Felt252> {
-    let mut base: Vec<Felt252> =
+    let base: Vec<Felt252> =
         golden::GOLDEN_OUTPUT.iter().map(|h| felt_from_hex(h).unwrap()).collect();
-    assert_eq!(base.len(), 16, "groth16 金向量 wrap 段 16 词");
-    base[0] = Felt252::from(16u64); // 字面前缀：段长 16（Serde 复刻）
-    base.push(Felt252::from(0x5E47u64)); // cm×9 补位词
-    assert_eq!(base.len(), 17);
+    assert_eq!(base.len(), 17, "groth16 金向量段 = 批段 17 词");
+    assert_eq!(base[0], Felt252::from(16u64), "字面前缀 16（段长 16，Serde 复刻）");
+    assert_eq!(base[1], Felt252::from(0x5350324d5f4f4bu64), "[1] = MAGIC 'SP2M_OK'");
     let mut out = Vec::with_capacity(k as usize * 17);
     for i in 0..k {
         let mut seg = base.clone();

@@ -155,7 +155,9 @@ chain id `SN_SEPOLIA`。地址随 devnet 重启 + 重新部署而变化（当前
 
 ```
 VITE_DEV_ACCOUNT_ADDRESS=0x78662e7352d062084b0010068b99288486c2d8b914f6e2a55ce945f8792c8b1
-VITE_DEV_ACCOUNT_PRIVATE_KEY=0x0e1406455b7d66b1690803be066cbe5e
+VITE_DEV_ACCOUNT_PRIVATE_KEY=<devnet 预充值账户 #1 的私钥；本文件曾是公开仓库里的明文，
+                              2026-10-12 起改为占位符。devnet 资金无真实价值，但仍应
+                              视同泄露：历史 commit 里那份取不回来，别再复用这把账户>
 ```
 
 配置后 `swapTokens` 用该账户直签（provider 用 `BlockTag.PRE_CONFIRMED` 读

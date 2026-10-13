@@ -12,6 +12,10 @@ import { nativeCurrencySymbol } from '../../helpers/sessionCurrency';
 /**
  * 钱包胶囊：余额段（只读）+ Claim 段（打开领取弹窗），一颗胶囊两段式。
  * 替代旧的余额/领取两个散落 pill——统一高度/圆角/字号，颜色走 theme token。
+ *
+ * `showClaim=false` 时 Claim 段与其分隔线整块不渲染，胶囊退化为单段余额——
+ * 出金腿未上线（见 helpers/claimEntry.ts）就走这个形态，而不是渲染一个点了
+ * 没用的按钮。
  */
 
 interface WalletPillProps {
@@ -25,6 +29,8 @@ interface WalletPillProps {
   onClaim: () => void;
   /** 有可领奖励时亮绿点（可领状态查询后续接入，先留视觉位） */
   hasClaimable?: boolean;
+  /** Claim 段是否渲染（出金腿未上线时由 Navbar 传 false） */
+  showClaim?: boolean;
 }
 
 // 玻璃实验室：胶囊整体走 --pp-* 令牌（余额是数字读数，用中性墨色；
@@ -130,6 +136,7 @@ const WalletPill: React.FC<WalletPillProps> = ({
   claimTitle,
   onClaim,
   hasClaimable = false,
+  showClaim = true,
 }) => (
   <PillWrapper>
     <BalanceSegment title={balanceTitle} aria-label={balanceTitle}>
@@ -137,12 +144,16 @@ const WalletPill: React.FC<WalletPillProps> = ({
       <span>{balance ?? '—'}</span>
       <span className="pill-strk-suffix">{nativeCurrencySymbol()}</span>
     </BalanceSegment>
-    <Divider aria-hidden="true" />
-    <ClaimSegment type="button" onClick={onClaim} title={claimTitle} aria-label={claimTitle}>
-      <ClaimIcon />
-      <span>{claimLabel}</span>
-      {hasClaimable && <ClaimDot />}
-    </ClaimSegment>
+    {showClaim && (
+      <>
+        <Divider aria-hidden="true" />
+        <ClaimSegment type="button" onClick={onClaim} title={claimTitle} aria-label={claimTitle}>
+          <ClaimIcon />
+          <span>{claimLabel}</span>
+          {hasClaimable && <ClaimDot />}
+        </ClaimSegment>
+      </>
+    )}
   </PillWrapper>
 );
 

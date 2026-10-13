@@ -36,6 +36,10 @@ thiserror = { workspace = true }
 tokio = { workspace = true }
 # RPC 端点解析（发送面装配）。
 url = "2"
+# 出证超时后按**进程组**回收：`kill(-pgid, SIGKILL)`。prove-batch.sh 下面挂的
+# cargo → prove-hand 才是 GB 级内存的占用者，只杀直接子进程等于把它留在场上
+# （docs/PROVING_CAPACITY.md §7 第 5 条 / 缺口 #89）。
+libc = "0.2"
 
 [features]
 default = []

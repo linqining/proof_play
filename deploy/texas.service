@@ -1,14 +1,48 @@
 [Unit]
-Description=Secret Poker Texas Game Server (Starknet mainnet)
-After=network.target
+Description=ProofPlay Texas Game Server (Monad testnet; appchain + L1Bridge)
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=simple
+# 以专用系统用户跑，不用 root。理由不是"最佳实践"这种口号：这个进程会读到
+# 出金签名私钥（MONAD_PAYOUT_KEY_FILE，代码门要求 mode 与 0o077 全零，即
+# **组可读也拒**——所以钥匙必须归服务用户所有），root 跑就等于把钥匙权限门
+# 变成"root 自己管自己"。 provisioning（一次性）：
+#   useradd --system --home-dir /var/lib/proof-play --shell /usr/sbin/nologin proof-play
+#   install -d -o proof-play -g proof-play -m 750 /var/lib/proof-play/secrets
+#   install -o proof-play -g proof-play -m 600 <钥匙源文件> /var/lib/proof-play/secrets/monad_testnet_operator.key
+# StateDirectory=proof-play 会把 /var/lib/proof-play 的属主交给本服务用户；
+# WAL 目录（/var/lib/proof-play/appchain）由进程自己 create_dir_all（runtime.rs）。
+User=proof-play
+Group=proof-play
 WorkingDirectory=/opt/texas
 ExecStart=/opt/texas/texas
+# 环境变量全部走文件，不要往 unit 里塞值。2026-10-12 排查出的模板缺陷：
+# 这一版以前**根本没有 EnvironmentFile**，只有 Environment="RUST_LOG=info" ——
+# 也就是说同目录那份 env 从来没被 systemd 读过，服务会以"无 JWT_SECRET /
+# provider=mock"的形态起来（买入出金都不碰链），而界面照常用于演示，
+# 是最难发现的一类假绿灯。
+# 模板见同目录 texas-monad-testnet.env（真实文件放 /opt/texas/texas.env，
+# chmod 600，属主=本服务用户；私钥永远不进 env 文件，只写钥匙文件路径）。
+EnvironmentFile=/opt/texas/texas.env
+# 出金签名钥匙与 WAL 都不在 WorkingDirectory 下（两条都必须活过重启动）：
+#  - 钥匙：/var/lib/proof-play/secrets/monad_testnet_operator.key
+#    （mode 600、属主=proof-play；代码门是 `mode & 0o077 != 0` 即拒绝，
+#     **组可读也不行**，别用 chgrp 代替 chmod 600）
+#  - WAL：TEXAS_APPCHAIN_WAL_DIR=/var/lib/proof-play/appchain（默认值是
+#    /tmp/texas-appchain，重启即清 → note 账本与 payouts.jsonl 一起丢）
+StateDirectory=proof-play
 Restart=always
 RestartSec=5
-Environment="RUST_LOG=info"
+NoNewPrivileges=true
+# 服务私有 /tmp：多一个理由说明 WAL 目录不能留在默认的 /tmp/texas-appchain
+# （既重启即清，又跟别的进程隔离不开）。
+PrivateTmp=true
+# 出证线程要 64 MiB 栈（见 env 里 RUST_MIN_STACK 那段注释）——那是进程内
+# 自己 spawn 的线程，systemd 不给它额外限制即可；core dump 关掉是因为
+# 出证内存里可能有笔记/密钥形态数据，别落盘。
+LimitCORE=0
 
 [Install]
 WantedBy=multi-user.target

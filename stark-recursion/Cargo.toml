@@ -52,6 +52,13 @@ path = "src/bin/bench_recursion.rs"
 name = "batch-inputs"
 path = "src/bin/batch_inputs.rs"
 
+# 目标架构（1 批 → 1 STARK 批终证 → 1 常数尺寸 Groth16）的出证驱动。
+# 与 root_circuit 同侧收进对照基线 feature：默认构建/门禁不含 Groth16。
+[[bin]]
+name = "gen-sol-root"
+path = "src/bin/gen_sol_root.rs"
+required-features = ["groth16-baseline"]
+
 [lints.rust]
 # ark-ff MontConfig derive 内部引用 cfg(asm)（同 groth16-wrap 的处理）
 unexpected_cfgs = { level = "allow", check-cfg = ['cfg(asm)'] }

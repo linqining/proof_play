@@ -2,7 +2,7 @@ import { useNavigate } from 'react-router-dom'
 import * as S from './SecretPokerHomePage.styles'
 import {
   Lock, Users, Zap, Eye, Shuffle, ArrowRight,
-  Award, TrendingUp, Globe, Clock, Sparkles, CheckCircle2, Wallet, Gamepad2, FileText,
+  Award, TrendingUp, Globe, Clock, Sparkles, CheckCircle2, Wallet, Gamepad2,
 } from 'lucide-react'
 import { motion, useInView } from 'framer-motion'
 import { useRef, useState, useEffect, useCallback, useMemo } from 'react'
@@ -450,15 +450,6 @@ export default function SecretPokerHomePage() {
                   <Sparkles size={17} strokeWidth={1.6} />
                   {t('homepage_cta-btn')}
                 </S.BtnPrimary>
-                <S.BtnSecondary
-                  $lg
-                  onClick={() => navigate('/whitepaper')}
-                  whileHover={{ scale: 1.02 }}
-                  whileTap={{ scale: 0.98 }}
-                >
-                  <FileText size={16} strokeWidth={1.6} />
-                  {t('homepage_cta-btn-whitepaper')}
-                </S.BtnSecondary>
               </S.HeroActions>
             </S.CTAContent>
           </FadeIn>
@@ -492,13 +483,6 @@ export default function SecretPokerHomePage() {
                 whileTap={{ scale: 0.97 }}
               >
                 {t('homepage_footer-lobby')}
-              </S.FooterLink>
-              <S.FooterLink
-                onClick={() => navigate('/whitepaper')}
-                whileHover={{ y: -1 }}
-                whileTap={{ scale: 0.97 }}
-              >
-                {t('homepage_footer-whitepaper')}
               </S.FooterLink>
             </S.FooterLinks>
             <S.FooterTech>

@@ -123,6 +123,9 @@ async fn main() {
                 base_input: cfg.fold.base_input.clone(),
                 work_dir: cfg.fold.work_dir.clone(),
                 expected_program_hash: cfg.fold.expected_program_hash.clone(),
+                // 单次尝试的出证上限（TEXAS_POSTER_PROVE_TIMEOUT_SECS）：弹性机
+                // 被回收时这一条决定"丢一批压缩"还是"poster 永久挂住"。
+                timeout: std::time::Duration::from_secs(cfg.fold.prove_timeout_secs),
             });
             let mut driver = match batch_poster::PosterDriver::new(cfg, send, proofs) {
                 Ok(d) => d,

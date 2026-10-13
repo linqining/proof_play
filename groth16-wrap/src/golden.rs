@@ -1,22 +1,27 @@
 //! 金向量常量与解析函数 —— 由 `cargo run -p groth16-wrap --bin gen-sol` 生成。
 //!
-//! 金向量 = 固定种子 trusted setup + 真实形状 witness（settlement 公开段）的
-//! Groth16 证明；重跑 gen-sol 输出字节级一致。消费方：zchain contracts/monad
+//! 金向量 = 固定种子 trusted setup + 真实生产出证腿公开段的 Groth16 证明；
+//! 重跑 gen-sol 输出字节级一致。消费方：zchain contracts/monad
 //! 的 Groth16Verifier.sol / WrapGoldenVector.sol / WrapSettle.t.sol。
+//!
+//! 语料出处：proving-tool/prove-batch.sh K=4（2026-10-12）阶段 B 公开内存的
+//! 手 0 段 —— 九人桌迁移后的批程序段，非"形状相似的构造值"。
 //!
 //! trusted setup 口径：固定种子单方仪式（测试网口径；主网需 MPC ceremony）。
 
 use crate::felt::{felt_from_hex, felt_to_fr, felt_to_hex, fq_from_hex};
-use crate::wrap_circuit::{WrapStatement, WrapWitness};
+use crate::wrap_circuit::{WrapStatement, WrapWitness, HAND_BINDING_INDEX};
 
-/// 金向量语句 program_hash（主网钉扎的 settlement 电路哈希）。
-pub const GOLDEN_PROGRAM_HASH: &str = "0x744d16d382e7940b7b93c0a069ab0df04704c5b28d6476d23cca6c2370a7ad4";
-/// 金向量语句 hand_binding。
-pub const GOLDEN_HAND_BINDING: &str = "0x000000000000000000000000000000000000000000000000000000000000a6aa";
-/// 金向量语句 fact（= poseidon_hash_many(program_hash ‖ output)，宿主重算自证）。
-pub const GOLDEN_FACT: &str = "0x030675cf10171e01d672af7b19fcbd51c0e5f88bc8f5932186cc581e297c0ea5";
-/// 金向量见证：完整公开内存段（16 felts，长度前缀 15 + 15 felt 返回数组）。
-pub const GOLDEN_OUTPUT: [&str; 16] = ["0xf", "0x5350324d5f4f4b", "0x2a", "0x5364144191559f1422d70c68e974e5989e264e83fb0e794c23b60dcf03f6643", "0x3", "0xa6aa", "0x1995ebc947b50c02308072edc9387047e415b0519d6ff88920ed4eae2aa803e", "0x0", "0x0", "0x0", "0x0", "0x0", "0x0", "0x0", "0x429d069189e0000", "0x7655f9f71d5bbf3607ad0c2921cfa3b28d24cd6cdd4f5407059ba1293697a01"];
+/// 金向量语句 program_hash（批量终证腿程序 settlement_batch_private 的钉扎哈希，
+/// 与 fact-verify::PINNED_BATCH_PROGRAM_HASH 同值）。
+pub const GOLDEN_PROGRAM_HASH: &str = "0x03977925c8f46d896d04f4b76c18874e0f9a05a4c860f0de56236518e9faf74d";
+/// 金向量语句 hand_binding（= GOLDEN_OUTPUT[HAND_BINDING_INDEX]，真实手段槽位 5）。
+pub const GOLDEN_HAND_BINDING: &str = "0x0755d066e8c762fd3d4f6f45916c9bf1ce108acbfbc92c1d7cb575f83fad52a2";
+/// 金向量语句 fact（= poseidon_hash_many(program_hash ‖ output)，宿主重算自证；
+/// 与 prove-batch manifest 的手 0 fact 同值，见 wrap_circuit 模块测试）。
+pub const GOLDEN_FACT: &str = "0x0341290832453562fd7fc8366174dab03fa2489eb8ed6b930c3eca7bdc6b1d73";
+/// 金向量见证：完整公开内存段（17 felts，长度前缀 16 + 16 felt 返回数组）。
+pub const GOLDEN_OUTPUT: [&str; 17] = ["0x10", "0x5350324d5f4f4b", "0x1", "0x1767a0cc9816b84a36293d3aab49bd5c1b5a70cda2a29237190662311f1792f", "0x2", "0x755d066e8c762fd3d4f6f45916c9bf1ce108acbfbc92c1d7cb575f83fad52a2", "0x4336170113ca18179aa81122a40fbed44e5742d47324387fc31f023ff992557", "0x0", "0x0", "0x0", "0x0", "0x0", "0x0", "0x0", "0x0", "0xf4240", "0x6976faf52111d6942ddc5a1c8d99d78ebbe625993eb5db7a183638c74b1f94f"];
 
 /// VK alpha（G1, [x, y]）。
 pub const GOLDEN_VK_ALPHA_G1: [&str; 2] = ["0x229a9bba3e2ec298421ee522cbe43bf85c7a6520cff8040932df6fd00ec91299", "0x089b02f449d88577eb97bb1de2cd706d6bce159d305eeedc2f120fd59d627e87"];
@@ -27,14 +32,14 @@ pub const GOLDEN_VK_GAMMA_G2: [[&str; 2]; 2] = [["0x2a2df1e80152bbfd96b18e8f5340
 /// VK delta（G2，ark 顺序）。
 pub const GOLDEN_VK_DELTA_G2: [[&str; 2]; 2] = [["0x215f18a3fcb939e8da53b1f187c4b38efa235317188d10c9a125838ecb2b1d82", "0x19d65d0aac55a4e7ae9d7351fb909bb9de7a691756df9688f83e86e18f80f63b"], ["0x2b323d1aed273d1989498e5bf97154fe33368339f86992b3fd4408f393210df1", "0x17cc0c58b35060ee50d78791138f0a395fb438af9d4b586c86db2e95b64bcc43"]];
 /// VK IC（gamma_abc_g1，4 点 = 常量项 + 3 公开输入系数）。
-pub const GOLDEN_VK_IC_G1: [[&str; 2]; 4] = [["0x13ecf783140e207fdd5fb5a1455ca86b1de9463b4c8a737c5c5b99af440cd56d", "0x06105c964dc195610658c475971bcb967417ecedf5f2fc2c6d965732bdf8dc0f"], ["0x0b447623a87298eb1d1f48ce7643b925cf6a2e4c0400e96491d2a6402d43733b", "0x207f00ace3caf27b4d528f67ad41537219e754fd442a0642894e2bb8f2c201a1"], ["0x1d7a8ec437fee8e9f9148484e39a957e4dcaa3c6e330a1bc018d59a5d694e143", "0x03f40e99a742b63a70d7c1d3e6c17ecc28a59eb50c11d0943dea6831d90e5bf2"], ["0x24cd4581a7cfacd5b3ef39ddff559dc7f4ca7cb05cbfbfaeeece1b3fd7b9cf76", "0x00eb58ddf5ffea01caace38d7ffe7a916f526467903b94041fc6803302c189fe"]];
+pub const GOLDEN_VK_IC_G1: [[&str; 2]; 4] = [["0x26bd26148388e1ce8aa3b01af82681d7a7852c055586fba4f56061e35184bc81", "0x05504214f2c603502f2a22ee79a9f96c79cc2977578176c118ac12645bb9f30b"], ["0x21ff163864342ec8d86bb3975dee311c19159cb6ad80d8b0ca056a77a493ec96", "0x06f8178b2b05897a651e297f413baf66152a7f3b44a3924fd800e489b4bf2bd4"], ["0x2c4c9e8c6e4b9d9c7124b727e0b9d98c0233851652e4b1a797b220a0ca3d45ef", "0x1a00bba5907599b893be5d77d019d268488d6b064e96264b8883fa2185f838e4"], ["0x14be29072d50bf9553660978b815d84861af1caa72c287e1134901bd9dd3a91b", "0x2626411bf93262b590e8d27e29d7405c5743fed8439634e2d8fde70a76c7a2dd"]];
 
 /// 金向量证明 A（G1）。
-pub const GOLDEN_PROOF_A: [&str; 2] = ["0x0dedead646aab1f3544f12de9b27439dd711b480edef104cde6899c6c1358d3f", "0x16ed535890efc097a02baa78b7b1e13553f3a3a8b8fa426c993c8c7bae1215a9"];
+pub const GOLDEN_PROOF_A: [&str; 2] = ["0x2535917cca5efc65a960b3fc5541f6cac864eb951f89d6afb6642a8300c3b663", "0x01006a014baa3ef958b187721ed3936577981994a5006f0bb4fcc2fe1bdff4ec"];
 /// 金向量证明 B（G2，ark 顺序；EVM/calldata 顺序见 ProofJson::b_evm）。
-pub const GOLDEN_PROOF_B: [[&str; 2]; 2] = [["0x284dbbeb78c75406e04d0690d02f02037cfeccdfc7f826d992af9dd5385ef080", "0x284e2bd320301377e3d82e6f428ef6dc1fd686dc5d7037ae7e56d4c73edcdf22"], ["0x06fbb473489311b42ad78310b116b843a337c6a64e63230fd9d4a02c2d9c1b44", "0x1090e4e70edccdb8c46d720c5eac76b7394e2eeaefc0a2b69b5fc2272066c6ee"]];
+pub const GOLDEN_PROOF_B: [[&str; 2]; 2] = [["0x273bf78786710ac12653e233ad2be4c90ad14a6db95f8085cf367215ae99bc65", "0x0ee26bec91f006b2d0beedbb29b05b9a06ddfc7bb8206ad72d137fd360e60e9d"], ["0x20db004e08ef1a318486a0de1f047f5a6c09abfaa5554dd9cb632bde71aaf043", "0x1203a0fa3a270b5ac28d1c7b0216a82d09d8d2abd1b651b4d78dbf5814f965f1"]];
 /// 金向量证明 C（G1）。
-pub const GOLDEN_PROOF_C: [&str; 2] = ["0x1d40de7330c6358bee9381150fbec62fa72d485932d1aab657549423a351198e", "0x14b3c69d4883a0fa0989a8fb296737af073ce27285422cd834b73cd2ff1eeb2a"];
+pub const GOLDEN_PROOF_C: [&str; 2] = ["0x11c131f9573dd11558ffba7830efacaf97f7de3129ea485829b03c4667883939", "0x2ae5199b24d84df9c3bcd0f8325741e290c2aab71cdfdb81dddbcd822e4d95a8"];
 
 /// 金向量见证。
 ///
@@ -53,6 +58,10 @@ pub fn golden_statement() -> anyhow::Result<WrapStatement> {
     let program_hash = felt_from_hex(GOLDEN_PROGRAM_HASH)?;
     let witness = golden_witness()?;
     witness.validate().map_err(|e| anyhow::anyhow!("{e}"))?;
+    anyhow::ensure!(
+        felt_to_hex(&witness.output[HAND_BINDING_INDEX]) == GOLDEN_HAND_BINDING,
+        "GOLDEN_HAND_BINDING 常量与手段槽位 {HAND_BINDING_INDEX} 不符"
+    );
     let fact = witness.expected_fact(&program_hash);
     anyhow::ensure!(felt_to_hex(&fact) == GOLDEN_FACT, "GOLDEN_FACT 常量与重算不符");
     Ok(WrapStatement {

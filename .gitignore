@@ -33,6 +33,37 @@ texas/.env
 texas/.env.test
 texas/.env.dev.local
 
+# deploy/*.env 是**模板**（值一律占位符）。2026-10-12 泄露事故：这里以前一条规则
+# 都没有（git check-ignore 实测不忽略），带真实主网私钥 + JWT secret 的
+# deploy/texas-server.env 被普通 git add 收进公开仓库历史（commit 0440fc9）。
+# 现在默认忽略，只有下列模板逐条反选——新的环境文件不落进 git。
+# 反选一条的门槛：里面**只能有占位符**，且必须有门来兜——elastic-wrap.env 由
+# `deploy-config-lint.sh --elastic-only` 断言"不得出现任何密钥类变量名"
+# （*_PRIVATE_KEY/_KEY_FILE/_MNEMONIC/_SECRET/_SEED/_TOKEN），加上 secret_scan.sh 的 tree 扫。
+deploy/*.env
+!deploy/texas-server.env
+!deploy/texas-monad-testnet.env
+!deploy/batch-poster.env
+!deploy/elastic-wrap.env
+!deploy/proof-play.env
+!deploy/elastic-wrap.env
+!deploy/zchain-test-server.env
+
+# 私钥材料文件本身（同一事故的第二次命中）。operator-game-key.json 是嵌入式
+# 托管模型的牌局运营方私钥，`receipts.rs` 走 load-or-generate——不入库会在
+# 首次启动时自己重新生成，所以这里可以安全忽略。真实文件此前是 **tracked**
+# 状态（12 个：live + 10 个轮换备份，commit 0440fc9 / c25ff7a），里面是
+# 完整的 64 hex 私钥。WAL 目录里的 custody-secret / *-seed 同理：身份性
+# 秘密一旦进 git 历史就得整条历史清除，代价远高于现在多写四行。
+data/operator-game-key*.json
+texas/data/operator-game-key*.json
+*.bak.json
+**/custody-secret
+**/attestor-seed
+**/sequencer-seed
+*.key
+*.keystore
+
 # misc
 .DS_Store
 .zcode/

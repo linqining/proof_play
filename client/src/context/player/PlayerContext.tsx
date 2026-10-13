@@ -4,6 +4,7 @@ import init, { WasmClientPlayer } from '@linqining/client-wasm';
 import wasmUrl from '@linqining/client-wasm/client_wasm_bg.wasm?url';
 import authContext from '../auth/authContext';
 import { logger } from '../../helpers/logger';
+import { useContentContext } from '../content/contentContext';
 import { PlayerStorage, type PlayerKeyMode } from './playerStorage';
 
 const PlayerContext = createContext<PlayerContextType | undefined>(undefined);
@@ -39,6 +40,9 @@ function parsePkProof(proofVal: unknown): PkProofData {
 }
 
 const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  // PlayerProvider 挂在 ContentProvider 之内（见 context/Providers.tsx），
+  // 所以这里可以取翻译；错误串是要上屏给玩家看的，不能是中文硬编码。
+  const { getLocalizedString } = useContentContext();
   const { walletAddress } = useContext(authContext)!;
   const [playerKeys, setPlayerKeysState] = useState<WasmClientPlayer | null>(null);
   const [pkProof, setPkProof] = useState<PkProofData | null>(null);
@@ -252,13 +256,15 @@ const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
 
   /** 口令派生切换（B1.5）：同一口令在任何设备恢复同一 pk。 */
   const switchToPassphraseKey = useCallback((passphrase: string): { ok: boolean; error?: string } => {
-    if (!wasmReady) return { ok: false, error: 'wasm 未就绪' };
-    if (!passphrase || passphrase.length < 8) return { ok: false, error: '口令至少 8 个字符' };
+    if (!wasmReady) return { ok: false, error: getLocalizedString('game_pk_wasm-not-ready') };
+    if (!passphrase || passphrase.length < 8) {
+      return { ok: false, error: getLocalizedString('game_pk_passphrase-min') };
+    }
     const wasmAny = WasmClientPlayer as unknown as {
       new_with_passphrase?: (p: string) => WasmClientPlayer;
     };
     if (typeof wasmAny.new_with_passphrase !== 'function') {
-      return { ok: false, error: '当前 wasm 版本不支持口令派生' };
+      return { ok: false, error: getLocalizedString('game_pk_passphrase-unsupported') };
     }
     const keys = wasmAny.new_with_passphrase(passphrase);
     const proof = parsePkProof(keys.generate_pk_proof());
@@ -267,17 +273,17 @@ const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
     setKeyMode('passphrase');
     logger.log('[PlayerContext] switched to passphrase-derived key, pk:', keys.get_pk_hex().slice(0, 16) + '…');
     return { ok: true };
-  }, [wasmReady, setPlayerKeys]);
+  }, [wasmReady, setPlayerKeys, getLocalizedString]);
 
   /** 切回随机密钥（放弃口令可恢复性）。 */
   const switchToRandomKey = useCallback((): { ok: boolean; error?: string } => {
     const keys = generateRandomKeys();
-    if (!keys) return { ok: false, error: '无法生成随机密钥（wasm 未就绪）' };
+    if (!keys) return { ok: false, error: getLocalizedString('game_pk_random-failed') };
     const proof = parsePkProof(keys.generate_pk_proof());
     setPlayerKeys(keys, proof, PlayerStorage.getLastGameId() || '', PlayerStorage.getPlayerName() || '');
     setKeyMode(PlayerStorage.getKeyMode());
     return { ok: true };
-  }, [generateRandomKeys, setPlayerKeys]);
+  }, [generateRandomKeys, setPlayerKeys, getLocalizedString]);
 
   useEffect(() => {
     logger.log('[PlayerContext] Context updated:', {

@@ -1,6 +1,7 @@
 import React from 'react';
 import styled, { keyframes, css } from 'styled-components';
 import type { Card } from '../../types/game';
+import { useContentContext } from '../../context/content/contentContext';
 
 /**
  * 玻璃扑克牌（craft 组件）—— 移植自
@@ -229,6 +230,9 @@ const PokerCard: React.FC<PokerCardProps> = ({
   flip = false,
   className,
 }) => {
+  // hook 必须在 `if (!card)` 提前返回之前（与 ChipStack 同一纪律：提前返回
+  // 会让 hook 数量在渲染间变化，违反 hooks 规则）。
+  const { getLocalizedString } = useContentContext();
   const cw = width || (size === 'sm' ? '37px' : '44px');
 
   if (!card) {
@@ -239,7 +243,9 @@ const PokerCard: React.FC<PokerCardProps> = ({
         style={cardVars(cw)}
         role="img"
         aria-label={
-          sealedIndex != null ? `sealed card ${sealedIndex}` : '加密牌（未开牌）'
+          sealedIndex != null
+            ? `${getLocalizedString('game_a11y_sealed-card')} ${sealedIndex}`
+            : getLocalizedString('game_a11y_encrypted-card')
         }
       >
         <span className="seal" aria-hidden="true">

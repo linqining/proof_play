@@ -23,6 +23,7 @@ import {
 } from '@starknet-react/core';
 import { sepolia, mainnet } from '@starknet-react/chains';
 import { starknetConfig } from '../starknet/config';
+import PrivyProviderShell from '../components/auth/PrivyProviderShell';
 
 const queryClient = new QueryClient();
 
@@ -71,6 +72,7 @@ interface ProvidersProps {
 const Providers: React.FC<ProvidersProps> = ({ children }) => (
   <BrowserRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
     <QueryClientProvider client={queryClient}>
+      <PrivyProviderShell>
       <StarknetConfig
         chains={chains}
         provider={provider}
@@ -106,6 +108,7 @@ const Providers: React.FC<ProvidersProps> = ({ children }) => (
           </MotionConfig>
         </ThemeProvider>
       </StarknetConfig>
+      </PrivyProviderShell>
     </QueryClientProvider>
   </BrowserRouter>
 );

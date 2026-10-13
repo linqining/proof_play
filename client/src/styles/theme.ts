@@ -233,86 +233,85 @@ const up = (bp: number) => `@media (min-width: ${bp}px)`;
 const down = (bp: number) => `@media (max-width: ${bp - 1}px)`;
 
 // ============================================================================
-// 主题（stage 1 混合态）：
-//   · 令牌层（新）：board.json 方案 C「玻璃实验室」的牌桌令牌 ——
-//     Global.ts :root 的 --pp-* CSS 变量 + 下方 verification / fundsGold /
-//     monad / glass / iceBlue / leather 语义槽位。牌桌壳与工艺组件读这些。
-//   · legacy 槽位（旧·账簿）：primaryCta / surfaceGlass / radius 等仍保持
-//     paper 值，供大厅、首页等尚未迁移的界面继续消费；后续阶段再逐屏换值，
-//     避免 stage 1 把整站一起改色。
-//   · 字体例外：Sora/Inter 是全局排版令牌，两个栈一起换（不影响配色）。
+// 主题（stage 2 · 全站统一）：board.json 方案 C「玻璃实验室」。
+//   · 令牌层：Global.ts :root 的 --pp-* CSS 变量 + verification / fundsGold /
+//     monad / glass / iceBlue / leather 语义槽位（牌桌壳与工艺组件读这些）。
+//   · legacy 槽位：**2026-10-12 已一并换成新值**（用户口径：全站一次做完，
+//     不留两套）。primaryCta / surfaceGlass / radius / 背景与文字色等以前
+//     保持 paper 值的槽位，现在全部指向玻璃实验室色板，凡读主题色的共享组件
+//     （Button / Input / Text / ModalShell / 表单 / 排印）随之脱离账本风。
+//   · 字体：Sora 标题 / Inter 正文 + ui-monospace 数字位（board.json typography）。
 //
-// 映射原则：保持既有 Theme 接口形状（全部存量 styled-components 零改动编译），
-// 把牌桌稿/客户端稿的账簿令牌映射到语义槽位：
-//   primaryCta   紫 #4f46e5 → felt 翡翠 #0b6b45（一屏只允许一个实底）
-//   brandGradient → felt 实底（账簿无渐变）
-//   surfaceGlass → cd 纸白 #fffdf7（零玻璃拟态）
-//   radius 2rem  → 3px/6px 方角
-//   success/danger/warning/info → felt/bad/amb/play 四个语义色
-//   gold（筹码）→ real 托管金（--real 只用于托管/真实资产语义）
-// 零 webfont：system-ui 栈 + ui-monospace（tokens.json font.ui / font.mono）。
+// 映射原则（不变）：保持既有 Theme 接口形状 —— 全部存量 styled-components
+// 零改动即可编译，换色只动值：
+//   primaryCta   紫 #4f46e5 →（stage 1）felt 翡翠 →（stage 2）primary #3B82F6
+//   surfaceGlass 纸白 #fffdf7 → 半透玻璃 rgba(255,255,255,0.72)
+//   radius 方角 3px/6px      → board.json sm 4 / md 8 / lg 16 / xl 24 / pill full
+//   success → verification #18A66A（只用于"已验证/证明通过"语义，不作装饰）
+//   gold（筹码）→ fundsGold #C9A227（只用于托管/真实资产语义）
+//   背景/边框/文字 → neutral 50/100 + slate 200/300 + slate 900/700/500/400
 // ============================================================================
 const theme: Theme = {
   // Colors
   colors: {
-    // Primary Brand Colors（felt = 确认/主操作，唯一实底色）
-    primaryCta: '#0b6b45',
-    primaryCtaDarker: '#095a3a',
-    secondaryCta: '#15507f',
-    secondaryCtaDarker: '#10416a',
-    secondaryCtaDarkest: '#0b3352',
-    // Brand Purple → felt 语义（渐变槽位 = 实底；账簿零渐变）
-    brandPurple: '#0b6b45',
-    brandPurpleHover: '#0d7a4f',
-    brandPurpleLight: '#a8c8b6',
-    brandPurpleRgb: '11, 107, 69',
-    brandPurpleAlpha04: 'rgba(11, 107, 69, 0.04)',
-    brandPurpleAlpha10: 'rgba(11, 107, 69, 0.10)',
-    brandPurpleAlpha15: 'rgba(11, 107, 69, 0.15)',
-    brandGradient: '#0b6b45',
-    brandGradientHover: '#0d7a4f',
-    // Brand Indigo → play 进行中语义
-    brandIndigo: '#15507f',
-    brandIndigoRgb: '21, 80, 127',
-    brandIndigoAlpha06: 'rgba(21, 80, 127, 0.06)',
-    brandIndigoAlpha10: 'rgba(21, 80, 127, 0.10)',
-    brandIndigoAlpha12: 'rgba(21, 80, 127, 0.12)',
-    brandIndigoAlpha15: 'rgba(21, 80, 127, 0.15)',
-    brandIndigoAlpha20: 'rgba(21, 80, 127, 0.20)',
-    brandIndigoAlpha25: 'rgba(21, 80, 127, 0.25)',
-    brandIndigoAlpha35: 'rgba(21, 80, 127, 0.35)',
-    // Brand Blue → play
-    brandBlue: '#15507f',
-    brandBlueAlpha08: 'rgba(21, 80, 127, 0.08)',
-    brandBlueAlpha20: 'rgba(21, 80, 127, 0.20)',
-    // Backgrounds（pg / cd / cd-2）
-    darkBg: '#eae5d9',
-    lightBg: '#f5f2ea',
-    lightestBg: '#fffdf7',
-    // Font Colors（ink / ink-2 / ink-3）
-    fontColorLight: '#f5f2ea',
-    fontColorDark: '#14130f',
-    fontColorDarkLighter: '#4b4840',
-    mutedText: '#4b4840',
-    softText: '#5f5b50',
-    softerText: '#8a8578',
-    // Surfaces（纸白，零玻璃）
-    surfaceGlass: '#fffdf7',
-    surfaceMuted: 'rgba(248, 245, 236, 0.9)',
-    surfaceSubtle: 'rgba(248, 245, 236, 0.95)',
-    surfaceMutedPlain: '#f8f5ec',
-    surfaceMutedPlainRgb: '248, 245, 236',
-    // Borders（rl / rl-2）
-    borderSubtle: '#ddd6c6',
-    borderSubtleRgb: '221, 214, 198',
-    borderMuted: '#c3bba7',
-    borderMutedRgb: '195, 187, 167',
-    // Status Colors（felt / bad / amb / play 语义）
-    success: '#0b6b45',
-    successStrong: '#095a3a',
-    successAlpha06: 'rgba(11, 107, 69, 0.06)',
-    successAlpha12: '#e6efe8',
-    successAlpha20: 'rgba(11, 107, 69, 0.20)',
+    // Primary Brand Colors（board.json C 玻璃实验室：primary #3B82F6）
+    primaryCta: '#3B82F6',
+    primaryCtaDarker: '#1D4ED8',
+    secondaryCta: '#1E3A8A',
+    secondaryCtaDarker: '#172E6E',
+    secondaryCtaDarkest: '#101F4A',
+    // Brand Purple 槽位 = 主品牌蓝（新设计里品牌色只有蓝紫系，无紫红）
+    brandPurple: '#3B82F6',
+    brandPurpleHover: '#1D4ED8',
+    brandPurpleLight: '#93C5FD',
+    brandPurpleRgb: '59, 130, 246',
+    brandPurpleAlpha04: 'rgba(59, 130, 246, 0.04)',
+    brandPurpleAlpha10: 'rgba(59, 130, 246, 0.10)',
+    brandPurpleAlpha15: 'rgba(59, 130, 246, 0.15)',
+    brandGradient: '#3B82F6',
+    brandGradientHover: '#1D4ED8',
+    // Brand Indigo → 深蓝 ink 语义（primary_scale 900）
+    brandIndigo: '#1E3A8A',
+    brandIndigoRgb: '30, 58, 138',
+    brandIndigoAlpha06: 'rgba(30, 58, 138, 0.06)',
+    brandIndigoAlpha10: 'rgba(30, 58, 138, 0.10)',
+    brandIndigoAlpha12: 'rgba(30, 58, 138, 0.12)',
+    brandIndigoAlpha15: 'rgba(30, 58, 138, 0.15)',
+    brandIndigoAlpha20: 'rgba(30, 58, 138, 0.20)',
+    brandIndigoAlpha25: 'rgba(30, 58, 138, 0.25)',
+    brandIndigoAlpha35: 'rgba(30, 58, 138, 0.35)',
+    // Brand Blue → primary
+    brandBlue: '#3B82F6',
+    brandBlueAlpha08: 'rgba(59, 130, 246, 0.08)',
+    brandBlueAlpha20: 'rgba(59, 130, 246, 0.20)',
+    // Backgrounds（neutral 100 / 50 / 白）
+    darkBg: '#f1f5f9',
+    lightBg: '#f8fafc',
+    lightestBg: '#ffffff',
+    // Font Colors（neutral 900 / slate 700 / 500 / 400）
+    fontColorLight: '#f8fafc',
+    fontColorDark: '#0f172a',
+    fontColorDarkLighter: '#475569',
+    mutedText: '#475569',
+    softText: '#64748b',
+    softerText: '#94a3b8',
+    // Surfaces（玻璃面：半透白 + slate 雾面）
+    surfaceGlass: 'rgba(255, 255, 255, 0.72)',
+    surfaceMuted: 'rgba(241, 245, 249, 0.9)',
+    surfaceSubtle: 'rgba(248, 250, 252, 0.95)',
+    surfaceMutedPlain: '#f1f5f9',
+    surfaceMutedPlainRgb: '241, 245, 249',
+    // Borders（slate 200 / 300）
+    borderSubtle: '#e2e8f0',
+    borderSubtleRgb: '226, 232, 240',
+    borderMuted: '#cbd5e1',
+    borderMutedRgb: '203, 213, 225',
+    // Status Colors（verification 绿 = 唯一"通过"语义色）
+    success: '#18a66a',
+    successStrong: '#0e7a4e',
+    successAlpha06: 'rgba(24, 166, 106, 0.06)',
+    successAlpha12: '#e7f6ee',
+    successAlpha20: 'rgba(24, 166, 106, 0.20)',
     // ProofPlay 语义色（board.json C：验证绿 / 资金金 / Monad 紫 + 玻璃面）
     verification: '#18A66A',
     verificationStrong: '#0E7A4E',
@@ -327,38 +326,38 @@ const theme: Theme = {
     iceBlueWash: 'rgba(59, 130, 246, 0.10)',
     leather: '#334155',
     leatherDark: '#0F172A',
-    danger: '#a83226',
-    dangerStrong: '#8f2a20',
-    dangerLighter: '#c4473a',
-    dangerBase: '#a83226',
-    dangerAlpha06: 'rgba(168, 50, 38, 0.06)',
-    dangerAlpha95: 'rgba(168, 50, 38, 0.95)',
-    warning: '#825510',
-    warningDark: '#6b450d',
-    gold: '#7d5308',
-    goldDarker: '#6a4607',
-    goldChip: '#f6ebd4',
-    goldChipAlpha80: 'rgba(246, 235, 212, 0.8)',
-    info: '#15507f',
-    infoCyan: '#15507f',
-    // Other legacy（牌面纸卡）
-    playingCardBg: '#fffdf7',
-    playingCardBgLighter: '#fffdf7',
-    goldenColorDarker: '#6a4607',
-    goldenColor: '#7d5308',
-    dangerColorLighter: '#c4473a',
-    dangerColor: '#a83226',
-    // Pill（chip）→ 墨底等宽
-    pillDark: '#14130f',
-    pillDarkText: '#f5f2ea',
-    pillBorder: '#c3bba7',
-    pillBackgroundLight: '#4b4840',
+    danger: '#dc2626',
+    dangerStrong: '#b91c1c',
+    dangerLighter: '#ef4444',
+    dangerBase: '#dc2626',
+    dangerAlpha06: 'rgba(220, 38, 38, 0.06)',
+    dangerAlpha95: 'rgba(220, 38, 38, 0.95)',
+    warning: '#b45309',
+    warningDark: '#92400e',
+    gold: '#c9a227',
+    goldDarker: '#8a6d12',
+    goldChip: '#fdecc8',
+    goldChipAlpha80: 'rgba(253, 236, 200, 0.8)',
+    info: '#1d4ed8',
+    infoCyan: '#3b82f6',
+    // Other（牌面 = 白底 + 蓝纹，非纸黄）
+    playingCardBg: '#ffffff',
+    playingCardBgLighter: '#ffffff',
+    goldenColorDarker: '#8a6d12',
+    goldenColor: '#c9a227',
+    dangerColorLighter: '#ef4444',
+    dangerColor: '#dc2626',
+    // Pill（chip）→ slate 墨底等宽
+    pillDark: '#0f172a',
+    pillDarkText: '#f8fafc',
+    pillBorder: '#cbd5e1',
+    pillBackgroundLight: '#475569',
     // Disabled
-    disabled: 'rgba(20, 19, 15, 0.12)',
-    disabledText: '#8a8578',
-    // Tooltip（墨底白字反转）
-    tooltipBg: '#14130f',
-    tooltipText: '#f5f2ea',
+    disabled: 'rgba(15, 23, 42, 0.10)',
+    disabledText: '#94a3b8',
+    // Tooltip（slate 墨底白字反转）
+    tooltipBg: '#0f172a',
+    tooltipText: '#f8fafc',
   },
   // Fonts（令牌层：Sora 标题 / Inter 正文，board.json typography）
   // 槽位名沿用 legacy：fontFamilySerif = 标题/数字位（现指向 Sora），
@@ -378,16 +377,16 @@ const theme: Theme = {
     fontSizeH6: 'clamp(1rem, 2vmin + 0.7rem, 1.2rem)',
     fontSizeParagraph: '1.2rem',
   },
-  // Radius（账簿方角：3px / 6px；pill 保留给徽章胶囊）
+  // Radius（board.json：sm 4 / md 8 / lg 16 / xl 24 / full 9999）
   radius: {
-    pill: '2px',
-    xxl: '6px',
-    xl: '6px',
-    lg: '6px',
-    md: '3px',
-    sm: '3px',
-    xs: '2px',
-    xxs: '2px',
+    pill: '9999px',
+    xxl: '24px',
+    xl: '24px',
+    lg: '16px',
+    md: '8px',
+    sm: '8px',
+    xs: '4px',
+    xxs: '4px',
   },
   // Font size scale
   fontSize: {
@@ -447,11 +446,11 @@ const theme: Theme = {
       xl: down(1280),
     },
   },
-  // Other styles（零大圆角；阴影降到账簿级 1px 底线）
+  // Other styles（玻璃面：16px 主圆角 + 抬升阴影，不再是账簿 1px 底线）
   other: {
-    stdBorderRadius: '3px',
-    cardDropShadow: '0 1px 0 rgba(20, 19, 15, 0.04)',
-    navMenuDropShadow: '-6px 0 24px rgba(20, 19, 15, 0.06)',
+    stdBorderRadius: '16px',
+    cardDropShadow: '0 10px 30px rgba(15, 23, 42, 0.08)',
+    navMenuDropShadow: '-6px 0 24px rgba(15, 23, 42, 0.10)',
     navHeight: '5.5rem',
     safeAreaTop: 'env(safe-area-inset-top, 0px)',
     safeAreaBottom: 'env(safe-area-inset-bottom, 0px)',

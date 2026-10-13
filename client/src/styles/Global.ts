@@ -58,6 +58,23 @@ const GlobalStyles = createGlobalStyle`
     --pp-glass-strong: rgba(255, 255, 255, 0.88);
     --pp-glass-border: rgba(255, 255, 255, 0.65);
 
+    /* ── 浮层遮罩（scrim）：设计侧 dialog/sheet 用的是 bg-black/10 + blur(4px) ──
+       遮罩只负责"把浮层从页面里提出来"，不负责压暗整屏。以前这里写 0.45 的深纱，
+       于是 88% 的白玻璃面叠上去合成出 #F2F3F4 —— 用户报的"弹窗/侧边栏是灰底"
+       根因在遮罩，不在玻璃面本身（--pp-glass-strong 与设计 token 逐字相同）。
+       算法：页面 #F8FAFC → 深纱后 ≈(143,148,157) → 88% 白后 ≈(242,243,244) 灰；
+       换成 0.10 淡纱后页面 ≈(248,251,255) → 88% 白后 ≈(254,254,255) 偏冷白。 */
+    --pp-scrim: rgba(15, 23, 42, 0.10);
+    --pp-scrim-blur: 4px;
+    /* 深色舞台上的浮层专用（牌桌里的结算回执）：牌桌本体是暗色皮革+毛毡，
+       0.10 的淡纱不足以把白单据从台面里推出来，所以这一处保留深纱——
+       它是**有例外的**例外，写成 token 而不是散落的魔数，便于以后核对。 */
+    --pp-scrim-strong: rgba(15, 23, 42, 0.45);
+    /* 白面板叠在白页面上时，白色亮边会直接消失、浮层糊成一片；边界必须由冷灰
+       hairline + 阴影给（设计侧 dialog 的 ring-foreground/10、sheet 的 border
+       同一口径）。--pp-glass-border 保留给页面上的玻璃卡（叠在冰蓝画布上仍成立）。 */
+    --pp-glass-edge: rgba(15, 23, 42, 0.10);
+
     /* ── 字体（Sora 标题 / Inter 正文 / 等宽读数） ── */
     --pp-font-heading: 'Sora', 'Inter', -apple-system, 'PingFang SC', sans-serif;
     --pp-font-body: 'Inter', -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
@@ -139,7 +156,7 @@ const GlobalStyles = createGlobalStyle`
      background = rgb(255,253,247) 米白、页面上没有任何 aurora 层），而大厅与
      首页已经自己画了冷色玻璃底——于是全站最该像产品的那块屏，反而是唯一还带
      纸味的地方。由 Play.tsx 挂载时给 body 打 data-pp-canvas="cold"、卸载时摘掉，
-     不全局改 body：规则页/白皮书等旧页面仍按纸色对比度配色，强推冷底会把它们
+     不全局改 body：规则页等仍按纸色对比度配色的页面还在，强推冷底会把它们
      的文字对比一起弄坏。 */
   body[data-pp-canvas="cold"] {
     background:

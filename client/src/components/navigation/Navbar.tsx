@@ -14,8 +14,13 @@ import { useGlobalContext } from '../../context/global/globalContext';
 import { STRK_DECIMALS } from '../../starknet/config';
 import { nativeCurrencySymbol, withSessionCurrency } from '../../helpers/sessionCurrency';
 import { isMonadSession, monadGetBalance } from '../../starknet/monadWallet';
+import {
+  privyProviderPending,
+  subscribePrivyProvider,
+} from '../../starknet/privyMonad';
 import { getStrkBalance } from '../../starknet/starknetGameActions';
 import { logger } from '../../helpers/logger';
+import { CLAIM_ENTRY_ENABLED } from '../../helpers/claimEntry';
 import ClaimRewardsModal from '../modals/ClaimRewardsModal';
 import WalletPill from './WalletPill';
 import AccountMenu from './AccountMenu';
@@ -122,7 +127,16 @@ const Navbar: React.FC<NavbarProps> = ({
       setStrkBalance(BigInt(wei));
     } catch (err) {
       // 读不到就退回 null（胶囊显示「—」），绝不显示成 0 让用户以为钱没了。
-      logger.error('[Navbar] native balance fetch failed:', err);
+      //
+      // 但「Privy 会话还没把 provider 注册回来」不是读取失败，是首帧时序：
+      // Privy 恢复会话比这个 effect 慢，注册完成时 subscribePrivyProvider
+      // 会再叫一次 refreshBalance。这里报 error 只会在控制台刷出两条
+      // 永远"自愈"了的假警报（2026-10-12 实机就是这样）。
+      if (privyProviderPending()) {
+        logger.warn('[Navbar] Privy provider 尚未恢复，等注册事件重取余额');
+      } else {
+        logger.error('[Navbar] native balance fetch failed:', err);
+      }
       setStrkBalance(null);
     }
   }, [walletAddress, setStrkBalance]);
@@ -130,6 +144,11 @@ const Navbar: React.FC<NavbarProps> = ({
   useEffect(() => {
     refreshBalance();
   }, [refreshBalance]);
+
+  // Privy 的会话恢复比首帧慢：provider 注册到达时补取一次，胶囊才不会停在「—」。
+  useEffect(() => subscribePrivyProvider((p) => {
+    if (p) void refreshBalance();
+  }), [refreshBalance]);
 
   // 买入/出金都会改链上余额；回到前台补一次，免得胶囊停在旧值上骗人。
   useEffect(() => {
@@ -192,6 +211,7 @@ const Navbar: React.FC<NavbarProps> = ({
             claimLabel={getLocalizedString('navbar-claim_btn')}
             claimTitle={getLocalizedString('navbar-claim_tip')}
             hasClaimable={(chipsAmount ?? 0) > 0}
+            showClaim={CLAIM_ENTRY_ENABLED}
             onClaim={() => setShowClaim(true)}
           />
           {walletAddress && (

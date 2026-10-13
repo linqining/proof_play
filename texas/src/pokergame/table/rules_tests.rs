@@ -623,6 +623,7 @@ mod fold_win_and_splits {
         t.end_without_showdown();
         assert_eq!(t.local_seats.get(&2).unwrap().stack, 900 + 150, "winner takes the pot");
         assert_eq!(t.summary.rake_collected, 0, "no flop, no drop");
+        assert_eq!(t.summary.rake_collected_total, 0, "免抽手不得污染桌台累计");
         assert!(t.summary.hand_over);
         assert_eq!(t.round_state(), RoundState::Waiting);
         assert!(!t.summary.win_messages.is_empty());
