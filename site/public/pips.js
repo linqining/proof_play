@@ -29,7 +29,10 @@
     }
     return `<span class="pcard ${red ? 'red' : 'blk'}">${inner}</span>`;
   }
-  document.querySelectorAll('[data-cards]').forEach(el => {
-    el.innerHTML = el.dataset.cards.split(',').map(s => cardHTML(s.trim())).join('');
-  });
+  function renderCards(el, spec) {
+    el.innerHTML = spec.split(',').map((s) => cardHTML(s.trim())).join('');
+  }
+  document.querySelectorAll('[data-cards]').forEach((el) => renderCards(el, el.dataset.cards));
+  /* 动态页面（/play）使用：window.pips.renderCards(el, 'A♠,K♥') */
+  if (typeof window !== 'undefined') window.pips = { cardHTML, renderCards };
 })();

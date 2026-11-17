@@ -329,4 +329,9 @@ body[data-probe]::after { content: ''; }
 
 .mini-cards { display: flex; gap: 4px; }
 .mini-cards .pcard { width: 42px; height: 60px; border-radius: 5px; background: linear-gradient(150deg, #FFFFFF 55%, #F4F1E8 100%);
-
+  box-shadow: 0 2px 0 var(--ink-a14), 0 8px 14px var(--ink-a18), inset 0 1px 0 rgba(255,255,255,.95); }
+.mini-cards .pcard .idx b { font-size: 11px; } .mini-cards .pcard .idx .s { font-size: 9px; }
+.mini-cards .pcard .court { inset: 8px 5px; border-width: 1px; }
+.mini-cards .pcard .court b { font-size: 14px; } .mini-cards .pcard .court .cs { font-size: 8px; bottom: 4px; }
+.mini-cards .pcard .pipgrid { inset: 10px 7px; }
+.mini-cards .pcard .pip { font-size: 9px; } .mini-cards .pcard .pip.ace { font-size: 18px; }

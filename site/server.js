@@ -11,10 +11,12 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const { GameManager, START_STACK } = require('./game/driver');
 
 const PORT = Number(process.env.PORT || 8787);
 const ROOT = path.join(__dirname, 'public');
 const STARTED_AT = Date.now();
+const game = new GameManager(); // 常驻 9 人桌：seat 0 = 你，其余为模拟真人 bot
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -156,14 +158,58 @@ function api(req, res, pathname) {
     });
   }
 
+  /* ---------------- playable table（不上链，真实德州流程） ---------------- */
+
+  if (req.method === 'GET' && pathname === '/api/game/state') {
+    return json(res, 200, game.stateView());
+  }
+
+  if (req.method === 'POST' && pathname === '/api/game/action') {
+    return readBody(req, (body) => {
+      if (body.__bad) return json(res, 400, { error: 'bad_json' });
+      try {
+        const { action, to } = body;
+        if (!['fold', 'check', 'call', 'raise'].includes(action)) {
+          return json(res, 400, { error: 'bad_action', message: 'action must be fold|check|call|raise' });
+        }
+        const result = game.humanAct(action, typeof to === 'number' ? to : undefined);
+        return json(res, 200, result);
+      } catch (err) {
+        return json(res, err && err.code ? 400 : 500, { error: err.code || 'internal', message: err.message });
+      }
+    });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/game/reset') {
+    game.reset();
+    return json(res, 200, { ok: true, startStack: START_STACK, state: game.stateView() });
+  }
+
   return json(res, 404, { error: 'unknown_endpoint', path: pathname });
+}
+
+/** 读取并解析 JSON body（上限 16KB；解析失败给 {__bad:true}，只回调一次） */
+function readBody(req, cb) {
+  let data = '';
+  let over = false;
+  req.on('data', (chunk) => {
+    data += chunk;
+    if (data.length > 16384) { over = true; req.destroy(); }
+  });
+  req.on('end', () => {
+    if (over) return;
+    if (!data) return cb({});
+    let parsed;
+    try { parsed = JSON.parse(data); } catch (_) { parsed = { __bad: true }; }
+    cb(parsed);
+  });
 }
 
 /* ------------------------------------------------------------------ */
 /* static                                                              */
 /* ------------------------------------------------------------------ */
 
-const PAGES = new Set(['/', '/index', '/games', '/fairness', '/protocol']);
+const PAGES = new Set(['/', '/index', '/games', '/fairness', '/protocol', '/play']);
 
 function safePath(pathname) {
   const decoded = decodeURIComponent(pathname.split('?')[0]);
@@ -217,12 +263,24 @@ function serveStatic(req, res, pathname) {
 /* ------------------------------------------------------------------ */
 
 const server = http.createServer((req, res) => {
-  const { pathname } = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-  if (pathname.startsWith('/api/')) return api(req, res, pathname);
-  return serveStatic(req, res, pathname);
+  try {
+    const { pathname } = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    if (pathname.startsWith('/api/')) return api(req, res, pathname);
+    return serveStatic(req, res, pathname);
+  } catch (err) {
+    console.error('request failed:', err);
+    if (!res.headersSent) {
+      res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: 'internal', message: err.message }) + '\n');
+    } else {
+      res.end();
+    }
+  }
 });
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`ProofPlay site → http://127.0.0.1:${PORT}`);
+  console.log('Pages: / · /games · /fairness · /protocol · /play');
   console.log('API: /api/health · /api/tables · /api/proofs/recent · /api/hand/4821 · POST /api/verify/4821');
+  console.log('Game: GET /api/game/state · POST /api/game/action · POST /api/game/reset');
 });
