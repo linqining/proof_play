@@ -2,6 +2,12 @@
 /**
  * Texas Hold'em engine — no-limit, synchronous, zero dependencies.
  *
+ * ⚠️ DEMO PROTOTYPE — 不是生产规则真源。
+ * 生产后端是 `texas/`（Rust：socket.io 协议 + pokergame + VM 裁决 + 证明/结算），
+ * 下注/边池/牌力语义以 Rust 侧为唯一真源；本模块只为营销站 /play 提供可玩的
+ * 自包含演示桌（不上链、明牌）。两处实现需要人工保持语义一致，
+ * 长期方向：/play 对接 texas dev 模式后删除本模块。
+ *
  * 纯逻辑模块：不发牌定时、不做 AI、不发 HTTP —— 由 driver（游戏循环）与测试驱动。
  * 一副 52 张牌；支持 2-9 人；边池、最小加注、短 all-in 不重开行动（标准规则）。
  */

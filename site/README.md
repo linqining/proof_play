@@ -44,6 +44,10 @@ node server.js          # → http://127.0.0.1:8787
 
 ## 德州引擎（`site/game/`）
 
+> ⚠️ **demo prototype**：规则真源在 `texas/`（Rust：pokergame + VM 裁决 + 证明/结算）。
+> 本 JS 引擎只是营销站演示桌的语义镜像（有 111k 断言测试防明显漂移），
+> 长期方向是 `/play` 对接 texas dev 模式后移除本模块。
+
 | 文件 | 职责 |
 |---|---|
 | `engine.js` | 纯规则引擎（同步、零依赖）：52 张牌、牌力评估（5/6/7 张 best-5，含 wheel）、下注轮（min-raise、短 all-in 不重开行动、BB option、heads-up 盲注位）、边池（死钱/uncalled 退回）、摊牌分池 |
