@@ -24,6 +24,7 @@
 | `starknet-txmgr/` | Starknet 交易管理器（**待替换**为 EVM txmgr，batch-poster 目前依赖它编译） |
 | `third_party/` | vendored 依赖：stwo（patched）、flock、proving、cairo corelib —— 编译必需 |
 | `docs/` | 品牌资产（`docs/brand/`）、设计文档、运维文档；`docs/legacy/` 为迁移前 README |
+| `site/` | 营销站实现（Vivid Proof 设计系统）：4 页面 + 零依赖 Node 服务与演示 API，`cd site && node server.js` → :8787 |
 
 ## 本地跑起来（无链 dev 模式）
 
@@ -36,6 +37,15 @@ cd client && pnpm install && pnpm dev   # vite，/api 与 /socket.io 代理到 1
 ```
 
 需要 Starknet devnet + 合约部署的完整联调链路见 `scripts/dev.sh`（迁移自原仓库，Monad 适配进行中）。
+
+### 营销站（Vivid Proof）
+
+```bash
+cd site && node server.js   # http://127.0.0.1:8787（零依赖，无需 install）
+```
+
+页面：`/` · `/games`（live tables 轮询）· `/fairness`（站内验证流程）· `/protocol`。
+详见 [site/README.md](site/README.md)；设计源在 `design/proposals/material-expressive/`。
 
 ### Monad 买入（L1Bridge）与本地全链路
 

@@ -1,0 +1,42 @@
+/* ProofPlay site — app states (loading / live feed / verify console) */
+
+/* <button class="btn"> 复位 */
+button.btn {
+  appearance: none;
+  -webkit-appearance: none;
+  text-align: center;
+  font-family: inherit;
+}
+button.btn[disabled] {
+  opacity: .65;
+  cursor: progress;
+}
+
+/* 证明跑马灯（JS 注入后保持无缝） */
+.rail-track.is-live { animation-duration: 46s; }
+
+/* live tables：新数据进入 */
+.trow.is-new { animation: pp-plate-in var(--dur-slow) var(--ease-soft) both; }
+
+/* 表格 feed 提示（降级文案） */
+.feed-note { margin-top: 10px; color: var(--ink-faint); }
+
+/* 验证 console 日志 */
+.console .log .line { white-space: pre-wrap; }
+.log .line.cmd { color: rgba(255,255,255,.45); }
+.log .line.muted { color: rgba(255,255,255,.5); }
+.log .line.okc { color: #3ED598; }
+.log .line.err { color: #FF9A8D; }
+
+/* 印章首次点亮 */
+.console .seal.is-fresh { animation: pp-seal-in var(--dur-base) var(--ease-out) both; }
+
+/* 手机端点击热区 */
+@media (max-width: 640px) {
+  button.btn { padding-top: 14px; padding-bottom: 14px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trow.is-new,
+  .console .seal.is-fresh { animation: none; }
+}
