@@ -75,6 +75,8 @@
   function updateSeat(s) {
     const el = seatEls.get(s.seat) || buildSeat(s.seat);
     const r = el.root;
+    if (s.name === 'empty') { r.style.display = 'none'; return; }
+    r.style.display = '';
 
     const showCards = s.cards && !s.folded;
     const revealed = showCards && s.cards[0] !== 'back';
@@ -259,17 +261,46 @@
     } else {
       btnFold.disabled = true; btnCall.disabled = true; btnRaise.disabled = true;
       raiseGrp.style.display = 'none';
-      setNote(waitNoteText());
+      if (mode === 'real' && state && !state.seated && state.available) {
+        // 真桌未入座：给「Take a seat」CTA
+        sitBtn.textContent = `Take a seat · ${fmt(state.minBuyIn || 1000)} chips`;
+        const grp = document.querySelector('.abar .act-grp');
+        if (grp && !sitBtn.isConnected) grp.prepend(sitBtn);
+        setNote(`Live table ${state.tableName ? '“' + esc(state.tableName) + '”' : ''} — mental-poker protocol · blinds ${state.smallBlind ?? '?'}/${state.bigBlind ?? '?'}`);
+      } else {
+        sitBtn.remove();
+        setNote(waitNoteText());
+      }
     }
   }
 
   function minStack() {
-    const you = state && state.seats && state.seats[0];
+    if (!state) return Infinity;
+    if (state.you && state.you.seat != null) {
+      const me = state.seats[state.you.seat];
+      return me ? me.stack : Infinity;
+    }
+    const you = state.seats && state.seats[0];
     return you ? you.stack : Infinity;
   }
 
   function waitNoteText() {
     if (!state) return 'Connecting…';
+    if (mode === 'real') {
+      if (state.status === 'done') {
+        const w = state.result && state.result.winners;
+        if (w && w.some((x) => x.seat === (state.you && state.you.seat))) return '<b>You won the pot</b> — next hand soon…';
+        return 'Showdown — next hand soon…';
+      }
+      if (state.status === 'idle') return state.seated ? 'Waiting for the next hand…' : 'Waiting for a seat…';
+      if (state.you && state.you.folded) return 'You folded this hand — waiting for the table…';
+      if (state.status === 'streetDone') return 'Collecting bets — dealing next street…';
+      if (state.current != null) {
+        const n = state.current === (state.you && state.you.seat) ? 'you' : (state.seats[state.current] && state.seats[state.current].name) || '…';
+        return n === 'you' ? '' : `Waiting for <b>${esc(n)}</b>…`;
+      }
+      return 'Waiting…';
+    }
     if (state.status === 'idle' || !state.handNo) return `Next hand in ${Math.ceil(state.nextHandIn / 1000)}s…`;
     if (state.status === 'done') {
       if (state.result && state.result.winners.some((w) => w.seat === 0)) return '<b>You won the pot</b> — next hand soon…';
@@ -320,6 +351,7 @@
   /* ---------- render all ---------- */
   function renderAll() {
     if (!state) return;
+    setModeBadge(mode === 'real');
     $('chip-hand').textContent = state.handNo ? '#' + state.handNo : '—';
     const newHand = state.handNo !== lastHandNo;
     renderBoard(state.board);
@@ -351,12 +383,45 @@
   }
 
   /* ---------- polling ---------- */
+  /* ---------- polling（真桌优先，texas 不可达时回退演示桌） ---------- */
+  let mode = 'real'; // 'real' | 'demo'
+
+  async function fetchState() {
+    if (mode === 'real') {
+      try {
+        const res = await fetch('/api/realtable/state', { cache: 'no-store' });
+        const s = await res.json();
+        if (s.available) return s;
+        mode = 'demo';
+        setModeBadge(false);
+      } catch (_) { /* fall through to demo */ }
+    }
+    const res = await fetch('/api/game/state', { cache: 'no-store' });
+    return res.json();
+  }
+
+  function setModeBadge(real) {
+    const b = $('mode-badge');
+    if (!b) return;
+    b.textContent = real ? 'REAL · texas' : 'DEMO';
+    b.classList.toggle('is-demo', !real);
+    if (real) {
+      $('tbl-name').textContent = state.tableName || 'Table 1';
+      $('tbl-meta').textContent = `NO-LIMIT HOLD’EM · MENTAL-POKER · ${state.seats.filter((s) => s.name !== 'empty').length}-HANDED · PLAY CHIPS · DEV`;
+      $('chip-blinds').textContent = `${state.smallBlind ?? 10} / ${state.bigBlind ?? 20}`;
+    } else {
+      $('tbl-name').textContent = 'Emerald Table 7';
+      $('tbl-meta').textContent = 'NO-LIMIT HOLD’EM · BLINDS 10/20 · 9-MAX · PLAY CHIPS · NO CHAIN';
+      $('chip-blinds').textContent = '10 / 20';
+    }
+  }
+
   async function poll() {
     try {
-      const res = await fetch('/api/game/state', { cache: 'no-store' });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const next = await res.json();
+      const next = await fetchState();
+      const first = mode === 'real' && state === null;
       state = next;
+      if (first || state.mode !== 'real') setModeBadge(mode === 'real');
       if (next.v !== lastV) renderAll();
     } catch (err) {
       console.error('[play] poll/render failed:', err);
@@ -368,10 +433,12 @@
   async function send(action, to) {
     [btnFold, btnCall, btnRaise].forEach((b) => { b.disabled = true; });
     try {
-      const res = await fetch('/api/game/action', {
+      const url = mode === 'real' ? '/api/realtable/action' : '/api/game/action';
+      const body = mode === 'real' ? { action, amount: to } : { action, to };
+      const res = await fetch(url, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ action, to }),
+        body: JSON.stringify(body),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -382,6 +449,23 @@
     }
     await poll();
   }
+
+  /* ---------- 入座（真桌未坐时） ---------- */
+  async function sitDown() {
+    setNote('Taking a seat…');
+    try {
+      await fetch('/api/realtable/sit', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ amount: state && state.minBuyIn }),
+      });
+    } catch (_) { /* 下一次轮询会反映座位状态 */ }
+    await poll();
+  }
+  const sitBtn = document.createElement('button');
+  sitBtn.className = 'sit-cta';
+  sitBtn.type = 'button';
+  sitBtn.addEventListener('click', sitDown);
 
   btnFold.addEventListener('click', () => send('fold'));
   btnCall.addEventListener('click', () => send(legalNow && legalNow.canCheck ? 'check' : 'call'));

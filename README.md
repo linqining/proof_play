@@ -24,7 +24,7 @@
 | `starknet-txmgr/` | Starknet 交易管理器（**待替换**为 EVM txmgr，batch-poster 目前依赖它编译） |
 | `third_party/` | vendored 依赖：stwo（patched）、flock、proving、cairo corelib —— 编译必需 |
 | `docs/` | 品牌资产（`docs/brand/`）、设计文档、运维文档；`docs/legacy/` 为迁移前 README |
-| `site/` | 营销站实现（Vivid Proof 设计系统）：4 页面 + 零依赖 Node 服务与演示 API，`cd site && node server.js` → :8787 |
+| `site/` | 营销站 + 真桌前端（Vivid Proof）：`/play` 经 wasm 玩家 agent 接 texas dev 真桌（texas 需先启动；不可达时回退本地演示桌），`cd site && node server.js` → :8787 |
 
 ## 本地跑起来（无链 dev 模式）
 

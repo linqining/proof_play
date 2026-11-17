@@ -203,6 +203,14 @@ body.play { background: var(--paper); }
 .logline .ll b { color: var(--ink); font-weight: 600; }
 .logline .ll.hl { color: var(--violet-deep); }
 
+.mode-badge { background: var(--verification-container); border-color: rgba(18,183,106,.4); }
+.mode-badge.is-demo { background: var(--tangerine-container); border-color: rgba(228,80,31,.35); }
+.mode-badge b { font-variant-numeric: tabular-nums; }
+.sit-cta { display: inline-flex; align-items: center; gap: 10px; font: 600 14px/1 var(--font-body);
+  background: var(--violet); color: #fff; border: none; border-radius: var(--r-pill);
+  padding: 14px 24px; cursor: pointer; box-shadow: 0 10px 26px rgba(91,72,245,.4); }
+.sit-cta:hover { background: var(--violet-deep); }
+
 /* ---------- small screens ---------- */
 @media (max-width: 900px) {
   .play-root { padding: 0 10px 24px; }

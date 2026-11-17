@@ -12,11 +12,55 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { GameManager, START_STACK } = require('./game/driver');
+const { TexasAgent } = require('./game/texas-agent');
 
 const PORT = Number(process.env.PORT || 8787);
 const ROOT = path.join(__dirname, 'public');
 const STARTED_AT = Date.now();
-const game = new GameManager(); // 常驻 9 人桌：seat 0 = 你，其余为模拟真人 bot
+const game = new GameManager(); // 演示桌（texas 不可达时的回退）
+const realtable = { agent: null, booted: false, error: null }; // 真桌（texas dev 模式）
+
+// 真桌 agent 的后台任务（重连/补坐）不允许打崩站点进程：记日志继续
+process.on('unhandledRejection', (reason) => {
+  console.error('[realtable] unhandled rejection:', reason && reason.message ? reason.message : reason);
+});
+
+/** 真桌 agent 自举（可重试）：登录 → faucet → 连接 → 入座（min buy-in）→ 注 2 bot */
+let realtableBooting = false;
+async function bootRealTable() {
+  if (realtableBooting || realtable.booted) return;
+  realtableBooting = true;
+  try {
+    const agent = new TexasAgent({ url: process.env.TEXAS_URL || 'http://127.0.0.1:9001' });
+    realtable.agent = agent;
+    if (!(await agent.init())) { realtable.error = 'wasm unavailable'; return; }
+    if (!(await agent.login())) { realtable.error = 'login failed'; return; }
+    await agent.faucet();
+    agent.connect();
+    realtable.booted = true;
+    realtable.error = null;
+    // 等第一份桌快照 → 自动入座 + 补 bot（让 /play 打开即可玩）
+    for (let i = 0; i < 20 && !agent.table; i++) await new Promise((r) => setTimeout(r, 500));
+    if (!agent.table) { realtable.error = 'no table snapshot'; return; }
+    if (!agent.seated) {
+      const taken = new Set(Object.values(agent.table.seats || {}).filter((s) => s.player).map((s) => s.id));
+      let seat = 1;
+      while (taken.has(seat) && seat < 9) seat++;
+      const minBuy = agent.table.minBuyIn || agent.table.bigBlind * 10 || 1000;
+      const sit = await agent.sit(seat, minBuy);
+      agent.pushLog(`sit down: ${sit.msg}`);
+      await new Promise((r) => setTimeout(r, 1500));
+      const snap = agent.snapshot();
+      const seated = snap.seats.filter((s) => s.name !== 'empty').length;
+      if (seated < 3) await agent.addBots(2);
+    }
+  } catch (err) {
+    realtable.error = err.message;
+    console.error('[realtable] boot failed:', err.message);
+  } finally {
+    realtableBooting = false;
+  }
+}
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -164,6 +208,57 @@ function api(req, res, pathname) {
     return json(res, 200, game.stateView());
   }
 
+  /* ---------------- 真桌（texas dev 模式，mental-poker 协议） ---------------- */
+
+  if (req.method === 'GET' && pathname === '/api/realtable/state') {
+    const a = realtable.agent;
+    if (!a || !realtable.booted) {
+      return json(res, 200, { mode: 'real', available: false, error: realtable.error || 'not booted' });
+    }
+    const snap = a.snapshot();
+    snap.available = true;
+    return json(res, 200, snap);
+  }
+
+  if (req.method === 'POST' && pathname === '/api/realtable/action') {
+    const a = realtable.agent;
+    if (!a || !realtable.booted) return json(res, 503, { error: 'realtable_offline' });
+    return readBody(req, (body) => {
+      if (body.__bad) return json(res, 400, { error: 'bad_json' });
+      const { action, to, amount } = body;
+      if (!['fold', 'check', 'call', 'raise'].includes(action)) {
+        return json(res, 400, { error: 'bad_action', message: 'action must be fold|check|call|raise' });
+      }
+      const amt = typeof amount === 'number' ? amount : (typeof to === 'number' ? to : 0);
+      const r = a.act(action, amt);
+      return r.ok ? json(res, 200, r) : json(res, 400, r);
+    });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/realtable/sit') {
+    const a = realtable.agent;
+    if (!a || !realtable.booted) return json(res, 503, { error: 'realtable_offline' });
+    return readBody(req, async (body) => {
+      if (body.__bad) return json(res, 400, { error: 'bad_json' });
+      const taken = new Set(Object.values((a.table && a.table.seats) || {}).filter((s) => s.player).map((s) => s.id));
+      let seat = Number(body.seatId);
+      if (!seat || taken.has(seat)) { seat = 1; while (taken.has(seat) && seat < 9) seat++; }
+      const amount = Number(body.amount) || (a.table && a.table.minBuyIn) || 1000;
+      const r = await a.sit(seat, amount);
+      return r.ok ? json(res, 200, { ...r, seat, amount }) : json(res, 400, r);
+    });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/realtable/bots') {
+    const a = realtable.agent;
+    if (!a || !realtable.booted) return json(res, 503, { error: 'realtable_offline' });
+    return readBody(req, async (body) => {
+      const count = Number(body.count) || 2;
+      const added = await a.addBots(count);
+      return json(res, 200, { added });
+    });
+  }
+
   if (req.method === 'POST' && pathname === '/api/game/action') {
     return readBody(req, (body) => {
       if (body.__bad) return json(res, 400, { error: 'bad_json' });
@@ -282,5 +377,9 @@ server.listen(PORT, '127.0.0.1', () => {
   console.log(`ProofPlay site → http://127.0.0.1:${PORT}`);
   console.log('Pages: / · /games · /fairness · /protocol · /play');
   console.log('API: /api/health · /api/tables · /api/proofs/recent · /api/hand/4821 · POST /api/verify/4821');
-  console.log('Game: GET /api/game/state · POST /api/game/action · POST /api/game/reset');
+  console.log('Game: GET /api/game/state · POST /api/game/action · POST /api/game/reset (demo fallback)');
+  console.log('Real: GET /api/realtable/state · POST /api/realtable/action|sit|bots (texas dev)');
+  bootRealTable().catch(() => {});
+  // texas 暂时不可达时自愈：每 15s 重试一次自举（socket 重连由 agent 自理）
+  setInterval(() => { if (!realtable.booted) bootRealTable().catch(() => {}); }, 15000);
 });
