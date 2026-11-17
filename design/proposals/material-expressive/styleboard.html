@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ProofPlay · Vivid Proof — styleboard v2</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="motion.css">
+<style>
+body { background: var(--paper-dim); }
+.sb-head { padding: 56px 0 8px; display: flex; flex-direction: column; gap: 14px; }
+.sb-sec { background: #fff; border: 1.5px solid var(--line); border-radius: 28px 28px 28px var(--r-accent); box-shadow: var(--shadow-1); padding: 40px; margin-top: 32px; }
+.sb-label { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 28px;
+  font: 500 12px/1 var(--font-mono); letter-spacing: .18em; text-transform: uppercase; color: var(--ink-a45); }
+.sb-label b { font: 700 13px/1 var(--font-display); letter-spacing: 0; text-transform: none; color: var(--ink); }
+
+.sw-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 18px; }
+.sw { border-radius: 18px 18px 18px var(--r-accent); overflow: hidden; border: 1px solid var(--line); background: #fff; }
+.sw .chipc { display: block; height: 84px; }
+.sw .meta { padding: 12px 14px; }
+.sw .meta b { display: block; font: 700 14px/1.2 var(--font-display); }
+.sw .meta span { font: 400 11.5px/1.5 var(--font-mono); color: var(--ink-a45); }
+.sw .meta em { display: block; font: 400 12px/1.45 var(--font-body); color: var(--ink-soft); font-style: normal; margin-top: 6px; }
+.sw-grid + .sw-grid { margin-top: 18px; }
+.alpha-strip { display: flex; border-radius: 12px 12px 12px var(--r-accent); overflow: hidden; border: 1px solid var(--line); margin-top: 18px; }
+.alpha-strip i { flex: 1; height: 46px; background: var(--ink); }
+.alpha-strip i:nth-child(1) { opacity: .05 } .alpha-strip i:nth-child(2) { opacity: .1 }
+.alpha-strip i:nth-child(3) { opacity: .14 } .alpha-strip i:nth-child(4) { opacity: .18 }
+.alpha-strip i:nth-child(5) { opacity: .25 } .alpha-strip i:nth-child(6) { opacity: .30 }
+.alpha-strip i:nth-child(7) { opacity: .45 } .alpha-strip i:nth-child(8) { opacity: .55 }
+.alpha-strip i:nth-child(9) { opacity: .65 } .alpha-strip i:nth-child(10) { opacity: .80 }
+.alpha-note { font: 400 12px/1.6 var(--font-mono); color: var(--ink-a45); margin-top: 8px; }
+.sw-note { margin-top: 18px; font: 400 13px/1.6 var(--font-body); color: var(--ink-soft); }
+.sw-note b { color: var(--ink); }
+
+.type-row { display: flex; align-items: baseline; gap: 28px; padding: 18px 0; border-bottom: 1px solid var(--line); }
+.type-row:last-child { border-bottom: none; }
+.type-row .spec { width: 200px; flex: none; font: 400 11.5px/1.6 var(--font-mono); color: var(--ink-a45); }
+
+.shape-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 18px; }
+.shape-demo { height: 110px; background: var(--violet-container); display: grid; place-items: center; font: 400 11px/1.5 var(--font-mono); color: var(--violet-deep); text-align: center; }
+.shadow-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; margin-top: 18px; }
+.shadow-demo { height: 84px; border-radius: 16px 16px 16px var(--r-accent); background: #fff; display: grid; place-items: center; font: 400 11px/1.4 var(--font-mono); color: var(--ink-a55); }
+.rowflex { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+.sb-sub { font: 700 16px/1 var(--font-display); margin: 30px 0 14px; color: var(--ink); }
+.rowflex .act { position: static; }
+.card-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+.mini-card { border-radius: 28px 28px 28px var(--r-accent); padding: 26px; min-height: 150px; }
+.mini-card h3 { font: 700 19px/1.2 var(--font-display); margin: 0 0 8px; }
+.mini-card p { font: 400 13.5px/1.55 var(--font-body); }
+.mini-card.dark { background: var(--ink); color: #fff; }
+.mini-card.dark p { color: rgba(255,255,255,.7); }
+.tbl-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
+.tbl-cell { background: var(--paper-dim); border: 1px solid var(--line); border-radius: 18px 18px 18px var(--r-accent); padding: 20px; display: flex; flex-direction: column; gap: 14px; align-items: center; }
+.tbl-cell .cap { font: 400 11px/1.5 var(--font-mono); color: var(--ink-a45); text-align: center; }
+.minifelt { width: 100%; height: 130px; position: relative; }
+.minifelt .board { position: absolute; top: 46px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; z-index: 2; }
+.minifelt .board .pcard { width: 40px; height: 58px; }
+.minifelt .board .pcard .idx b { font-size: 9px; } .minifelt .board .pcard .idx .s { font-size: 7px; }
+.minifelt .board .pcard .pip { font-size: 7px; } .minifelt .board .pcard .pip.ace { font-size: 14px; }
+.minifelt .board .pcard .pipgrid { inset: 9px 5px; }
+.minifelt .board .pcard .court { inset: 7px 4px; border-width: 1px; } .minifelt .board .pcard .court b { font-size: 11px; } .minifelt .board .pcard .court .cs { font-size: 7px; bottom: 3px; }
+.minifelt .pot { top: 10px; font-size: 10px; padding: 6px 10px; }
+.plaque { position: static; transform: none; display: inline-block; }
+.stackrow2 { display: flex; gap: 22px; align-items: flex-end; }
+.motion-tbl { width: 100%; border-collapse: collapse; font: 400 13px/1.5 var(--font-body); }
+.motion-tbl th { text-align: left; font: 500 11px/1 var(--font-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-a45); padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.motion-tbl td { padding: 12px; border-bottom: 1px solid var(--line); color: var(--ink-soft); }
+.motion-tbl td code { font: 500 12px/1.4 var(--font-mono); color: var(--violet-deep); background: var(--violet-container); padding: 3px 7px; border-radius: 6px; }
+.motion-tbl tr:last-child td { border-bottom: none; }
+.anim-demo { display: flex; gap: 18px; margin-top: 18px; flex-wrap: wrap; align-items: center; }
+.anim-note { font: 400 11px/1.6 var(--font-mono); color: var(--ink-a45); }
+.disc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.disc { border-radius: 18px 18px 18px var(--r-accent); padding: 22px; font: 400 13.5px/1.8 var(--font-body); color: var(--ink-soft); }
+.disc b { display: block; margin-bottom: 8px; font: 700 14.5px/1.2 var(--font-display); color: var(--ink); }
+.disc.do { background: var(--lime-container); }
+.disc.dont { background: var(--paper-dim); border: 1px dashed var(--ink-a25); }
+</style>
+</head>
+<body data-probe>
+<div class="container">
+
+  <div class="sb-head">
+    <div class="logo">
+      <span class="logo-mark">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="#fff"><path d="M12 2C12 2 5 8.6 5 13.4a4.6 4.6 0 0 0 6.3 4.3l-1.1 3.9h3.6l-1.1-3.9A4.6 4.6 0 0 0 19 13.4C19 8.6 12 2 12 2Z"/></svg>
+      </span>
+      <span class="logo-word">ProofPlay</span>
+    </div>
+    <h1 class="t-display" style="font-size:56px">Vivid Proof <span class="hl">— styleboard v2</span></h1>
+    <p class="t-body">Material 3 Expressive × provable poker。本页是唯一事实源：token 取自 <b>tokens.css</b>，组件取自 <b>site.css</b>，动效取自 <b>motion.css</b>；页面不得私自定义颜色 / 字号 / 圆角。</p>
+  </div>
+
+  <div class="sb-sec">
+    <div class="sb-label">01 · Color <b>中性 + 品牌三色</b></div>
+    <div class="sw-grid">
+      <div class="sw"><span class="chipc" style="background:var(--ink)"></span><span class="meta"><b>Ink</b><span>#14122B</span><em>深色块 / 标题 / footer</em></span></div>
+      <div class="sw"><span class="chipc" style="background:var(--violet)"></span><span class="meta"><b>Violet</b><span>#5B48F5</span><em>主色 · CTA / 链接 / 毛毡</em></span></div>
+      <div class="sw"><span class="chipc" style="background:var(--violet-container)"></span><span class="meta"><b>Violet 90</b><span>#EAE7FF</span><em>tonal 卡片 / tonal 按钮</em></span></div>
+      <div class="sw"><span class="chipc" style="background:var(--lime)"></span><span class="meta"><b>Lime</b><span>#BFEF45</span><em>大色块 / 牌桌轨 / 赢家</em></span></div>
+      <div class="sw"><span class="chipc" style="background:var(--tangerine)"></span><span class="meta"><b>Tangerine</b><span>#FF6B3D</span><em>点睛 · 500 筹码 / 加注</em></span></div>
+      <div class="sw"><span class="chipc" style="background:var(--paper-dim);border-bottom:1px solid var(--line)"></span><span class="meta"><b>Paper dim</b><span>#F6F6FA</span><em>浅底 / 输入面</em></span></div>
+    </div>
+    <div class="sw-grid">
+      <div class="sw"><span class="chipc" style="background:var(--verification)"></span><span class="meta"><b>Verification</b><span>#12B76A</span><em><b>仅语义：已验证 ✓</b></em></span></div>
+      <div class="sw"><span class="chipc" style="background:var(--gold)"></span><span class="meta"><b>Funds gold</b><span>#C9A227</span><em><b>仅语义：真实资金</b></em></span></div>
+      <div class="sw"><span class="chipc" style="background:var(--chip-ink)"></span><span class="meta"><b>Chip 100</b><span>ink</span><em>牌桌 100 筹码</em></span></div>
+      <div class="sw"><span class="chipc" style="background:var(--chip-500)"></span><span class="meta"><b>Chip 500</b><span>tangerine</span><em>牌桌 500 筹码</em></span></div>
+      <div class="sw"><span class="chipc" style="background:var(--chip-1000)"></span><span class="meta"><b>Chip 1000</b><span>gold</span><em>唯一合法金色筹码</em></span></div>
+      <div class="sw"><span class="chipc" style="background:linear-gradient(135deg,var(--felt-v1),var(--felt-v5))"></span><span class="meta"><b>Felt</b><span>violet 渐变</span><em>牌桌毛毡（赛道形）</em></span></div>
+    </div>
+    <div class="alpha-strip"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <p class="alpha-note">ink alpha ladder · --ink-a05 → --ink-a80 · 页面禁止再写 rgba(20,18,43,x) 字面量</p>
+    <p class="sw-note"><b>语义纪律：</b>绿只表达「已验证」，金只表达「真金」（MON 余额 / 买入）；装饰只用 violet / lime / tangerine；筹码 100=ink / 500=tangerine / 1000=gold。</p>
+  </div>
+
+  <div class="sb-sec">
+    <div class="sb-label">02 · Type <b>6 档字阶 · 禁止 inline 覆盖</b></div>
+    <div class="type-row">
+      <span class="spec">.t-display · Outfit 800 · 88/1.02</span>
+      <span class="t-display">Every hand. <span class="hl">Provably fair.</span></span>
+    </div>
+    <div class="type-row">
+      <span class="spec">.t-h1 · clamp(46→72)</span>
+      <span class="t-h1">Trust, in three layers.</span>
+    </div>
+    <div class="type-row">
+      <span class="spec">.t-h2 · clamp(34→48)</span>
+      <span class="t-h2">Math you can check.</span>
+    </div>
+    <div class="type-row">
+      <span class="spec">.t-h3 · Outfit 700 · 24</span>
+      <span class="t-h3">Provable fairness</span>
+    </div>
+    <div class="type-row">
+      <span class="spec">.t-body · Inter 400 · 17/1.6</span>
+      <span class="t-body">Every shuffle, deal, reveal and payout ships with a STARK proof.</span>
+    </div>
+    <div class="type-row">
+      <span class="spec">.t-caption · Inter 500 · 13</span>
+      <span class="t-caption">re-verified locally · 83 ms</span>
+    </div>
+    <div class="type-row">
+      <span class="spec">.t-mono · Roboto Mono 500 · 12 · +16%</span>
+      <span class="t-mono" style="color:var(--violet-deep)">ZK-powered poker on Monad</span>
+    </div>
+    <p class="sw-note"><b>规则：</b>页面与组件一律用上述类；响应式只允许在类内 clamp，不得再出现 inline font-size。</p>
+  </div>
+
+  <div class="sb-sec">
+    <div class="sb-label">03 · Shape &amp; elevation <b>小角统一 8px</b></div>
+    <div class="shape-grid">
+      <div class="shape-demo" style="border-radius:28px 28px 28px var(--r-accent)">card-lg 28 / accent 8</div>
+      <div class="shape-demo" style="border-radius:20px 20px 20px var(--r-accent)">card-md 20 / 8</div>
+      <div class="shape-demo" style="border-radius:16px 16px 16px var(--r-accent)">card-sm 16 / 8</div>
+      <div class="shape-demo" style="border-radius:36px 36px 36px 14px">panel 36 / 14</div>
+      <div class="shape-demo" style="border-radius:var(--r-pill)">pill · 按钮 / chips</div>
+    </div>
+    <div class="shadow-grid">
+      <div class="shadow-demo" style="box-shadow:var(--shadow-1)">shadow-1</div>
+      <div class="shadow-demo" style="box-shadow:var(--shadow-2)">shadow-2</div>
+      <div class="shadow-demo" style="box-shadow:var(--shadow-plate)">shadow-plate</div>
+      <div class="shadow-demo" style="box-shadow:var(--shadow-abar)">shadow-abar</div>
+    </div>
+  </div>
+
+  <div class="sb-sec">
+    <div class="sb-label">04 · Buttons, chips &amp; badges</div>
+    <div class="sb-sub">Buttons — pill, 600, 16px</div>
+    <div class="rowflex">
+      <a class="btn btn--primary">Play now</a>
+      <a class="btn btn--tonal">Verify a hand</a>
+      <a class="btn btn--outline">Read the proof</a>
+      <a class="btn btn--dark">Enter the table</a>
+      <a class="btn btn--primary btn--sm">Take a seat</a>
+    </div>
+    <div class="sb-sub">Proof chips — 签名元素</div>
+    <div class="rowflex">
+      <span class="pchip"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span><span class="evt">Shuffle</span><span class="hash">0x8f3a91…</span></span>
+      <span class="pchip pchip--pending"><span class="dot"></span><span class="evt">Settle</span><span class="hash">pending…</span></span>
+      <span class="seal"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span>All checks passed</span>
+    </div>
+    <div class="sb-sub">Table status badges — 语义色纪律（绿不用于 CALL/胜利）</div>
+    <div class="rowflex">
+      <span class="act act--fold">FOLD</span>
+      <span class="act act--call">CALL 200</span>
+      <span class="act act--raise">BET 300</span>
+      <span class="act act--think">THINKING…</span>
+      <span class="act" style="background:var(--lime); color:var(--ink)">WINNER</span>
+    </div>
+    <div class="sb-sub">Tags &amp; eyebrows</div>
+    <div class="rowflex">
+      <span class="tag tag--violet">ZK-powered poker on Monad</span>
+      <span class="tag tag--lime">Flop</span>
+      <span class="tag tag--inverse" style="background:var(--ink)">Built on Monad</span>
+      <span class="tag tag--white" style="border:1px solid var(--line)">24/24</span>
+    </div>
+  </div>
+
+  <div class="sb-sec">
+    <div class="sb-label">05 · Card tonals</div>
+    <div class="card-grid">
+      <div class="mini-card tonal-violet"><h3>Provable fairness</h3><p style="color:var(--ink-soft)">tonal 容器 + ink 正文，violet 图标徽章。</p></div>
+      <div class="mini-card tonal-lime"><h3>Built on Monad</h3><p style="color:var(--ink-soft)">lime 容器用于快 / 能量类内容。</p></div>
+      <div class="mini-card dark"><h3>Don’t trust us. Verify.</h3><p>ink 卡承载证明 / 技术内容，白字 + 语义绿勾。</p></div>
+    </div>
+  </div>
+
+  <div class="sb-sec">
+    <div class="sb-label">06 · Table world <b>赛道形 · violet 毡 · lime 轨 · 白卡</b></div>
+    <div class="tbl-grid">
+      <div class="tbl-cell">
+        <div class="felt minifelt">
+          <span class="pot">POT · 240</span>
+          <div class="board" data-cards="A♠,7♦,9♣"></div>
+        </div>
+        <span class="cap">felt（赛道形 + lime 轨 + 白环）</span>
+      </div>
+      <div class="tbl-cell">
+        <div class="stackrow2" style="gap:16px">
+          <span class="stack3" style="--c:var(--chip-ink); --c-light:var(--chip-ink-light); --c-dark:var(--chip-ink-dark)"><span class="layer" style="bottom:0"></span><span class="layer" style="bottom:5px"></span><span class="layer" style="bottom:10px"></span><span class="top" style="bottom:15px">100</span></span>
+          <span class="stack3" style="--c:var(--chip-500); --c-light:var(--chip-500-light); --c-dark:var(--chip-500-dark)"><span class="layer" style="bottom:0"></span><span class="layer" style="bottom:5px"></span><span class="layer" style="bottom:10px"></span><span class="top" style="bottom:15px">500</span></span>
+          <span class="stack3" style="--c:var(--chip-1000); --c-light:var(--chip-1000-light); --c-dark:var(--chip-1000-dark)"><span class="layer" style="bottom:0"></span><span class="layer" style="bottom:5px"></span><span class="layer" style="bottom:10px"></span><span class="top" style="bottom:15px">1000</span></span>
+        </div>
+        <span class="cap">筹码：ink / tangerine / gold</span>
+      </div>
+      <div class="tbl-cell" style="justify-content:center; gap:16px">
+        <span class="plaque">PROOFPLAY · MONAD</span>
+        <span class="pot-plaque" style="position:relative; transform:none"><span>POT</span>1,240</span>
+        <span class="cap">白 pill：铭牌 + 彩池（不允许金色）</span>
+      </div>
+      <div class="tbl-cell" style="justify-content:center; gap:14px">
+        <span class="cbacks"><span class="cback" style="width:44px; height:63px"></span><span class="cback red" style="width:44px; height:63px"></span></span>
+        <span class="cap">牌背：白边 lattice，violet / tangerine</span>
+      </div>
+    </div>
+    <div class="sb-sub">Player plates · MBTI avatars（方角 27% 遮罩）</div>
+    <div class="rowflex">
+      <div class="plate" style="position:relative; transform:none"><span class="ava" data-mbti="INTJ"></span><span class="who"><span class="nm">Karo_9</span><span class="st">stack <b>1,860</b></span></span><span class="act act--fold">FOLD</span></div>
+      <div class="plate" style="position:relative; transform:none"><span class="mini-cards" data-cards="Q♦,Q♣"></span><span class="who"><span class="nm">quads_r_us</span><span class="st">two pair · queens</span></span><span class="act act--raise">RAISE 300</span></div>
+      <div class="plate plate--you" style="position:relative; transform:none"><span class="secs">12</span><span class="timer"></span><span class="ava" data-mbti="ENTJ"></span><span class="who"><span class="nm">you · <b style="color:var(--violet)">BTN</b></span><span class="st">stack <b>3,240</b></span></span></div>
+      <div class="plate plate--win" style="position:relative; transform:none"><span class="ava" data-mbti="ENTJ"></span><span class="who"><span class="nm">you</span><span class="st">stack <b>4,720</b></span></span><span class="won">+1,480</span></div>
+    </div>
+  </div>
+
+  <div class="sb-sec">
+    <div class="sb-label">07 · Motion <b>tokens 在 tokens.css，关键帧在 motion.css</b></div>
+    <table class="motion-tbl">
+      <tr><th>Token</th><th>值</th><th>用途</th></tr>
+      <tr><td><code>--dur-fast</code></td><td>150ms</td><td>hover / 按压</td></tr>
+      <tr><td><code>--dur-base</code></td><td>240ms</td><td>chip 点亮 / 印章</td></tr>
+      <tr><td><code>--dur-slow</code></td><td>360ms</td><td>区块入场 / 筹码飞行</td></tr>
+      <tr><td><code>--dur-story</code></td><td>400ms</td><td>发牌 / 赢池结算</td></tr>
+      <tr><td><code>--ease-out</code></td><td>cubic-bezier(.2,.7,.3,1)</td><td>全部标准过渡</td></tr>
+      <tr><td><code>--ease-soft</code></td><td>cubic-bezier(.16,1,.3,1)</td><td>座位入场</td></tr>
+    </table>
+    <div class="anim-demo">
+      <span class="pchip"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span><span class="evt">.anim-seal</span></span>
+      <span class="cback" style="width:30px; height:43px"></span>
+      <span class="stack3" style="--c:var(--chip-ink); --c-light:var(--chip-ink-light); --c-dark:var(--chip-ink-dark)"><span class="layer" style="bottom:0"></span><span class="top" style="bottom:5px">100</span></span>
+      <span class="anim-note">.anim-seal · .anim-deal · .anim-chip · .anim-plate · .anim-breath · .anim-marquee<br>prefers-reduced-motion → 全部停用（保留直切）</span>
+    </div>
+  </div>
+
+  <div class="sb-sec">
+    <div class="sb-label">08 · Discipline <b>规范红线</b></div>
+    <div class="disc-grid">
+      <div class="disc do"><b>必须遵守</b>
+        · 颜色只用 tokens（含 --ink-aXX 阶梯），禁 hex / rgba 字面量<br>
+        · 字号只用 6 档类，禁 inline font-size<br>
+        · 小角统一 var(--r-accent)=8px（card-lg 28 / md 20 / sm 16）<br>
+        · 绿=已验证；金=真金；装饰=violet/lime/tangerine<br>
+        · 动效 keyframes 只来自 motion.css，时长只取 --dur-*<br>
+        · 交互元素必须有 :focus-visible（site.css 全局 2.5px violet）<br>
+        · 小字对比度 ≥ 4.5:1（--ink-faint 已按此取值）
+      </div>
+      <div class="disc dont"><b>禁止</b>
+        · 绿色用于 CALL / 胜利金额等非验证语义<br>
+        · 金色用于 pot / 奖池 / 非 MON 金额<br>
+        · 页面私自定义圆角（28/10、18/6 混用）<br>
+        · 内联覆盖字号、颜色、阴影<br>
+        · 纯椭圆牌桌（必须赛道形：半圆端 + 直边）<br>
+        · 深色玻璃 / 皮革 / 鎏金「赌场老钱风」<br>
+        · 圆形裁切 MBTI 头像（统一 27% 方角遮罩）
+      </div>
+    </div>
+  </div>
+
+</div>
+<div style="height:56px"></div>
+<script src="pips.js"></script>
+<script src="mbti.js"></script>
+<script>
+window.addEventListener('load', () => {
+  (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => {
+    document.body.setAttribute('data-pageheight', Math.ceil(document.documentElement.scrollHeight));
+  });
+});
+</script>
+</body>
+</html>

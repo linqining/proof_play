@@ -1,0 +1,12 @@
+<svg role="img" aria-label="ESTJ Executive" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96"><linearGradient id="hESTJ" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E4501F"/><stop offset="1" stop-color="#A83412"/></linearGradient><linearGradient id="bESTJ" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFE4D6"/><stop offset="1" stop-color="#FFD5BF"/></linearGradient>
+      <rect width="96" height="96" rx="26" fill="url(#bESTJ)"/>
+      <g fill="#E4501F" opacity=".28"><path d="M14 10 l4 4 -4 4 -4 -4z M80 12 l4 4 -4 4 -4 -4z M12 78 l4 4 -4 4 -4 -4z M78 76 l4 4 -4 4 -4 -4z"/></g>
+      <ellipse cx="48" cy="92" rx="26" ry="10" fill="#A83412" opacity=".18"/>
+      <g fill="url(#hESTJ)"><path d="M28 44 Q30 28 48 27 Q66 28 68 44 L64 42 Q62 32 48 31 Q34 32 32 42 Z"/>
+            <path d="M62 30 Q68 34 68 44 L64 43 Q64 35 58 31 Z"/></g>
+      <ellipse cx="48" cy="55" rx="21" ry="23" fill="#F8E7D2"/>
+      <ellipse cx="48" cy="55" rx="21" ry="23" fill="url(#sESTJ)" opacity=".55"/>
+      <linearGradient id="sESTJ" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#EDD5B8" stop-opacity=".8"/></linearGradient>
+      <circle cx="27" cy="56" r="3.4" fill="#F8E7D2"/><circle cx="69" cy="56" r="3.4" fill="#F8E7D2"/>
+      <path d="M46 57 q2 3 0 5" stroke="#EDD5B8" stroke-width="1.8" fill="none" stroke-linecap="round"/><g fill="url(#hESTJ)"><path d="M28 44 Q30 28 48 27 Q66 28 68 44 L64 42 Q62 32 48 31 Q34 32 32 42 Z"/>
+            <path d="M62 30 Q68 34 68 44 L64 43 Q64 35 58 31 Z"/></g><path d="M34 43 L44 46" stroke="#14122B" stroke-width="2.4" stroke-linecap="round"/><path d="M62 43 L52 46" stroke="#14122B" stroke-width="2.4" stroke-linecap="round"/><circle cx="40" cy="52" r="2.8" fill="#14122B"/><circle cx="56" cy="52" r="2.8" fill="#14122B"/><path d="M42.5 64.5 Q48 62.5 53.5 64.5" stroke="#14122B" stroke-width="2.2" fill="none" stroke-linecap="round"/><path d="M44 88 L48 82 L52 88 L50 96 L46 96 Z" fill="#A83412"/><path d="M45.5 82 L48 79 L50.5 82 L48 85 Z" fill="#E4501F"/><rect width="96" height="96" rx="26" fill="none" stroke="rgba(20,18,43,.08)" stroke-width="1.5"/></svg>

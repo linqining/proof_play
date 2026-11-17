@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ProofPlay — Every hand. Provably fair.</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="site.css">
+<style>
+/* ----- landing specific ----- */
+.hero { padding: 56px 0 104px; }
+.hero-grid { display: grid; grid-template-columns: 1.02fr .98fr; gap: 64px; align-items: center; }
+.hero-copy { display: flex; flex-direction: column; align-items: flex-start; gap: 28px; }
+.hero-copy .t-body { max-width: 46ch; font-size: 18px; }
+.hero-cta { display: flex; gap: 14px; }
+.hero-note { font: 400 13px/1.4 var(--font-mono); color: var(--ink-faint); letter-spacing: .02em; }
+
+.hero-panel {
+  background: var(--violet);
+  border-radius: var(--r-panel) var(--r-panel) var(--r-panel) var(--r-panel-accent);
+  padding: 26px; box-shadow: var(--shadow-2);
+  display: flex; flex-direction: column; gap: 20px;
+}
+.hero-panel-top { display: flex; justify-content: space-between; align-items: center; }
+.felt-wrap { display: grid; place-items: center; padding: 6px 0 0; }
+.hero-felt { width: 100%; max-width: 520px; height: 268px; }
+.holes .pcard:last-child { transform: rotate(-6deg) translateY(4px); }
+.hero-felt .seat.s1 { top: 24px; left: 96px; }
+.hero-felt .seat.s2 { top: 20px; right: 100px; }
+.hero-felt .seat.s3 { top: 96px; right: 34px; }
+.hero-felt .seat.s4 { bottom: 26px; right: 36px; }
+.hero-felt .seat.s5 { top: 150px; left: 26px; }
+.hero-felt .seat.s6 { top: 64px; left: 34px; }
+.hero-felt .seat--dealer { top: 160px; left: 216px; width: 28px; height: 28px; }
+.hero-proof-row { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.hero-proof-row .grp { display: flex; gap: 10px; }
+.ms-badge {
+  display: inline-flex; align-items: center; gap: 8px;
+  background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.22);
+  color: #fff; border-radius: var(--r-pill); padding: 10px 14px;
+  font: 600 13px/1 var(--font-body);
+}
+.ms-badge .ok { width: 18px; height: 18px; border-radius: 50%; background: var(--verification); display: grid; place-items: center; }
+
+.pillars-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+.pillar { padding: 32px; border-radius: 28px 28px 28px 8px; }
+.pillar h3 { margin: 0 0 10px; }
+.pillar p { font: 400 15.5px/1.6 var(--font-body); color: var(--ink-soft); }
+
+.steps { background: var(--lime); padding: 104px 0; }
+.steps .t-h2, .steps .t-body { color: var(--ink); }
+.steps .section-head p { color: var(--ink-a75); }
+.steps-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+.step { background: #fff; border-radius: 28px 28px 28px 8px; padding: 30px; box-shadow: var(--shadow-1); }
+.step-num { width: 46px; height: 46px; border-radius: 50%; background: var(--ink); color: var(--lime); display: grid; place-items: center; font: 800 20px/1 var(--font-display); margin-bottom: 20px; }
+.step h3 { margin-bottom: 10px; }
+.step p { font: 400 15.5px/1.6 var(--font-body); color: var(--ink-soft); margin-bottom: 24px; }
+.step-visual { border-radius: 16px 16px 16px 8px; background: var(--paper-dim); padding: 18px; display: flex; align-items: center; gap: 12px; min-height: 74px; }
+.wallet-row { display: flex; align-items: center; gap: 12px; width: 100%; }
+.wallet-row .dot { width: 34px; height: 34px; border-radius: 50%; background: var(--gold-container); display: grid; place-items: center; font: 800 12px/1 var(--font-display); color: #8a6d10; flex: none; }
+.wallet-row .wr-meta { display: flex; flex-direction: column; gap: 3px; }
+.wallet-row .wr-meta b { font: 600 13px/1 var(--font-body); }
+.wallet-row .wr-meta span { font: 400 12px/1 var(--font-mono); color: var(--ink-faint); }
+.wallet-row .amt { margin-left: auto; font: 700 15px/1 var(--font-display); color: #8a6d10; }
+.fan { display: flex; }
+.fan .pcard { width: 46px; height: 66px; }
+.fan .pcard .idx b { font-size: 11px; } .fan .pcard .idx .s { font-size: 9px; }
+.fan .pcard .court b { font-size: 17px; } .fan .pcard .court { inset: 9px 6px; } .fan .pcard .court .cs { font-size: 9px; bottom: 4px; }
+.fan .pcard:nth-child(1) { transform: rotate(-8deg) translateY(3px); }
+.fan .pcard:nth-child(2) { transform: rotate(-2deg); }
+.fan .pcard:nth-child(3) { transform: rotate(5deg) translateY(2px); }
+.fan .pcard:nth-child(4) { transform: rotate(12deg) translateY(5px); }
+
+.fairness { background: var(--ink); color: #fff; padding: 112px 0; }
+.fairness-grid { display: grid; grid-template-columns: .92fr 1.08fr; gap: 72px; align-items: center; }
+.fairness-copy { display: flex; flex-direction: column; gap: 22px; align-items: flex-start; }
+.fairness-copy .t-body { color: rgba(255,255,255,.72); max-width: 44ch; font-size: 17px; }
+.receipt { background: #fff; color: var(--ink); border-radius: 28px 28px 28px 8px; padding: 30px; box-shadow: var(--shadow-2); }
+.receipt-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 22px; }
+.receipt-head .t-h3 { font-size: 20px; }
+.receipt-rows { display: flex; flex-direction: column; gap: 12px; margin-bottom: 24px; }
+.rrow { display: flex; align-items: center; gap: 14px; background: var(--paper-dim); border: 1px solid var(--line); border-radius: 14px 14px 14px 8px; padding: 13px 16px; }
+.rrow .evt { font: 600 14px/1 var(--font-body); width: 132px; flex: none; }
+.rrow .desc { font: 400 13px/1.3 var(--font-body); color: var(--ink-faint); flex: 1; }
+.rrow .hash { font: 400 12px/1 var(--font-mono); color: var(--ink-faint); }
+.rrow .ok { width: 20px; height: 20px; border-radius: 50%; background: var(--verification); display: grid; place-items: center; flex: none; }
+.receipt-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.receipt-foot .t-caption { font-family: var(--font-mono); }
+
+.games-grid { display: grid; grid-template-columns: 1.7fr 1fr 1fr; gap: 24px; align-items: stretch; }
+.game-main { display: grid; grid-template-columns: 1fr 250px; gap: 24px; padding: 30px; align-items: center; }
+.gc-felt .board .pcard { width: 52px; height: 74px; }
+.gc-felt .board .pcard .idx b { font-size: 10px; } .gc-felt .board .pcard .idx .s { font-size: 8px; }
+.gc-felt .board .pcard .pip { font-size: 9px; } .gc-felt .board .pcard .pip.ace { font-size: 20px; }
+.gc-felt .board .pcard .pipgrid { inset: 12px 8px; }
+.gc-felt .board .pcard .court { inset: 10px 7px; } .gc-felt .board .pcard .court b { font-size: 15px; } .gc-felt .board .pcard .court .cs { font-size: 8px; bottom: 4px; }
+.game-tile { border-radius: 28px 28px 28px 8px; padding: 30px; display: flex; flex-direction: column; gap: 14px; align-items: flex-start; border: 1.5px dashed var(--ink-a25); }
+.game-tile h3 { margin-top: 4px; }
+.game-tile p { font: 400 15px/1.55 var(--font-body); color: var(--ink-soft); }
+.tile-icon { width: 52px; height: 52px; border-radius: 50%; background: #fff; display: grid; place-items: center; box-shadow: var(--shadow-1); }
+
+.game-main .gc-copy { display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
+.gc-felt-wrap { display: grid; place-items: center; }
+.gc-felt { width: 250px; height: 145px; position: relative; }
+.gc-felt .board { top: 40px; gap: 6px; }
+
+/* ----- responsive ----- */
+@media (max-width: 960px) {
+  .container { width: calc(100% - 48px); }
+  .nav-links { display: none; }
+  .hero { padding: 32px 0 72px; }
+  .hero-grid { grid-template-columns: 1fr; gap: 40px; }
+  .pillars-grid, .steps-grid { grid-template-columns: 1fr; }
+  .fairness-grid { grid-template-columns: 1fr; gap: 40px; }
+  .games-grid { grid-template-columns: 1fr; }
+  .game-main { grid-template-columns: 1fr; }
+  .gc-felt { margin: 0 auto; }
+  .section { padding: 72px 0; }
+}
+</style>
+<style>html{zoom:1.282051}</style>
+</head>
+<body data-probe>
+
+<!-- ============ NAV ============ -->
+<header class="container nav">
+  <a class="logo" href="#">
+    <span class="logo-mark">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="#fff"><path d="M12 2C12 2 5 8.6 5 13.4a4.6 4.6 0 0 0 6.3 4.3l-1.1 3.9h3.6l-1.1-3.9A4.6 4.6 0 0 0 19 13.4C19 8.6 12 2 12 2Z"/></svg>
+    </span>
+    <span class="logo-word">ProofPlay</span>
+  </a>
+  <nav class="nav-links">
+    <a href="#" class="on">Games</a>
+    <a href="#">Fairness</a>
+    <a href="#">Protocol</a>
+    <a href="#">Docs</a>
+  </nav>
+  <span class="nav-spacer"></span>
+  <a class="btn btn--primary btn--sm" href="#">Play now</a>
+</header>
+
+<!-- ============ HERO ============ -->
+<section class="hero">
+  <div class="container hero-grid">
+    <div class="hero-copy">
+      <span class="tag tag--violet">ZK-powered poker on Monad</span>
+      <h1 class="t-display">Every hand.<br><span class="hl">Provably fair.</span></h1>
+      <p class="t-body">Texas Hold’em where the shuffle, the deal and the payout all carry a cryptographic proof — re-verified by you, in your browser, in milliseconds.</p>
+      <div class="hero-cta">
+        <a class="btn btn--primary" href="#">Play now</a>
+        <a class="btn btn--outline" href="#">Verify a hand</a>
+      </div>
+      <span class="hero-note">no install &nbsp;·&nbsp; re-verified locally &nbsp;·&nbsp; avg 83 ms per hand</span>
+    </div>
+
+    <div class="hero-panel">
+      <div class="hero-panel-top">
+        <span class="tag tag--inverse">Live hand · #4821</span>
+        <span class="tag tag--white">Flop</span>
+      </div>
+      <div class="felt-wrap">
+        <div class="felt felt--mint hero-felt">
+          <span class="pot">POT · 240</span>
+          <span class="seat s1">A2</span><span class="seat s2">K9</span><span class="seat s3">Q7</span>
+          <span class="seat s4">T4</span><span class="seat s5">J8</span><span class="seat s6">M3</span>
+          <span class="seat seat--dealer">D</span>
+          <div class="board" data-cards="A♠,K♥,Q♦"></div>
+          <div class="holes" data-cards="J♣,J♠"></div>
+        </div>
+      </div>
+      <div class="hero-proof-row">
+        <div class="grp">
+          <span class="pchip pchip--on-dark"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span><span class="evt">Shuffle</span></span>
+          <span class="pchip pchip--on-dark"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span><span class="evt">Deal</span></span>
+        </div>
+        <span class="ms-badge"><span class="ok"><svg width="11" height="11" viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span>verified · 83 ms</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ PROOF RAIL ============ -->
+<div class="rail">
+  <div class="rail-track">
+    <!-- set A -->
+    <span class="pchip pchip--on-dark"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span><span class="evt">Shuffle</span><span class="hash">0x8f3a91…</span></span>
+    <span class="pchip pchip--on-dark"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span><span class="evt">Deal</span><span class="hash">0x92be44…</span></span>
+    <span class="pchip pchip--on-dark"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span><span class="evt">Reveal</span><span class="hash">0x41cc08…</span></span>
+    <span class="pchip pchip--on-dark"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span><span class="evt">Settle</span><span class="hash">0xd07e2b…</span></span>
+    <span class="pchip pchip--on-dark"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span><span class="evt">Batch → Monad</span><span class="hash">0x55a1c3…</span></span>
+    <span class="pchip pchip--on-dark"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span><span class="evt">Shuffle</span><span class="hash">0x77e0d1…</span></span>
+    <span class="pchip pchip--on-dark"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span><span class="evt">Deal</span><span class="hash">0x18bb7f…</span></span>
+    <span class="pchip pchip--on-dark"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span><span class="evt">Reveal</span><span class="hash">0x9d42ea…</span></span>
+    <span class="pchip pchip--on-dark"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span><span class="evt">Settle</span><span class="hash">0x6cf115…</span></span>
+    <!-- set B (duplicate for seamless loop) -->
+    <span class="pchip pchip--on-dark"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span><span class="evt">Shuffle</span><span class="hash">0x8f3a91…</span></span>
+    <span class="pchip pchip--on-dark"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span><span class="evt">Deal</span><span class="hash">0x92be44…</span></span>
+    <span class="pchip pchip--on-dark"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span><span class="evt">Reveal</span><span class="hash">0x41cc08…</span></span>
+    <span class="pchip pchip--on-dark"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span><span class="evt">Settle</span><span class="hash">0xd07e2b…</span></span>
+    <span class="pchip pchip--on-dark"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span><span class="evt">Batch → Monad</span><span class="hash">0x55a1c3…</span></span>
+    <span class="pchip pchip--on-dark"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span><span class="evt">Shuffle</span><span class="hash">0x77e0d1…</span></span>
+    <span class="pchip pchip--on-dark"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span><span class="evt">Deal</span><span class="hash">0x18bb7f…</span></span>
+    <span class="pchip pchip--on-dark"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span><span class="evt">Reveal</span><span class="hash">0x9d42ea…</span></span>
+    <span class="pchip pchip--on-dark"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span><span class="evt">Settle</span><span class="hash">0x6cf115…</span></span>
+  </div>
+</div>
+
+<!-- ============ PILLARS ============ -->
+<section class="section">
+  <div class="container">
+    <div class="section-head">
+      <span class="tag tag--violet">Why ProofPlay</span>
+      <h2 class="t-h2">Math you can check.<br>Speed you can feel.</h2>
+    </div>
+    <div class="pillars-grid">
+      <div class="pillar tonal-violet">
+        <span class="icon-badge"><svg viewBox="0 0 24 24" fill="none" stroke="#5B48F5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.4 3 8.4 7 9.6 4-1.2 7-5.2 7-9.6V6l-7-3Z"/><path d="m9 12 2.2 2.2L15.5 9.7"/></svg></span>
+        <h3 class="t-h3">Provable fairness</h3>
+        <p>Every shuffle, deal, reveal and payout ships with a STARK proof. Open the receipt and re-check the math yourself — in the browser, no plugins.</p>
+      </div>
+      <div class="pillar tonal-lime">
+        <span class="icon-badge"><svg viewBox="0 0 24 24" fill="none" stroke="#14122B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5L13 2Z"/></svg></span>
+        <h3 class="t-h3">Built on Monad</h3>
+        <p>Deposits confirm in about a second. Buy in, sit down and see the flop — no waiting rooms, no pending withdrawals.</p>
+      </div>
+      <div class="pillar tonal-tangerine">
+        <span class="icon-badge"><svg viewBox="0 0 24 24" fill="none" stroke="#E4501F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 7H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2Z"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/><path d="M22 11h-6a3 3 0 0 1-6 0H2"  /></svg></span>
+        <h3 class="t-h3">Your wallet, your chips</h3>
+        <p>Funds move straight between your wallet and the table. No custodian in the middle, no house account holding your balance.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ HOW IT WORKS (lime block) ============ -->
+<section class="steps">
+  <div class="container">
+    <div class="section-head">
+      <span class="tag tag--lime">How it works</span>
+      <h2 class="t-h2">Three steps to the table.</h2>
+      <p class="t-body">A real sequence, not a slogan — from your wallet to a verified hand in under a minute.</p>
+    </div>
+    <div class="steps-grid">
+      <div class="step">
+        <span class="step-num">1</span>
+        <h3 class="t-h3">Buy in with MON</h3>
+        <p>One deposit from your Monad wallet, straight to the table’s bridge. Confirmed before you finish shuffling your playlist.</p>
+        <div class="step-visual">
+          <div class="wallet-row">
+            <span class="dot">M</span>
+            <span class="wr-meta"><b>Monad wallet</b><span>0x8f3a…91c3</span></span>
+            <span class="amt">240 MON</span>
+          </div>
+        </div>
+      </div>
+      <div class="step">
+        <span class="step-num">2</span>
+        <h3 class="t-h3">Play real Hold’em</h3>
+        <p>Six-max No-Limit with live dealing — and a proof event for every move the deck makes.</p>
+        <div class="step-visual">
+          <div class="fan" data-cards="J♣,J♠,A♥,K♦"></div>
+          <span class="dchip dchip--500" style="margin-left:auto"><span>500</span></span>
+        </div>
+      </div>
+      <div class="step">
+        <span class="step-num">3</span>
+        <h3 class="t-h3">Verify every hand</h3>
+        <p>Open the receipt and re-run the checks locally. The math says yes — or you call it out publicly.</p>
+        <div class="step-visual">
+          <span class="seal"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span>All checks passed · 83 ms</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ FAIRNESS (dark block) ============ -->
+<section class="fairness">
+  <div class="container fairness-grid">
+    <div class="fairness-copy">
+      <span class="tag tag--inverse">Fairness</span>
+      <h2 class="t-h2">Don’t trust us.<br><span class="hl-marker">Verify.</span></h2>
+      <p class="t-body">Every hand ends with a receipt: four proof events, each independently checkable. Press verify and your browser does the math — we never touch the result.</p>
+      <a class="btn btn--inverse" href="#">Open the fairness page</a>
+    </div>
+    <div class="receipt">
+      <div class="receipt-head">
+        <span class="t-h3">Hand receipt · #4821</span>
+        <span class="pchip"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span><span class="evt">Re-verified</span></span>
+      </div>
+      <div class="receipt-rows">
+        <div class="rrow">
+          <span class="evt">Shuffle</span>
+          <span class="desc">σ-commitment published before dealing</span>
+          <span class="hash">0x8f3a91…</span>
+          <span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span>
+        </div>
+        <div class="rrow">
+          <span class="evt">Deal</span>
+          <span class="desc">encrypted cards, committed per seat</span>
+          <span class="hash">0x92be44…</span>
+          <span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span>
+        </div>
+        <div class="rrow">
+          <span class="evt">Reveal</span>
+          <span class="desc">DLEQ proof: revealed cards match the commitment</span>
+          <span class="hash">0x41cc08…</span>
+          <span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span>
+        </div>
+        <div class="rrow">
+          <span class="evt">Settle</span>
+          <span class="desc">payouts derived from the proven hand</span>
+          <span class="hash">0xd07e2b…</span>
+          <span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span>
+        </div>
+        <div class="rrow">
+          <span class="evt">Anchor</span>
+          <span class="desc">batch proof submitted to Monad</span>
+          <span class="hash">0x55a1c3…</span>
+          <span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span>
+        </div>
+      </div>
+      <div class="receipt-foot">
+        <span class="seal"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span>All checks passed</span>
+        <span class="t-caption">re-verified locally · 83 ms</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ GAMES ============ -->
+<section class="section">
+  <div class="container">
+    <div class="section-head">
+      <span class="tag tag--violet">Games</span>
+      <h2 class="t-h2">One game now.<br>A protocol for many.</h2>
+    </div>
+    <div class="games-grid">
+      <div class="game-main card">
+        <div class="gc-copy">
+          <span class="tag tag--violet">Live now</span>
+          <h3 class="t-h3" style="font-size:26px">Texas Hold’em</h3>
+          <p class="t-body">6-max No-Limit tables with live dealing — and a proof receipt on every hand.</p>
+          <a class="btn btn--primary btn--sm" href="#">Take a seat</a>
+        </div>
+        <div class="gc-felt-wrap">
+          <div class="felt felt--mint gc-felt">
+            <span class="pot">POT · 240</span>
+            <div class="board" data-cards="A♠,K♥,Q♦"></div>
+          </div>
+        </div>
+      </div>
+      <div class="game-tile tonal-violet">
+        <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="#5B48F5" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>
+        <h3 class="t-h3">More games coming</h3>
+        <p>The proof pipeline is game-agnostic — poker is just the first resident.</p>
+      </div>
+      <div class="game-tile tonal-tangerine">
+        <span class="tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="#E4501F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span>
+        <h3 class="t-h3">Protocol-ready</h3>
+        <p>Any turn-based game can settle with proofs on Monad.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ CTA BAND ============ -->
+<section class="container" style="padding-bottom:8px">
+  <div class="cta-band">
+    <div>
+      <h2 class="t-h2">Take a seat.</h2>
+      <p class="t-body">Free demo tables are open on Monad testnet — wallet in, chips out, proofs on.</p>
+    </div>
+    <div class="btns">
+      <a class="btn btn--inverse" href="#">Play now</a>
+      <a class="btn btn--ghost-inverse" href="#">Read the proof</a>
+    </div>
+  </div>
+</section>
+
+<!-- ============ FOOTER ============ -->
+<footer class="site-foot">
+  <div class="container">
+    <div class="foot-grid">
+      <div class="foot-brand">
+        <a class="logo" href="#">
+          <span class="logo-mark">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="#fff"><path d="M12 2C12 2 5 8.6 5 13.4a4.6 4.6 0 0 0 6.3 4.3l-1.1 3.9h3.6l-1.1-3.9A4.6 4.6 0 0 0 19 13.4C19 8.6 12 2 12 2Z"/></svg>
+          </span>
+          <span class="logo-word">ProofPlay</span>
+        </a>
+        <p>An on-chain poker platform where every hand carries its own proof. Built on Monad.</p>
+        <span class="tag tag--inverse">Built on Monad</span>
+      </div>
+      <div class="foot-col">
+        <h4>Product</h4>
+        <a href="#">Games</a><a href="#">Fairness</a><a href="#">Protocol</a>
+      </div>
+      <div class="foot-col">
+        <h4>Developers</h4>
+        <a href="#">Docs</a><a href="#">GitHub</a><a href="#">Proof verifier</a>
+      </div>
+      <div class="foot-col">
+        <h4>Community</h4>
+        <a href="#">X / Twitter</a><a href="#">Discord</a><a href="#">Blog</a>
+      </div>
+    </div>
+    <div class="foot-bottom">
+      <span>© 2026 ProofPlay — demo build on Monad testnet. Entertainment only, no real-money wagering.</span>
+      <span class="t-caption" style="color:rgba(255,255,255,.5)">v0.3 · Vivid Proof design system</span>
+    </div>
+  </div>
+</footer>
+
+<script src="pips.js"></script>
+<style>
+.board .pcard { width: 64px; height: 90px; }
+.holes .pcard { width: 58px; height: 82px; }
+.board .pcard .idx b, .holes .pcard .idx b { font-size: 13px; }
+.board .pcard .idx .s, .holes .pcard .idx .s { font-size: 10px; }
+.board .pcard .pip, .holes .pcard .pip { font-size: 12px; }
+.board .pcard .pip.ace, .holes .pcard .pip.ace { font-size: 26px; }
+.board .pcard .pipgrid, .holes .pcard .pipgrid { inset: 16px 9px; }
+.board .pcard .court, .holes .pcard .court { inset: 12px 8px; }
+.board .pcard .court b, .holes .pcard .court b { font-size: 20px; }
+.board .pcard .court .cs, .holes .pcard .court .cs { font-size: 11px; bottom: 5px; }
+.fan .pcard .pip { font-size: 9px; }
+.fan .pcard .pip.ace { font-size: 15px; }
+@media (max-width: 640px) {
+  .hero-felt { height: 230px; }
+  .hero-felt .board { top: 52px; }
+  .board .pcard { width: 46px; height: 66px; }
+  .board .pcard .idx b { font-size: 10px; } .board .pcard .idx .s { font-size: 8px; }
+  .board .pcard .pip { font-size: 9px; } .board .pcard .pip.ace { font-size: 18px; }
+  .board .pcard .pipgrid { inset: 11px 6px; }
+  .board .pcard .court { inset: 9px 6px; } .board .pcard .court b { font-size: 14px; } .board .pcard .court .cs { font-size: 8px; bottom: 4px; }
+  .holes { left: 24px; bottom: 18px; }
+  .holes .pcard { width: 42px; height: 60px; }
+  .holes .pcard .idx b { font-size: 10px; } .holes .pcard .idx .s { font-size: 8px; }
+  .holes .pcard .court { inset: 8px 5px; } .holes .pcard .court b { font-size: 13px; } .holes .pcard .court .cs { font-size: 8px; bottom: 4px; }
+  .hero-felt .seat.s1, .hero-felt .seat.s2 { display: none; }
+  .hero-felt .seat.s3 { top: 88px; right: 22px; }
+  .hero-felt .seat.s4 { bottom: 18px; right: 24px; }
+  .hero-felt .seat.s5 { top: 130px; left: 18px; }
+  .hero-felt .seat.s6 { top: 52px; left: 22px; }
+  .hero-felt .seat--dealer { top: 132px; left: 150px; }
+  .rrow { flex-wrap: wrap; row-gap: 8px; }
+  .rrow .desc { order: 5; flex-basis: 100%; }
+}
+</style>
+<script>
+/* report page height for the screenshot pipeline */
+window.addEventListener('load', () => {
+  (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => {
+    document.body.setAttribute('data-pageheight', Math.ceil(document.documentElement.scrollHeight));
+  });
+});
+</script>
+</body>
+</html>

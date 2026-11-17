@@ -1,0 +1,53 @@
+/* ProofPlay · Vivid Proof — motion layer
+   时长/缓动一律取 tokens.css 的 --dur-* / --ease-*；
+   关键帧仅覆盖 ANIM-1~6 中可静态实现的形态（环/发牌/筹码/印章/座位/呼吸）。
+   运行时约束（环贴图扇形 30fps、秒数逐秒）见 README 动效规格。 */
+
+@keyframes pp-deal-in {
+  from { opacity: 0; transform: translate(-40px, -24px) rotate(8deg) scale(.96); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes pp-chip-fly {
+  from { opacity: 0; transform: translateY(18px) scale(.86); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes pp-seal-in {
+  from { opacity: 0; transform: scale(1.15); }
+  to   { opacity: 1; transform: scale(1); }
+}
+@keyframes pp-plate-in {
+  from { opacity: .4; transform: translateY(4px); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes pp-breath-lime {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(191,239,69,.55); }
+  50%      { box-shadow: 0 0 0 7px rgba(191,239,69,.12); }
+}
+@keyframes pp-marquee {
+  from { transform: translateX(0); }
+  to   { transform: translateX(-50%); }
+}
+
+.anim-deal  { animation: pp-deal-in var(--dur-story) var(--ease-out) both; }
+.anim-chip  { animation: pp-chip-fly var(--dur-slow) var(--ease-out) both; }
+.anim-seal  { animation: pp-seal-in var(--dur-base) var(--ease-out) both; }
+.anim-plate { animation: pp-plate-in var(--dur-slow) var(--ease-soft) both; }
+.anim-breath { animation: pp-breath-lime 1600ms ease-in-out 2; }
+.anim-marquee { animation: pp-marquee 40s linear infinite; }
+
+/* stagger helper：九席发牌 60ms 间隔 */
+.stagger > *:nth-child(1) { animation-delay: 0ms; }
+.stagger > *:nth-child(2) { animation-delay: 60ms; }
+.stagger > *:nth-child(3) { animation-delay: 120ms; }
+.stagger > *:nth-child(4) { animation-delay: 180ms; }
+.stagger > *:nth-child(5) { animation-delay: 240ms; }
+.stagger > *:nth-child(6) { animation-delay: 300ms; }
+.stagger > *:nth-child(7) { animation-delay: 360ms; }
+.stagger > *:nth-child(8) { animation-delay: 420ms; }
+.stagger > *:nth-child(9) { animation-delay: 480ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-deal, .anim-chip, .anim-seal, .anim-plate, .anim-breath, .anim-marquee {
+    animation: none;
+  }
+}

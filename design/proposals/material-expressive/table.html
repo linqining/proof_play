@@ -1,0 +1,970 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ProofPlay · Table — Vivid Proof</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="motion.css">
+<style>
+/* ============ table world — Vivid Proof light ============ */
+body { background: var(--paper); color: var(--ink); overflow-x: hidden; }
+.screen { position: relative; width: 1440px; margin: 0 auto; height: 960px; overflow: hidden; }
+.screen-label {
+  position: absolute; top: 86px; left: 40px; z-index: 50;
+  font: 500 11px/1 var(--font-mono); letter-spacing: .18em; text-transform: uppercase;
+  color: var(--ink-a45); border: 1px solid var(--ink-a18); background: #fff;
+  padding: 8px 14px; border-radius: var(--r-pill);
+}
+.ambient { position: absolute; inset: 0; }
+.ambient .blob-violet { position: absolute; left: -180px; top: -160px; width: 640px; height: 520px; border-radius: 999px;
+  background: radial-gradient(circle at center, rgba(91,72,245,.14) 0%, transparent 65%); }
+.ambient .blob-lime { position: absolute; right: -200px; bottom: -180px; width: 700px; height: 560px; border-radius: 999px;
+  background: radial-gradient(circle at center, rgba(191,239,69,.28) 0%, transparent 62%); }
+.ambient .blob-tan { position: absolute; right: 8%; top: -140px; width: 380px; height: 380px; border-radius: 999px;
+  background: radial-gradient(circle at center, rgba(255,107,61,.12) 0%, transparent 62%); }
+.ambient .grid { position: absolute; inset: 0; opacity: .6;
+  background-image: linear-gradient(rgba(91,72,245,.05) 1px, transparent 1px), linear-gradient(90deg, rgba(91,72,245,.05) 1px, transparent 1px);
+  background-size: 56px 56px;
+  -webkit-mask-image: radial-gradient(ellipse at 50% 40%, #000 30%, transparent 78%); }
+
+/* top bar */
+.tbar { position: absolute; top: 0; left: 0; right: 0; height: 72px; display: flex; align-items: center; gap: 18px; padding: 0 32px; z-index: 40; }
+.tbar .tbl-name { font: 700 16px/1 var(--font-display); }
+.tbar .tbl-meta { font: 400 12px/1 var(--font-mono); color: var(--ink-a50); letter-spacing: .06em; }
+.tbar .stage { margin-left: auto; }
+.tchip {
+  display: inline-flex; align-items: center; gap: 9px;
+  font: 600 13px/1 var(--font-body); color: var(--ink);
+  background: #fff; border: 1px solid var(--line);
+  border-radius: var(--r-pill); padding: 11px 16px; box-shadow: var(--shadow-1);
+}
+.tchip .ok { width: 18px; height: 18px; border-radius: 999px; background: var(--verification); display: grid; place-items: center; flex: none; }
+.tchip .ok svg { width: 11px; height: 11px; }
+.tchip b { color: var(--verification-strong); }
+
+/* ============ table stage — violet felt · lime rail ============ */
+.table-zone { position: absolute; left: 50%; top: 118px; transform: translateX(-50%); width: 1240px; height: 700px; }
+.rail {
+  position: absolute; inset: 0; border-radius: 999px;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(255,255,255,.5), transparent 42%),
+    linear-gradient(155deg, var(--rail-1) 0%, var(--rail-2) 42%, var(--rail-3) 72%, var(--rail-4) 100%);
+  box-shadow:
+    0 44px 90px rgba(91,72,245,.30),
+    0 12px 28px var(--ink-a14),
+    inset 0 3px 3px rgba(255,255,255,.85),
+    inset 0 -10px 24px rgba(63,88,8,.28),
+    inset 4px 0 14px rgba(255,255,255,.4),
+    inset -4px 0 14px rgba(63,88,8,.18);
+}
+.rail::before { content: ''; position: absolute; inset: 14px; border-radius: 999px;
+  border: 2px dashed var(--ink-a30); }
+.rail::after { content: ''; position: absolute; inset: 32px; border-radius: 999px;
+  background: #FFFFFF; box-shadow: inset 0 8px 20px var(--ink-a16), 0 2px 0 rgba(255,255,255,.6); }
+.felt {
+  position: absolute; inset: 46px; border-radius: 999px; border: 0;
+  background:
+    radial-gradient(ellipse at 50% 24%, rgba(255,255,255,.22) 0%, transparent 46%),
+    radial-gradient(ellipse at 50% 46%, var(--felt-v1) 0%, var(--felt-v2) 42%, var(--felt-v3) 68%, var(--felt-v4) 88%, var(--felt-v5) 100%);
+  box-shadow:
+    inset 0 14px 50px var(--ink-a30),
+    inset 0 -14px 44px var(--ink-a22),
+    inset 6px 0 34px var(--ink-a14),
+    inset -6px 0 34px var(--ink-a14);
+}
+.felt::before { content: ''; position: absolute; inset: 20px; border-radius: 999px;
+  border: 2px solid rgba(255,255,255,.28);
+  background: radial-gradient(ellipse at 50% 34%, rgba(255,255,255,.08), transparent 58%); }
+.felt-noise { position: absolute; inset: 46px; border-radius: 999px; opacity: .4; mix-blend-mode: overlay; pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+}
+
+/* pot */
+.pot-wrap { position: absolute; left: 50%; top: 26.5%; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; z-index: 5; }
+
+/* board */
+.board-t { position: absolute; left: 50%; top: 38%; transform: translateX(-50%); display: flex; gap: 12px; z-index: 6; }
+.board-t .pcard { width: 76px; height: 106px; border-radius: 9px;
+  background: linear-gradient(150deg, #FFFFFF 55%, #F4F1E8 100%);
+  box-shadow: 0 3px 0 var(--ink-a16), 0 14px 26px var(--ink-a28), inset 0 1px 0 rgba(255,255,255,.95); }
+.board-t .pcard .idx b { font-size: 15px; }
+.board-t .pcard .idx .s { font-size: 12px; }
+.board-t .pcard .pip { font-size: 13px; }
+.board-t .pcard .pip.ace { font-size: 28px; }
+.board-t .pcard .pipgrid { inset: 17px 10px; }
+.board-t .pcard .court { inset: 13px 8px; border-width: 1px; }
+.board-t .pcard .court b { font-size: 22px; }
+.board-t .pcard .court .cs { font-size: 11px; bottom: 5px; }
+
+/* bets on felt */
+.bet { position: absolute; z-index: 5; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.bet .amt { font: 600 12px/1 var(--font-mono); color: var(--ink); background: #fff; border: 1.5px solid var(--ink-a12); padding: 6px 11px; border-radius: var(--r-pill); box-shadow: 0 4px 10px var(--ink-a18); }
+
+
+.seat { position: absolute; width: 30px; height: 30px; border-radius: 999px; display: grid; place-items: center;
+  font: 800 12px/1 var(--font-display);
+  background: var(--lime); color: var(--ink); border: 2px solid #fff;
+  box-shadow: 0 4px 10px var(--ink-a20); }
+
+
+/* hole cards (you) */
+.hole-t { position: relative; display: flex; }
+.hole-t .pcard { width: 88px; height: 124px; border-radius: 10px; background: linear-gradient(150deg, #FFFFFF 55%, #F4F1E8 100%);
+  box-shadow: 0 3px 0 var(--ink-a16), 0 16px 30px var(--ink-a30), inset 0 1px 0 rgba(255,255,255,.95); }
+.hole-t .pcard:first-child { transform: rotate(-5deg) translateX(10px); z-index: 1; }
+.hole-t .pcard:last-child { transform: rotate(6deg) translateX(-6px); z-index: 2; }
+.hole-t .pcard .idx b { font-size: 17px; } .hole-t .pcard .idx .s { font-size: 13px; }
+.hole-t .pcard .pip { font-size: 14px; } .hole-t .pcard .pip.ace { font-size: 32px; }
+.hole-t .pcard .pipgrid { inset: 20px 11px; }
+.hole-t .pcard .court { inset: 14px 9px; border-width: 1px; } .hole-t .pcard .court b { font-size: 25px; } .hole-t .pcard .court .cs { font-size: 12px; bottom: 5px; }
+.hole-float { position: absolute; z-index: 24; }
+.hand-name { position: absolute; z-index: 25; white-space: nowrap;
+  font: 800 13px/1 var(--font-display); letter-spacing: .08em; color: var(--ink);
+  background: var(--lime); border: 1.5px solid var(--ink-a20); padding: 8px 14px; border-radius: var(--r-pill);
+  box-shadow: 0 6px 16px var(--ink-a18); }
+
+/* action bar — white card */
+.abar { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 30;
+  width: 1000px; display: flex; align-items: center; gap: 22px;
+  background: #fff; border: 1.5px solid var(--ink-a10); border-radius: 26px 26px 26px 8px;
+  padding: 16px 26px; box-shadow: 0 24px 60px rgba(91,72,245,.22), 0 6px 18px var(--ink-a10); }
+.abar .hole-slot { display: flex; align-items: flex-end; gap: 18px; position: relative; }
+.hole-label { position: absolute; top: -36px; left: 8px; white-space: nowrap;
+  font: 800 12px/1 var(--font-display); letter-spacing: .08em; color: var(--ink);
+  background: var(--lime); border: 1.5px solid var(--ink-a20); padding: 7px 12px; border-radius: var(--r-pill); }
+.abar .act-grp { display: flex; align-items: center; gap: 12px; flex: 1; justify-content: flex-end; }
+.abar .btn { border: 1.5px solid transparent; }
+.btn--fold { background: var(--paper-dim); color: var(--ink-a60); border-color: var(--line); }
+.btn--call { background: var(--violet-container); color: var(--violet-deep); }
+.btn--raise { background: var(--violet); color: #fff; box-shadow: 0 10px 26px rgba(91,72,245,.4); }
+.btn--raise:hover { background: var(--violet-deep); }
+.slider { width: 200px; height: 26px; position: relative; }
+.slider .track { position: absolute; top: 11px; left: 0; right: 0; height: 5px; border-radius: 3px; background: var(--ink-a10); }
+.slider .fill { position: absolute; top: 11px; left: 0; width: 56%; height: 5px; border-radius: 3px; background: var(--violet); }
+.slider .knob { position: absolute; top: 3px; left: 56%; width: 20px; height: 20px; border-radius: 999px; background: #fff;
+  box-shadow: 0 2px 6px var(--ink-a30), 0 0 0 4px rgba(91,72,245,.3); }
+.slider .ticks { position: absolute; top: 20px; left: 0; right: 0; display: flex; justify-content: space-between;
+  font: 400 9px/1 var(--font-mono); color: var(--ink-a45); }
+.quick { display: flex; gap: 8px; margin-top: 10px; justify-content: flex-end; }
+.quick span { font: 600 11px/1 var(--font-mono); color: var(--violet-deep); background: var(--violet-container);
+  padding: 7px 10px; border-radius: var(--r-pill); }
+.abar .hole-t .pcard { width: 70px; height: 98px; border-radius: 9px; }
+.abar .hole-t .pcard .idx b { font-size: 13px; } .abar .hole-t .pcard .idx .s { font-size: 10px; }
+.abar .hole-t .pcard .pip { font-size: 11px; } .abar .hole-t .pcard .pip.ace { font-size: 24px; }
+.abar .hole-t .pcard .pipgrid { inset: 15px 9px; }
+.abar .hole-t .pcard .court { inset: 11px 7px; border-width: 1px; }
+.abar .hole-t .pcard .court b { font-size: 18px; } .abar .hole-t .pcard .court .cs { font-size: 9px; bottom: 4px; }
+
+/* showdown seal + receipt */
+.seal-big { position: absolute; right: 60px; bottom: 60px; z-index: 20; transform: rotate(-3deg); }
+.seal-big .inner { display: flex; flex-direction: column; gap: 8px; align-items: center;
+  background: var(--verification-container); color: var(--verification-strong);
+  border-radius: 22px 22px 22px 8px; padding: 18px 26px; box-shadow: 0 20px 50px rgba(18,183,106,.3); }
+.seal-big .row { display: flex; align-items: center; gap: 12px; font: 800 17px/1 var(--font-display); letter-spacing: .08em; text-transform: uppercase; }
+.seal-big .row .ok { width: 26px; height: 26px; border-radius: 999px; background: var(--verification); display: grid; place-items: center; }
+.seal-big .sub { font: 500 11px/1.4 var(--font-mono); letter-spacing: .1em; color: var(--verification-strong); opacity: .9; }
+.receipt-pill { position: absolute; left: 120px; bottom: 110px; z-index: 20;
+  display: inline-flex; align-items: center; gap: 10px;
+  font: 600 13px/1 var(--font-body); color: var(--ink);
+  background: #fff; border: 1.5px solid var(--ink-a14);
+  padding: 13px 18px; border-radius: var(--r-pill); box-shadow: 0 8px 20px var(--ink-a14); }
+
+/* ============ mobile frames (portrait + landscape) ============ */
+.mobile-wrap { position: absolute; inset: 118px 64px 40px; display: flex; gap: 56px; align-items: flex-start; }
+.mframe { position: relative; width: 390px; height: 844px; flex: none;
+  border-radius: 40px; border: 2px solid var(--ink-a16);
+  background: var(--paper); overflow: hidden; box-shadow: 0 40px 100px rgba(91,72,245,.22); }
+.mbar { position: absolute; top: 0; left: 0; right: 0; height: 52px; display: flex; align-items: center; gap: 10px; padding: 14px 16px 0; z-index: 30; }
+.mstage { position: absolute; left: 50%; top: 64px; transform: translateX(-50%); width: 380px; height: 310px; }
+.mstage .rail::before { inset: 9px; }
+.mstage .rail::after { inset: 24px; }
+.mstage .felt, .mstage .felt-noise { inset: 36px; }
+.mstage .felt::before { inset: 13px; }
+.mplate { position: absolute; transform: translate(-50%,-50%); display: flex; align-items: center; gap: 6px; z-index: 10;
+  background: #fff; border: 1.5px solid var(--ink-a10); border-radius: 11px 11px 11px 8px; padding: 4px 8px 4px 5px;
+  box-shadow: 0 6px 16px var(--ink-a16); }
+.mplate .ava { width: 24px; height: 24px; border-radius: 27%; overflow: hidden; flex: none; }
+.mplate .st { font: 500 9.5px/1 var(--font-mono); color: var(--ink-a55); white-space: nowrap; }
+.mplate--you { border-color: rgba(91,72,245,.55); box-shadow: 0 6px 16px var(--ink-a16), 0 0 0 1.5px rgba(91,72,245,.4), 0 0 22px rgba(91,72,245,.3); }
+.mplate--you .ava { width: 30px; height: 30px; }
+.mplate .timer { left: 3px; top: 3px; width: 34px; height: 34px; }
+.mplate .secs { width: 17px; height: 17px; font-size: 9px; top: -6px; left: -6px; }
+.mstage .board-t { position: absolute; left: 50%; transform: translateX(-50%); display: flex; top: 38%; gap: 7px; z-index: 6; }
+.mstage .board-t .pcard { width: 48px; height: 68px; border-radius: 6px;
+  background: linear-gradient(150deg, #FFFFFF 55%, #F4F1E8 100%);
+  box-shadow: 0 2px 0 var(--ink-a16), 0 10px 18px var(--ink-a26), inset 0 1px 0 rgba(255,255,255,.95); }
+.mstage .board-t .pcard .idx b { font-size: 10px; } .mstage .board-t .pcard .idx .s { font-size: 8px; }
+.mstage .board-t .pcard .pip { font-size: 8px; } .mstage .board-t .pcard .pip.ace { font-size: 16px; }
+.mstage .board-t .pcard .pipgrid { inset: 11px 6px; }
+.mstage .board-t .pcard .court { inset: 9px 5px; border-width: 1px; }
+.mstage .board-t .pcard .court b { font-size: 13px; } .mstage .board-t .pcard .court .cs { font-size: 7px; bottom: 3px; }
+.mstage .pot-wrap { top: 22%; gap: 9px; }
+.mstage .pot-plaque { font-size: 11px; padding: 8px 13px; }
+.mstage .pot-plaque span { font-size: 8px; margin-right: 6px; }
+.mstage .bet { gap: 3px; }
+.mstage .bet .amt { font-size: 8.5px; padding: 4px 7px; }
+.mstage .bet .stack3 { width: 34px; height: 40px; }
+.mstage .bet .stack3 .layer, .mstage .bet .stack3 .top { width: 34px; height: 15px; }
+.mstage .bet .stack3 .top { font-size: 8px; }
+.mstage .plaque { font-size: 8px; padding: 6px 13px; bottom: 11px; letter-spacing: .24em; text-indent: .24em; }
+.mstage .cback { width: 20px; height: 29px; border-radius: 3px; }
+.mstage .cback::after { font-size: 9px; }
+.minfo { position: absolute; left: 20px; right: 20px; top: 392px; z-index: 25;
+  display: flex; align-items: center; gap: 10px;
+  background: #fff; border: 1.5px solid var(--ink-a10);
+  border-radius: 16px 16px 16px 8px; padding: 12px 14px; box-shadow: 0 8px 20px var(--ink-a10); }
+.minfo .hn { font: 800 12px/1 var(--font-display); letter-spacing: .06em; color: var(--violet-deep); }
+.minfo .odds { margin-left: auto; font: 400 10px/1 var(--font-mono); color: var(--ink-a50); }
+.mhole { position: absolute; left: 0; right: 0; top: 452px; display: flex; justify-content: center; z-index: 24; }
+.mhole .hole-t .pcard { width: 96px; height: 132px; border-radius: 10px; }
+.mhole .hole-t .pcard .idx b { font-size: 16px; } .mhole .hole-t .pcard .idx .s { font-size: 12px; }
+.mhole .hole-t .pcard .pip { font-size: 12px; } .mhole .hole-t .pcard .pip.ace { font-size: 28px; }
+.mhole .hole-t .pcard .pipgrid { inset: 18px 10px; }
+.mhole .hole-t .pcard .court { inset: 13px 8px; border-width: 1px; }
+.mhole .hole-t .pcard .court b { font-size: 22px; } .mhole .hole-t .pcard .court .cs { font-size: 11px; bottom: 5px; }
+.msheet { position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 30;
+  background: #fff; border: 1.5px solid var(--ink-a10); border-radius: 24px 24px 24px 8px; padding: 14px 16px 30px;
+  box-shadow: 0 -10px 40px rgba(91,72,245,.18); }
+.msheet-grab { width: 44px; height: 4px; border-radius: 2px; background: var(--ink-a18); margin: 0 auto 14px; }
+.msheet .btn { border: none; }
+.msheet .slider { width: auto; flex: 1; min-width: 70px; }
+.home-bar { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); width: 110px; height: 5px; border-radius: 3px; background: var(--ink-a25); }
+.mframe-l { position: relative; width: 844px; height: 390px; flex: none;
+  border-radius: 34px; border: 2px solid var(--ink-a16);
+  background: var(--paper); overflow: hidden; box-shadow: 0 40px 100px rgba(91,72,245,.22); }
+.mbar-l { position: absolute; top: 0; left: 0; right: 0; height: 46px; display: flex; align-items: center; gap: 12px; padding: 0 18px; z-index: 30; }
+.mstage-l { position: absolute; left: 50%; top: 46px; transform: translateX(-50%); width: 700px; height: 330px; }
+.mstage-l .rail::before { inset: 9px; }
+.mstage-l .rail::after { inset: 24px; }
+.mstage-l .felt, .mstage-l .felt-noise { inset: 36px; }
+.mstage-l .felt::before { inset: 13px; }
+.mstage-l .board-t { position: absolute; left: 50%; transform: translateX(-50%); display: flex; top: 34%; gap: 7px; z-index: 6; }
+.mstage-l .board-t .pcard { width: 46px; height: 65px; border-radius: 6px;
+  background: linear-gradient(150deg, #FFFFFF 55%, #F4F1E8 100%);
+  box-shadow: 0 2px 0 var(--ink-a16), 0 10px 18px var(--ink-a26), inset 0 1px 0 rgba(255,255,255,.95); }
+.mstage-l .board-t .pcard .idx b { font-size: 10px; } .mstage-l .board-t .pcard .idx .s { font-size: 8px; }
+.mstage-l .board-t .pcard .pip { font-size: 8px; } .mstage-l .board-t .pcard .pip.ace { font-size: 15px; }
+.mstage-l .board-t .pcard .pipgrid { inset: 10px 6px; }
+.mstage-l .board-t .pcard .court { inset: 8px 5px; border-width: 1px; }
+.mstage-l .board-t .pcard .court b { font-size: 12px; } .mstage-l .board-t .pcard .court .cs { font-size: 7px; bottom: 3px; }
+.mstage-l .pot-wrap { top: 19%; gap: 9px; }
+.mstage-l .pot-plaque { font-size: 11px; padding: 8px 13px; }
+.mstage-l .pot-plaque span { font-size: 8px; margin-right: 6px; }
+.mstage-l .plaque { font-size: 8px; padding: 6px 13px; bottom: 12px; letter-spacing: .24em; text-indent: .24em; }
+.mstage-l .bet { gap: 3px; }
+.mstage-l .bet .amt { font-size: 8.5px; padding: 4px 7px; }
+.mstage-l .bet .stack3 { width: 34px; height: 40px; }
+.mstage-l .bet .stack3 .layer, .mstage-l .bet .stack3 .top { width: 34px; height: 15px; }
+.mstage-l .bet .stack3 .top { font-size: 8px; }
+.abar-l { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 30;
+  width: 580px; display: flex; align-items: center; gap: 12px;
+  background: #fff; border: 1.5px solid var(--ink-a10); border-radius: 18px 18px 18px 8px;
+  padding: 10px 14px; box-shadow: 0 16px 40px rgba(91,72,245,.22); }
+.abar-l .hole-t .pcard { width: 42px; height: 60px; border-radius: 6px; }
+.abar-l .hole-t .pcard .idx b { font-size: 10px; } .abar-l .hole-t .pcard .idx .s { font-size: 8px; }
+.abar-l .hole-t .pcard .pip { font-size: 7px; } .abar-l .hole-t .pcard .pip.ace { font-size: 14px; }
+.abar-l .hole-t .pcard .pipgrid { inset: 9px 5px; }
+.abar-l .hole-t .pcard .court { inset: 7px 4px; border-width: 1px; }
+.abar-l .hole-t .pcard .court b { font-size: 12px; } .abar-l .hole-t .pcard .court .cs { font-size: 7px; bottom: 3px; }
+.abar-l .btn { padding: 10px 15px; font-size: 12.5px; border: none; white-space: nowrap; }
+.abar-l .slider { width: 150px; flex: none; }
+.abar-l .slider .ticks { display: none; }
+.adapt-notes { flex: 1; max-width: 640px; }
+.adapt-notes h3 { font: 800 26px/1.15 var(--font-display); letter-spacing: -0.02em; margin: 0 0 10px; color: var(--ink); }
+.adapt-notes > p { font: 400 14px/1.65 var(--font-body); color: var(--ink-soft); margin: 0 0 22px; }
+.adapt-row { display: flex; gap: 16px; align-items: flex-start; border-top: 1px solid var(--line); padding: 18px 0; }
+.adapt-row:last-child { border-bottom: 1px solid var(--line); }
+.adapt-row .k { font: 500 10px/1.8 var(--font-mono); letter-spacing: .14em; text-transform: uppercase; color: #5C7A16;
+  background: var(--lime-container); border: 1px solid rgba(122,160,10,.35); padding: 5px 10px; border-radius: 6px; flex: none; margin-top: 2px; }
+.adapt-row div { font: 400 14px/1.65 var(--font-body); color: var(--ink-soft); }
+.adapt-row b { color: var(--ink); }
+
+
+/* ============ theme variants — mint / sand（低刺激淡色） ============ */
+.screen[data-theme="mint"] .blob-violet { background: radial-gradient(circle at center, rgba(127,163,30,.12) 0%, transparent 65%); }
+.screen[data-theme="mint"] .blob-lime { background: radial-gradient(circle at center, rgba(191,239,69,.38) 0%, transparent 62%); }
+.screen[data-theme="mint"] .blob-tan { background: radial-gradient(circle at center, rgba(255,107,61,.06) 0%, transparent 62%); }
+.screen[data-theme="mint"] .grid { background-image: linear-gradient(rgba(127,163,30,.05) 1px, transparent 1px), linear-gradient(90deg, rgba(127,163,30,.05) 1px, transparent 1px); }
+.screen[data-theme="mint"] .rail {
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(255,255,255,.9), transparent 46%),
+    linear-gradient(155deg, #EAF6D2 0%, #D3EDAA 42%, #BCE285 72%, #A9D56E 100%);
+  box-shadow: 0 44px 90px rgba(127,163,30,.20), 0 12px 28px var(--ink-a10),
+    inset 0 3px 3px rgba(255,255,255,.95), inset 0 -10px 24px rgba(90,120,20,.16);
+}
+.screen[data-theme="mint"] .rail::before { border-color: rgba(90,120,20,.35); }
+.screen[data-theme="mint"] .rail::after { background: #fff; }
+.screen[data-theme="mint"] .felt {
+  background:
+    radial-gradient(ellipse at 50% 24%, rgba(255,255,255,.6) 0%, transparent 46%),
+    radial-gradient(ellipse at 50% 46%, #EFF8DF 0%, #E1F1C4 42%, #D0E8A8 70%, #BEDF8C 100%);
+  box-shadow:
+    inset 0 10px 34px var(--ink-a12),
+    inset 0 -8px 26px var(--ink-a08),
+    inset 6px 0 24px var(--ink-a05),
+    inset -6px 0 24px var(--ink-a05);
+}
+.screen[data-theme="mint"] .felt::before { border-color: rgba(90,120,20,.22); background: radial-gradient(ellipse at 50% 34%, rgba(255,255,255,.45), transparent 60%); }
+.screen[data-theme="mint"] .felt-noise { opacity: .24; }
+.screen[data-theme="mint"] .seat { background: #fff; color: var(--ink); border-color: rgba(90,120,20,.35); }
+
+.screen[data-theme="sand"] .blob-violet { background: radial-gradient(circle at center, rgba(255,107,61,.10) 0%, transparent 65%); }
+.screen[data-theme="sand"] .blob-lime { background: radial-gradient(circle at center, rgba(191,239,69,.22) 0%, transparent 62%); }
+.screen[data-theme="sand"] .blob-tan { background: radial-gradient(circle at center, rgba(255,107,61,.20) 0%, transparent 62%); }
+.screen[data-theme="sand"] .grid { background-image: linear-gradient(rgba(168,84,20,.05) 1px, transparent 1px), linear-gradient(90deg, rgba(168,84,20,.05) 1px, transparent 1px); }
+.screen[data-theme="sand"] .rail {
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(255,255,255,.9), transparent 46%),
+    linear-gradient(155deg, #FFEFDD 0%, #FFD9B4 42%, #FFC489 72%, #FFB46F 100%);
+  box-shadow: 0 44px 90px rgba(255,107,61,.18), 0 12px 28px var(--ink-a10),
+    inset 0 3px 3px rgba(255,255,255,.95), inset 0 -10px 24px rgba(168,84,20,.14);
+}
+.screen[data-theme="sand"] .rail::before { border-color: rgba(168,84,20,.32); }
+.screen[data-theme="sand"] .rail::after { background: #fff; }
+.screen[data-theme="sand"] .felt {
+  background:
+    radial-gradient(ellipse at 50% 24%, rgba(255,255,255,.6) 0%, transparent 46%),
+    radial-gradient(ellipse at 50% 46%, #FFF6EA 0%, #FFEBD3 42%, #FFDFBC 70%, #FFD0A2 100%);
+  box-shadow:
+    inset 0 10px 34px var(--ink-a12),
+    inset 0 -8px 26px var(--ink-a08),
+    inset 6px 0 24px var(--ink-a05),
+    inset -6px 0 24px var(--ink-a05);
+}
+.screen[data-theme="sand"] .felt::before { border-color: rgba(168,84,20,.20); background: radial-gradient(ellipse at 50% 34%, rgba(255,255,255,.45), transparent 60%); }
+.screen[data-theme="sand"] .felt-noise { opacity: .24; }
+.screen[data-theme="sand"] .seat { background: var(--lime); color: var(--ink); border-color: #fff; }
+
+/* 淡色毡上白牌需要描边 + 更实的投影 */
+.screen[data-theme="mint"] .board-t .pcard, .screen[data-theme="sand"] .board-t .pcard,
+.screen[data-theme="mint"] .hole-t .pcard, .screen[data-theme="sand"] .hole-t .pcard,
+.screen[data-theme="mint"] .mini-cards .pcard, .screen[data-theme="sand"] .mini-cards .pcard {
+  border: 1px solid var(--card-edge);
+  box-shadow: 0 3px 0 var(--ink-a10), 0 14px 26px var(--ink-a22), inset 0 1px 0 #fff;
+}
+.screen[data-theme="mint"] .plate, .screen[data-theme="sand"] .plate { border-color: var(--ink-a10); box-shadow: var(--shadow-plate); }
+.screen[data-theme="mint"] .pot-plaque, .screen[data-theme="sand"] .pot-plaque { border-color: var(--ink-a14); }
+
+/* themes palette strip */
+.theme-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+.theme-card { background: #fff; border: 1.5px solid var(--line); border-radius: 20px 20px 20px var(--r-accent); padding: 22px; box-shadow: var(--shadow-1); display: flex; flex-direction: column; gap: 14px; }
+.theme-swatch { display: flex; gap: 10px; }
+.theme-swatch span { flex: 1; height: 46px; border-radius: 12px 12px 12px var(--r-accent); border: 1px solid var(--line); }
+.theme-card b { font: 700 17px/1.2 var(--font-display); color: var(--ink); }
+.theme-card p { font: 400 13px/1.55 var(--font-body); color: var(--ink-soft); margin: 0; }
+.theme-card .tuse { font: 400 11px/1.5 var(--font-mono); color: var(--ink-a50); }
+
+/* ============ motion board ============ */
+.motion-board { width: 1440px; margin: 40px auto 0; padding: 56px 64px 72px; background: var(--paper); position: relative; }
+.motion-board h2 { font: 800 40px/1.1 var(--font-display); letter-spacing: -0.02em; margin: 0 0 10px; color: var(--ink); }
+.motion-board > p { font: 400 16px/1.6 var(--font-body); color: var(--ink-soft); max-width: 64ch; margin: 0 0 44px; }
+.motion-board > p .hl2 { color: var(--violet-deep); font-weight: 600; }
+.story-row { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; margin-bottom: 32px; }
+.story { background: #fff; border: 1.5px solid var(--line); border-radius: 22px 22px 22px 8px; padding: 26px; box-shadow: var(--shadow-1); }
+.story-head { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
+.story-head .idx { font: 800 11px/1 var(--font-mono); color: var(--ink); background: var(--lime); padding: 6px 9px; border-radius: 6px; letter-spacing: .08em; }
+.story-head h3 { font: 700 18px/1.2 var(--font-display); margin: 0; color: var(--ink); }
+.story-frames { display: flex; gap: 18px; align-items: flex-end; min-height: 120px; padding: 14px 16px; border-radius: 14px; background: var(--paper-dim); border: 1px solid var(--line); margin-bottom: 16px; }
+.story-frames .cap { display: block; font: 400 10.5px/1.4 var(--font-mono); color: var(--ink-a50); margin-top: 10px; max-width: 130px; }
+.ringframe, .deal-kf, .chip-kf, .win-kf, .seat-kf, .micro-cell { display: flex; flex-direction: column; align-items: flex-start; }
+.ring { width: 74px; height: 74px; border-radius: 999px; position: relative; display: block; }
+.ring::before { content: ''; position: absolute; inset: 7px; border-radius: 999px; background: radial-gradient(ellipse at 35% 30%, #fff, #EDEAF8 75%); border: 1px solid var(--line); }
+.ring::after { content: '12'; position: absolute; top: -2px; left: 50%; transform: translateX(-50%); font: 800 9px/1 var(--font-mono); color: var(--ink-a50); z-index: 1; }
+.r-vio { background: conic-gradient(from 0deg, var(--violet) 0 calc(var(--p)*1%), var(--ink-a10) 0 100%); }
+.r-tan { background: conic-gradient(from 0deg, var(--tangerine) 0 calc(var(--p)*1%), var(--ink-a10) 0 100%); }
+.r-red { background: conic-gradient(from 0deg, #E5484D 0 calc(var(--p)*1%), var(--ink-a10) 0 100%); }
+.r-full { background: conic-gradient(from 0deg, var(--verification) 0 100%); }
+.deal-kf .deck { width: 44px; height: 62px; border-radius: 6px; display: block; box-shadow: 2px 2px 0 #D9D6F8, 4px 4px 0 #C5C1F2, 6px 6px 0 #B0ACEA, 0 10px 20px var(--ink-a18);
+  background: repeating-linear-gradient(45deg, rgba(255,255,255,.14) 0 2px, transparent 2px 7px), linear-gradient(160deg, #6C5BFA, #4A3AD8 70%); border: 1.5px solid #fff; }
+.deal-kf .flycard { width: 44px; height: 62px; border-radius: 6px; display: block; background: linear-gradient(150deg, #FFF 55%, #F4F1E8 100%); border: 1px solid var(--card-edge); box-shadow: 0 10px 20px var(--ink-a18); }
+.deal-kf .flycard.f1 { transform: rotate(8deg) translate(26px, -12px); }
+.deal-kf .flycard.f2.landed { transform: rotate(0deg) translate(64px, 0); box-shadow: 0 4px 10px var(--ink-a16); }
+.chip-kf { position: relative; width: 150px; }
+.chip-kf .arc { position: absolute; left: 24px; top: -14px; width: 104px; height: 46px; border-top: 2px dashed rgba(91,72,245,.45); border-radius: 999px; }
+.win-kf .seal-mini { display: inline-flex; align-items: center; gap: 8px; font: 700 12px/1 var(--font-display); letter-spacing: .06em; text-transform: uppercase;
+  color: var(--verification-strong); background: var(--verification-container); padding: 10px 14px; border-radius: 12px 12px 12px 8px; }
+.win-kf .seal-mini .ok { width: 16px; height: 16px; border-radius: 999px; background: var(--verification); display: grid; place-items: center; }
+.foldcards { display: flex; gap: 4px; opacity: .5; filter: saturate(.6); }
+.story-spec { font: 400 13px/1.7 var(--font-body); color: var(--ink-soft); margin: 0; }
+.story-spec b { color: var(--ink); }
+
+/* ============ component sheet + avatars ============ */
+.sheet { width: 1440px; margin: 40px auto 0; background: var(--paper); position: relative; padding: 56px 64px 72px; }
+.sheet h2 { font: 800 34px/1.1 var(--font-display); letter-spacing: -0.02em; margin: 0 0 8px; color: var(--ink); }
+.sheet .sub { font: 400 15px/1.6 var(--font-body); color: var(--ink-soft); margin-bottom: 40px; max-width: 60ch; }
+.sheet-row { display: flex; gap: 40px; align-items: flex-end; margin-bottom: 48px; }
+.sheet-row .al { align-items: stretch; }
+.sheet-card { background: #fff; border: 1.5px solid var(--line); border-radius: 22px 22px 22px 8px; padding: 28px; flex: 1; box-shadow: var(--shadow-1); }
+.sheet-card h3 { font: 500 11px/1 var(--font-mono); letter-spacing: .18em; text-transform: uppercase; color: var(--ink-a45); margin: 0 0 20px; }
+.bigcards { display: flex; gap: 18px; }
+.bigcards .pcard { width: 108px; height: 152px; border-radius: 11px; background: linear-gradient(150deg, #FFFFFF 55%, #F4F1E8 100%);
+  box-shadow: 0 4px 0 var(--ink-a14), 0 18px 34px var(--ink-a20), inset 0 1px 0 rgba(255,255,255,.95); }
+.bigcards .pcard .idx b { font-size: 20px; } .bigcards .pcard .idx .s { font-size: 15px; }
+.bigcards .pcard .pip { font-size: 17px; } .bigcards .pcard .pip.ace { font-size: 40px; }
+.bigcards .pcard .pipgrid { inset: 24px 13px; }
+.bigcards .pcard .court { inset: 16px 11px; border-width: 1.2px; }
+.bigcards .pcard .court b { font-size: 30px; } .bigcards .pcard .court .cs { font-size: 14px; bottom: 7px; }
+.sheet-note { font: 400 13px/1.6 var(--font-body); color: var(--ink-soft); margin-top: 18px; }
+.sheet-card .stack3, .chips-col .stack3 { height: 72px; }
+.stackrow { display: flex; gap: 34px; align-items: flex-end; }
+.stacklbl { font: 400 11px/1.6 var(--font-mono); color: var(--ink-a50); margin-top: 10px; text-align: center; }
+  box-shadow: 0 2px 0 var(--ink-a14), 0 8px 14px var(--ink-a18), inset 0 1px 0 rgba(255,255,255,.95); }
+.mini-cards .pcard .idx b { font-size: 11px; } .mini-cards .pcard .idx .s { font-size: 9px; }
+.mini-cards .pcard .court { inset: 8px 5px; border-width: 1px; }
+.mini-cards .pcard .court b { font-size: 14px; } .mini-cards .pcard .court .cs { font-size: 8px; bottom: 4px; }
+.ava-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 14px; }
+.ava-tile { background: var(--paper-dim); border: 1px solid var(--line); border-radius: 18px 18px 18px 8px; padding: 16px 10px 14px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.ava-lg { width: 72px; height: 72px; border-radius: 24px 24px 24px 8px; overflow: hidden; display: block; box-shadow: 0 10px 24px var(--ink-a16); }
+.ava-tile .code { font: 800 13px/1 var(--font-display); letter-spacing: .08em; }
+.ava-tile .anm { font: 400 10.5px/1.3 var(--font-body); color: var(--ink-soft); text-align: center; }
+@media (max-width: 960px) { .story-row { grid-template-columns: 1fr; } .mobile-wrap { flex-direction: column; } }
+</style>
+</head>
+<body data-probe>
+
+<!-- ================================================== -->
+<!-- SCREEN A · 9-max 桌面 · 行动轮                      -->
+<!-- ================================================== -->
+<div class="screen" id="s-a" data-theme="mint">
+  <span class="screen-label">Table · Screen A — 9-max desktop · your action (river) · MINT (default)</span>
+  <div class="ambient"><div class="blob-violet"></div><div class="blob-lime"></div><div class="blob-tan"></div><div class="grid"></div></div>
+
+  <div class="tbar">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--ink-a60)" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
+    <span class="tbl-name">Emerald Table 7</span>
+    <span class="tbl-meta">NO-LIMIT HOLD’EM · BLINDS 10/20 · 9-MAX</span>
+    <span class="stage tchip"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span>Proofs <b>24/24 verified</b></span>
+    <span class="tchip">Hand #4821</span>
+  </div>
+
+  <div class="table-zone">
+    <div class="rail"></div>
+    <div class="felt"><div class="felt-noise"></div></div>
+
+    <div class="pot-wrap">
+      <span class="stack3" style="--c:var(--chip-1000); --c-light:var(--chip-1000-light); --c-dark:var(--chip-1000-dark)">
+        <span class="layer" style="bottom:0"></span><span class="layer" style="bottom:5px"></span><span class="layer" style="bottom:10px"></span><span class="top" style="bottom:15px">1000</span>
+      </span>
+      <span class="stack3" style="--c:var(--chip-500); --c-light:var(--chip-500-light); --c-dark:var(--chip-500-dark)">
+        <span class="layer" style="bottom:0"></span><span class="layer" style="bottom:5px"></span><span class="layer" style="bottom:10px"></span><span class="layer" style="bottom:15px"></span><span class="top" style="bottom:20px">500</span>
+      </span>
+      <span class="pot-plaque"><span>POT</span>1,240</span>
+    </div>
+
+    <div class="board-t" data-cards="A♠,7♦,9♣,2♠"></div>
+
+    <div class="bet" style="left:392px; top:342px"><span class="stack3" style="--c:var(--chip-ink); --c-light:var(--chip-ink-light); --c-dark:var(--chip-ink-dark)"><span class="layer" style="bottom:0"></span><span class="layer" style="bottom:5px"></span><span class="top" style="bottom:10px">100</span></span><span class="amt">CALL 200</span></div>
+    <div class="bet" style="right:392px; top:342px"><span class="stack3" style="--c:var(--chip-500); --c-light:var(--chip-500-light); --c-dark:var(--chip-500-dark)"><span class="layer" style="bottom:0"></span><span class="layer" style="bottom:5px"></span><span class="top" style="bottom:10px">500</span></span><span class="amt">CALL 200</span></div>
+    <div class="bet" style="left:748px; top:522px"><span class="stack3" style="--c:var(--chip-ink); --c-light:var(--chip-ink-light); --c-dark:var(--chip-ink-dark)"><span class="layer" style="bottom:0"></span><span class="layer" style="bottom:5px"></span><span class="layer" style="bottom:10px"></span><span class="top" style="bottom:15px">100</span></span><span class="amt">BET 300</span></div>
+
+    <div class="plate" style="left:24%; top:10%">
+      <span class="ava" data-mbti="INTJ"></span>
+      <span class="who"><span class="nm">Karo_9</span><span class="st">stack <b>1,860</b></span></span>
+      <span class="act act--fold">FOLD</span>
+    </div>
+    <div class="plate" style="left:50%; top:4.5%">
+      <span class="cbacks"><span class="cback"></span><span class="cback red"></span></span>
+      <span class="who"><span class="nm">quads_r_us</span><span class="st">stack <b>2,410</b></span></span>
+      <span class="act act--call">CALL 200</span>
+    </div>
+    <div class="plate" style="left:76%; top:10%">
+      <span class="ava" data-mbti="INTP"></span>
+      <span class="who"><span class="nm">tilefish</span><span class="st">stack <b>940</b></span></span>
+      <span class="act act--think">THINKING…</span>
+    </div>
+    <div class="plate" style="left:96%; top:34%">
+      <span class="cbacks"><span class="cback"></span><span class="cback"></span></span>
+      <span class="who"><span class="nm">shanoya</span><span class="st">stack <b>1,540</b></span></span>
+      <span class="act act--call">CHECK</span>
+    </div>
+    <div class="plate" style="left:96%; top:66%">
+      <span class="cbacks"><span class="cback red"></span><span class="cback"></span></span>
+      <span class="who"><span class="nm">Naya</span><span class="st">stack <b>2,080</b></span></span>
+      <span class="act act--raise">BET 300</span>
+    </div>
+    <div class="plate plate--you" style="left:50%; top:90%">
+      <span class="secs">12</span>
+      <span class="timer"></span>
+      <span class="ava" data-mbti="ENTJ"></span>
+      <span class="who"><span class="nm">you · <b style="color:#5B48F5">BTN</b></span><span class="st">stack <b>3,240</b></span></span>
+    </div>
+    <div class="plate" style="left:74%; top:88%">
+      <span class="ava" data-mbti="ISTJ"></span>
+      <span class="who"><span class="nm">Grundy</span><span class="st">stack <b>1,310</b></span></span>
+      <span class="act act--fold">FOLD</span>
+    </div>
+    <div class="plate" style="left:26%; top:88%">
+      <span class="cbacks"><span class="cback"></span><span class="cback red"></span></span>
+      <span class="who"><span class="nm">Pico</span><span class="st">stack <b>760</b></span></span>
+      <span class="act act--call">CALL 200</span>
+    </div>
+    <div class="plate" style="left:4%; top:48%">
+      <span class="ava" data-mbti="ESFP"></span>
+      <span class="who"><span class="nm">moonboy3</span><span class="st">stack <b>1,120</b></span></span>
+      <span class="act act--fold">FOLD</span>
+    </div>
+
+    <span class="seat" style="left:57.5%; top:74%">D</span>
+  </div>
+
+  <div class="abar">
+    <div class="hole-slot">
+      <span class="hole-label">TWO PAIR · ACES &amp; TWOS</span>
+      <div class="hole-t" data-cards="A♥,K♦"></div>
+    </div>
+    <div class="act-grp">
+      <a class="btn btn--fold">Fold</a>
+      <a class="btn btn--call">Check</a>
+      <div>
+        <div class="slider"><span class="track"></span><span class="fill"></span><span class="knob"></span>
+          <span class="ticks"><span>min</span><span>½ pot</span><span>pot</span><span>all-in</span></span>
+        </div>
+        <div class="quick"><span>120</span><span>300</span><span>760</span></div>
+      </div>
+      <a class="btn btn--raise">Raise to 300</a>
+    </div>
+  </div>
+</div>
+
+<!-- ================================================== -->
+<!-- SCREEN B · 9-max 桌面 · 摊牌全绿                    -->
+<!-- ================================================== -->
+<div class="screen" id="s-b" data-theme="mint">
+  <span class="screen-label">Table · Screen B — showdown, all proofs green · MINT</span>
+  <div class="ambient"><div class="blob-violet"></div><div class="blob-lime"></div><div class="blob-tan"></div><div class="grid"></div></div>
+
+  <div class="tbar">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--ink-a60)" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
+    <span class="tbl-name">Emerald Table 7</span>
+    <span class="tbl-meta">SHOWDOWN · HAND #4821</span>
+    <span class="stage tchip"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span>Proofs <b>29/29 verified</b></span>
+    <span class="tchip">Settle ✓ · anchoring on Monad…</span>
+  </div>
+
+  <div class="table-zone">
+    <div class="rail"></div>
+    <div class="felt"><div class="felt-noise"></div></div>
+
+    <div class="pot-wrap">
+      <span class="stack3" style="--c:var(--chip-1000); --c-light:var(--chip-1000-light); --c-dark:var(--chip-1000-dark)">
+        <span class="layer" style="bottom:0"></span><span class="layer" style="bottom:5px"></span><span class="layer" style="bottom:10px"></span><span class="top" style="bottom:15px">1000</span>
+      </span>
+      <span class="pot-plaque"><span>POT → YOU</span><span class="won2">+1,480</span></span>
+    </div>
+
+    <div class="board-t" data-cards="A♠,7♦,9♣,2♠,2♥"></div>
+
+    <div class="plate" style="left:24%; top:10%">
+      <span class="ava" data-mbti="INTJ"></span>
+      <span class="who"><span class="nm">Karo_9</span><span class="st">folded preflop</span></span>
+    </div>
+    <div class="plate" style="left:50%; top:4.5%">
+      <span class="mini-cards" data-cards="Q♦,Q♣"></span>
+      <span class="who"><span class="nm">quads_r_us</span><span class="st">two pair · queens &amp; twos</span></span>
+    </div>
+    <div class="plate" style="left:76%; top:10%">
+      <span class="ava" data-mbti="INTP"></span>
+      <span class="who"><span class="nm">tilefish</span><span class="st">folded on turn</span></span>
+    </div>
+    <div class="plate" style="left:96%; top:34%">
+      <span class="ava" data-mbti="ISFP"></span>
+      <span class="who"><span class="nm">shanoya</span><span class="st">folded on turn</span></span>
+    </div>
+    <div class="plate" style="left:96%; top:66%">
+      <span class="ava" data-mbti="ENFJ"></span>
+      <span class="who"><span class="nm">Naya</span><span class="st">folded on river</span></span>
+    </div>
+    <div class="plate plate--win" style="left:50%; top:90%">
+      <span class="ava" data-mbti="ENTJ"></span>
+      <span class="who"><span class="nm">you · <b style="color:#5B48F5">BTN</b></span><span class="st">stack <b>4,720</b></span></span>
+      <span class="won">+1,480</span>
+      <span class="act act--call" style="background:var(--lime); color:var(--ink)">WINNER</span>
+    </div>
+    <div class="plate" style="left:74%; top:88%">
+      <span class="ava" data-mbti="ISTJ"></span>
+      <span class="who"><span class="nm">Grundy</span><span class="st">folded preflop</span></span>
+    </div>
+    <div class="plate" style="left:26%; top:88%">
+      <span class="ava" data-mbti="ISTP"></span>
+      <span class="who"><span class="nm">Pico</span><span class="st">folded on river</span></span>
+    </div>
+    <div class="plate" style="left:4%; top:48%">
+      <span class="ava" data-mbti="ESFP"></span>
+      <span class="who"><span class="nm">moonboy3</span><span class="st">folded preflop</span></span>
+    </div>
+
+    <span class="seat" style="left:57.5%; top:74%">D</span>
+  </div>
+
+  <div class="hole-float" style="left:50%; bottom:284px; transform:translateX(-50%)">
+    <div class="hole-t" data-cards="A♥,K♦"></div>
+  </div>
+  <span class="hand-name" style="left:50%; transform:translateX(-50%); bottom:440px">TWO PAIR · ACES &amp; TWOS · WINNER</span>
+
+  <div class="seal-big"><div class="inner">
+    <span class="row"><span class="ok"><svg width="14" height="14" viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span>All checks passed</span>
+    <span class="sub">SHUFFLE ✓ DEAL ✓ REVEAL ✓ SETTLE ✓ · 83 MS IN-BROWSER</span>
+  </div></div>
+  <span class="receipt-pill"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#14122B" stroke-width="2" stroke-linecap="round"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3z"/><path d="M9 8h6M9 12h6"/></svg>Open hand receipt · #4821</span>
+</div>
+
+<!-- ================================================== -->
+<!-- SCREEN C · 手机竖屏 390×844（9人适配）              -->
+<!-- ================================================== -->
+<div class="screen" id="s-c" data-theme="mint" style="height:980px">
+  <span class="screen-label">Table · Screen C — mobile portrait 390 × 844 · MINT</span>
+  <div class="ambient"><div class="blob-violet"></div><div class="blob-lime"></div><div class="blob-tan"></div><div class="grid"></div></div>
+
+  <div class="mobile-wrap">
+    <div class="mframe">
+      <div class="mbar">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--ink-a60)" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
+        <span style="font:700 14px/1 var(--font-display)">Emerald 7</span>
+        <span style="font:400 10px/1 var(--font-mono); color:var(--ink-a50)">10/20 · 9-MAX</span>
+        <span style="flex:1"></span>
+        <span class="tchip" style="padding:8px 12px; font-size:11px"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span><b>24/24</b></span>
+      </div>
+      <div class="mstage">
+        <div class="rail"></div>
+        <div class="felt"><div class="felt-noise"></div></div>
+        <div class="pot-wrap">
+          <span class="stack3" style="--c:var(--chip-1000); --c-light:var(--chip-1000-light); --c-dark:var(--chip-1000-dark)">
+            <span class="layer" style="bottom:0"></span><span class="layer" style="bottom:5px"></span><span class="top" style="bottom:10px">1000</span>
+          </span>
+          <span class="pot-plaque"><span>POT</span>1,240</span>
+        </div>
+        <div class="board-t" data-cards="A♠,7♦,9♣,2♠"></div>
+        <div class="mplate" style="left:24%; top:10%"><span class="ava" data-mbti="INTJ"></span><span class="st">1,860</span></div>
+        <div class="mplate" style="left:50%; top:6%"><span class="cbacks"><span class="cback"></span><span class="cback red"></span></span><span class="st">2,410</span></div>
+        <div class="mplate" style="left:76%; top:10%"><span class="ava" data-mbti="INTP"></span><span class="st">940</span></div>
+        <div class="mplate" style="left:92%; top:33%"><span class="cbacks"><span class="cback"></span><span class="cback"></span></span></div>
+        <div class="mplate" style="left:92%; top:67%"><span class="ava" data-mbti="ENFJ"></span><span class="st">2,080</span></div>
+        <div class="mplate" style="left:8%; top:33%"><span class="ava" data-mbti="ESFP"></span><span class="st">1,120</span></div>
+        <div class="mplate mplate--you" style="left:50%; top:90%"><span class="secs">12</span><span class="timer"></span><span class="ava" data-mbti="ENTJ"></span><span class="st">3,240</span></div>
+        <div class="mplate" style="left:24%; top:88%"><span class="ava" data-mbti="ISTP"></span><span class="st">760</span></div>
+        <div class="mplate" style="left:76%; top:88%"><span class="ava" data-mbti="ISTJ"></span><span class="st">1,310</span></div>
+        <span class="seat" style="left:57%; top:70%; width:22px; height:22px; font-size:10px">D</span>
+        <div class="bet" style="left:104px; top:252px"><span class="stack3" style="--c:var(--chip-ink); --c-light:var(--chip-ink-light); --c-dark:var(--chip-ink-dark)"><span class="layer" style="bottom:0"></span><span class="layer" style="bottom:5px"></span><span class="top" style="bottom:10px">100</span></span><span class="amt">CALL 200</span></div>
+        <div class="bet" style="right:96px; top:252px"><span class="stack3" style="--c:var(--chip-500); --c-light:var(--chip-500-light); --c-dark:var(--chip-500-dark)"><span class="layer" style="bottom:0"></span><span class="layer" style="bottom:5px"></span><span class="top" style="bottom:10px">500</span></span><span class="amt">BET 300</span></div>
+      </div>
+      <div class="minfo">
+        <span class="hn">TWO PAIR · ACES &amp; TWOS</span>
+        <span class="odds">pot 1,240 · call 200 · odds 6.2:1 · ✓ 24/24</span>
+      </div>
+      <div class="mhole"><div class="hole-t" data-cards="A♥,K♦"></div></div>
+      <div class="msheet">
+        <div class="msheet-grab"></div>
+        <div style="display:flex; gap:8px">
+          <a class="btn btn--fold" style="flex:1; justify-content:center; padding:13px 0; font-size:14px">Fold</a>
+          <a class="btn btn--call" style="flex:1; justify-content:center; padding:13px 0; font-size:14px">Check</a>
+          <a class="btn btn--raise" style="flex:1.3; justify-content:center; padding:13px 0; font-size:14px">Raise 300</a>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center; margin-top:10px">
+          <div class="slider"><span class="track"></span><span class="fill"></span><span class="knob"></span></div>
+          <span class="quick" style="margin-top:0"><span>120</span><span>300</span><span>760</span></span>
+        </div>
+        <div class="home-bar"></div>
+      </div>
+    </div>
+
+    <div class="adapt-notes">
+      <h3>Portrait — 等比舞台 + 底部 sheet</h3>
+      <p>竖屏是牌桌的主战场：舞台整体等比缩放，UI 铬层钉死；九席压缩为「头像 + 筹码」两级信息。</p>
+      <div class="adapt-row"><span class="k">等比 STAGE</span><div>牌桌世界 <b>min(w/1240, h/700)</b> 等比缩放（本屏 ≈0.27），相对位置百分比存储；触点坐标同函数反算 —— 桌面与手机共用同一布局函数。</div></div>
+      <div class="adapt-row"><span class="k">九席降级</span><div>座位牌 → 头像 + 筹码两行内信息；名字仅在 hover/长按浮现；己方座位保留计时环与秒数。</div></div>
+      <div class="adapt-row"><span class="k">行动 sheet</span><div>底部 sheet 钉死：grab 条 + 主操作（Fold/Check/Raise）+ 滑杆加注；触达高 ≥44px；padding-bottom 对齐 safe-area。</div></div>
+      <div class="adapt-row" style="border:none"><span class="k">信息取舍</span><div>底牌独立成层（在 sheet 之上、舞台之下）；证明 chip 收缩为「24/24」；牌名标签缩进信息带。</div></div>
+    </div>
+  </div>
+</div>
+
+<!-- ================================================== -->
+<!-- SCREEN D · 手机横屏 844×390（9人适配）              -->
+<!-- ================================================== -->
+<div class="screen" id="s-d" data-theme="mint" style="height:660px">
+  <span class="screen-label">Table · Screen D — mobile landscape 844 × 390 · MINT</span>
+  <div class="ambient"><div class="blob-violet"></div><div class="blob-lime"></div><div class="blob-tan"></div><div class="grid"></div></div>
+
+  <div class="mobile-wrap" style="inset:104px 64px 40px; align-items:center">
+    <div class="mframe-l">
+      <div class="mbar-l">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--ink-a60)" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
+        <span style="font:700 14px/1 var(--font-display)">Emerald 7</span>
+        <span style="font:400 10px/1 var(--font-mono); color:var(--ink-a50)">10/20 · 9-MAX · HAND #4821</span>
+        <span style="flex:1"></span>
+        <span class="tchip" style="padding:8px 12px; font-size:11px"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span><b>24/24</b></span>
+      </div>
+      <div class="mstage-l">
+        <div class="rail"><div class="plaque">PROOFPLAY · MONAD</div></div>
+        <div class="felt"><div class="felt-noise"></div></div>
+        <div class="pot-wrap">
+          <span class="stack3" style="--c:var(--chip-1000); --c-light:var(--chip-1000-light); --c-dark:var(--chip-1000-dark)">
+            <span class="layer" style="bottom:0"></span><span class="layer" style="bottom:5px"></span><span class="top" style="bottom:10px">1000</span>
+          </span>
+          <span class="pot-plaque"><span>POT</span>1,240</span>
+        </div>
+        <div class="board-t" data-cards="A♠,7♦,9♣,2♠"></div>
+        <div class="mplate" style="left:26%; top:12%"><span class="ava" data-mbti="INTJ"></span><span class="st">1,860</span></div>
+        <div class="mplate" style="left:50%; top:7%"><span class="cbacks"><span class="cback"></span><span class="cback red"></span></span><span class="st">2,410</span></div>
+        <div class="mplate" style="left:74%; top:12%"><span class="ava" data-mbti="INTP"></span><span class="st">940</span></div>
+        <div class="mplate" style="left:92%; top:36%"><span class="cbacks"><span class="cback"></span><span class="cback"></span></span></div>
+        <div class="mplate" style="left:92%; top:64%"><span class="ava" data-mbti="ENFJ"></span><span class="st">2,080</span></div>
+        <div class="mplate" style="left:8%; top:36%"><span class="ava" data-mbti="ESFP"></span><span class="st">1,120</span></div>
+        <div class="mplate" style="left:8%; top:64%"><span class="ava" data-mbti="ISTP"></span><span class="st">760</span></div>
+        <div class="mplate" style="left:30%; top:71%"><span class="ava" data-mbti="ISTJ"></span><span class="st">1,310</span></div>
+        <div class="mplate mplate--you" style="left:58%; top:71%"><span class="secs">12</span><span class="timer" style="left:3px; top:3px; width:32px; height:32px"></span><span class="ava" data-mbti="ENTJ" style="width:28px; height:28px"></span><span class="st">3,240</span></div>
+        <span class="seat" style="left:56%; top:60%; width:20px; height:20px; font-size:9px">D</span>
+        <div class="bet" style="left:84px; top:148px"><span class="stack3" style="--c:var(--chip-ink); --c-light:var(--chip-ink-light); --c-dark:var(--chip-ink-dark)"><span class="layer" style="bottom:0"></span><span class="layer" style="bottom:5px"></span><span class="top" style="bottom:10px">100</span></span><span class="amt">CALL 200</span></div>
+        <div class="bet" style="right:136px; top:148px"><span class="stack3" style="--c:var(--chip-500); --c-light:var(--chip-500-light); --c-dark:var(--chip-500-dark)"><span class="layer" style="bottom:0"></span><span class="layer" style="bottom:5px"></span><span class="top" style="bottom:10px">500</span></span><span class="amt">BET 300</span></div>
+      </div>
+      <div class="abar-l">
+        <div class="hole-t" data-cards="A♥,K♦"></div>
+        <a class="btn btn--fold">Fold</a>
+        <a class="btn btn--call">Check</a>
+        <div class="slider"><span class="track"></span><span class="fill"></span><span class="knob"></span></div>
+        <a class="btn btn--raise">Raise 300</a>
+      </div>
+    </div>
+
+    <div class="adapt-notes" style="max-width:440px">
+      <h3>Landscape — 宽舞台 + 悬浮行动条</h3>
+      <p>横屏（844×390）把高度让给牌桌：行动条不再占据底部整层，改为悬浮窄条。</p>
+      <div class="adapt-row"><span class="k">舞台优先</span><div>牌桌舞台 <b>700×330（2.1:1）</b>占满可用高度（330/390）；全部九席仍按同一布局函数落位，底席收进毡面内。</div></div>
+      <div class="adapt-row"><span class="k">行动条压缩</span><div>行动条改为<b>悬浮紧凑单行</b>（底牌 + 三操作 + 滑杆，高 ≤82px），不再挤压桌子；桌面舞台放大到 700×330（2.1:1），占满可用高度。</div></div>
+      <div class="adapt-row" style="border:none"><span class="k">转向策略</span><div>移动端牌桌页<b>双向支持</b>（竖屏为主、横屏等效）；转场时舞台等比系数平滑过渡 240ms，座位相对位置不变。</div></div>
+    </div>
+  </div>
+</div>
+
+
+<!-- ================================================== -->
+<!-- THEMES · 三个主题                                   -->
+<!-- ================================================== -->
+<div class="sheet" style="padding-top:0">
+  <span class="screen-label" style="position:static; display:inline-block; margin-bottom:26px">Themes — three moods</span>
+  <h2>One table, three moods.</h2>
+  <p class="sub">同一套组件、同一套布局函数，只切换牌桌世界的四个色槽（轨 / 环 / 毡 / 氛围光）。<b>Mint 为产品默认</b>：低刺激、牌心对比最强；Sand 为暖色低刺激备选；Violet 保留为品牌版，用于营销与 landing 迷你桌。</p>
+  <div class="theme-grid">
+    <div class="theme-card">
+      <div class="theme-swatch"><span style="background:linear-gradient(155deg,#EAF6D2,#A9D56E)"></span><span style="background:linear-gradient(155deg,#EFF8DF,#BEDF8C)"></span></div>
+      <b>Mint · default</b>
+      <p>产品默认：低刺激淡色，长桌局 / 夜间连打，牌心对比最强。</p>
+      <span class="tuse">rail #EAF6D2→#A9D56E · felt #EFF8DF→#BEDF8C</span>
+    </div>
+    <div class="theme-card">
+      <div class="theme-swatch"><span style="background:linear-gradient(155deg,#FFEFDD,#FFB46F)"></span><span style="background:linear-gradient(155deg,#FFF6EA,#FFD0A2)"></span></div>
+      <b>Sand</b>
+      <p>暖色低刺激备选：休闲桌 / 白天场景，暖光更亲和。</p>
+      <span class="tuse">rail #FFEFDD→#FFB46F · felt #FFF6EA→#FFD0A2</span>
+    </div>
+    <div class="theme-card">
+      <div class="theme-swatch"><span style="background:linear-gradient(155deg,var(--rail-1),var(--rail-4))"></span><span style="background:linear-gradient(155deg,var(--felt-v1),var(--felt-v5))"></span></div>
+      <b>Violet · brand</b>
+      <p>品牌变体：营销主场、演示、landing 迷你桌。</p>
+      <span class="tuse">rail #DCF36F→#93C427 · felt #7C6CFF→#33249F</span>
+    </div>
+  </div>
+</div>
+
+<!-- ================================================== -->
+<!-- MOTION BOARD · 动效分镜                             -->
+<!-- ================================================== -->
+<div class="motion-board">
+  <span class="screen-label" style="position:static; display:inline-block; margin-bottom:26px">Motion — table 动效分镜与规格</span>
+  <h2>Every move has a clock.</h2>
+  <p>动效不是装饰，是牌局信息的计时器。时长/缓动/锚点全部定死，双端共用同一组常量；<span class="hl2">强调动作只花在「轮到你」的时刻</span>，其余一切安静。</p>
+
+  <div class="story-row">
+    <div class="story">
+      <div class="story-head"><span class="idx">ANIM-1</span><h3>行动倒计时环 · 15s 线性</h3></div>
+      <div class="story-frames">
+        <div class="ringframe"><span class="ring r-vio" style="--p:72"></span><span class="cap">t=0 · violet</span></div>
+        <div class="ringframe"><span class="ring r-tan" style="--p:32"></span><span class="cap">&lt;8s · tangerine</span></div>
+        <div class="ringframe"><span class="ring r-red" style="--p:9"></span><span class="cap">≤3s · red</span></div>
+        <div class="ringframe"><span class="ring r-full"></span><span class="cap">归零 · 补满一圈 → 隐藏</span></div>
+      </div>
+      <p class="story-spec">锚点 12 点固定 · 前端顺时针消耗（剩余弧被“吃掉”）· 弧长=剩余占比线性 · 三段 tint violet→tangerine→red · 收尾补满整圈→隐藏→<b>1s 宽限</b>后自动动作 · 环重绘 ≤30fps、秒数逐秒跳 · 实现用<b>环贴图扇形填充</b>（非描边弧），几何 r≈34css/线宽 4css</p>
+    </div>
+    <div class="story">
+      <div class="story-head"><span class="idx">ANIM-2</span><h3>发牌 burst · 400ms</h3></div>
+      <div class="story-frames deal">
+        <div class="deal-kf"><span class="deck"></span><span class="cap">t0 · 牌堆</span></div>
+        <div class="deal-kf"><span class="flycard f1"></span><span class="cap">t=150ms · 飞行+旋转 8°</span></div>
+        <div class="deal-kf"><span class="flycard f2 landed"></span><span class="cap">t=400ms · 落位</span></div>
+      </div>
+      <p class="story-spec">每张 400ms · cubic-bezier(.2,.7,.3,1) · 九席 stagger 60ms · 落位 shadow 从 24px 收敛到 10px（“砸在毡面上”）· 行动条随最后一张 +120ms 滑入</p>
+    </div>
+  </div>
+
+  <div class="story-row">
+    <div class="story">
+      <div class="story-head"><span class="idx">ANIM-3</span><h3>筹码入池 · 350ms</h3></div>
+      <div class="story-frames chips">
+        <div class="chip-kf"><span class="stack3" style="--c:var(--chip-ink); --c-light:var(--chip-ink-light); --c-dark:var(--chip-ink-dark)"><span class="layer" style="bottom:0"></span><span class="layer" style="bottom:5px"></span><span class="top" style="bottom:10px">100</span></span><span class="arc"></span><span class="cap">t0 · 座位前</span></div>
+        <div class="chip-kf"><span class="arc" style="left:40px"></span><span class="stack3" style="transform:translate(46px,-26px) scale(.92); --c:var(--chip-ink); --c-light:var(--chip-ink-light); --c-dark:var(--chip-ink-dark)"><span class="layer" style="bottom:0"></span><span class="layer" style="bottom:5px"></span><span class="top" style="bottom:10px">100</span></span><span class="cap">t=200ms · 抛物线中点</span></div>
+        <div class="chip-kf"><span class="arc" style="left:44px"></span><span class="stack3" style="transform:translate(112px,-30px) scale(.86); --c:var(--chip-ink); --c-light:var(--chip-ink-light); --c-dark:var(--chip-ink-dark)"><span class="layer" style="bottom:0"></span><span class="layer" style="bottom:5px"></span><span class="top" style="bottom:10px">100</span></span><span class="cap">t=350ms · 并入底池堆</span></div>
+      </div>
+      <p class="story-spec">350ms · ease-out · 轨迹抛物线（y 先升后降）· 缩放 1→0.86（透视远近）· 落池时底池数额 <b>+120ms 数字滚动</b>（mono 跳动）</p>
+    </div>
+    <div class="story">
+      <div class="story-head"><span class="idx">ANIM-4</span><h3>赢池结算 · 400ms + 印章</h3></div>
+      <div class="story-frames win">
+        <div class="win-kf"><span class="pot-plaque" style="position:static; transform:none"><span>POT</span>1,480</span><span class="cap">t0 · 底池高亮描边</span></div>
+        <div class="win-kf"><span class="stack3" style="transform:translateX(30px); --c:var(--chip-1000); --c-light:var(--chip-1000-light); --c-dark:var(--chip-1000-dark)"><span class="layer" style="bottom:0"></span><span class="top" style="bottom:10px">1000</span></span><span class="cap">t=200ms · 滑向赢家</span></div>
+        <div class="win-kf"><span class="seal-mini"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span>Verified</span><span class="cap">t=400ms · 印章 scale 1.15→1</span></div>
+      </div>
+      <p class="story-spec">滑移 400ms ease-out · 印章 240ms（scale 1.15→1 + fade）· 赢家牌位描边 lime 呼吸 2 次（1.6s）· 数额滚动 500ms</p>
+    </div>
+  </div>
+
+  <div class="story-row">
+    <div class="story">
+      <div class="story-head"><span class="idx">ANIM-5</span><h3>入座 · 2.2s 两段</h3></div>
+      <div class="story-frames seatin">
+        <div class="seat-kf"><span class="plate" style="position:static; transform:none; opacity:.45"><span class="ava" data-mbti="ENTJ"></span><span class="who"><span class="nm">you</span><span class="st">Paying…</span></span></span><span class="cap">t=0.2s · 半透明入场</span></div>
+        <div class="seat-kf"><span class="plate" style="position:static; transform:none"><span class="ava" data-mbti="ENTJ"></span><span class="who"><span class="nm">you</span><span class="st">Waiting · <b>3,240</b></span></span></span><span class="cap">t=2.4s · 实体化+筹码到账</span></div>
+      </div>
+      <p class="story-spec">买入回执验证期 0.2s 入场（40% 透明）· 验证完成 ≈2.2s 实体化 · 筹码数额 count-up 500ms · 同窗内全桌买入入口退场（150ms fade）</p>
+    </div>
+    <div class="story">
+      <div class="story-head"><span class="idx">ANIM-6</span><h3>微动效纪律 · 全局</h3></div>
+      <div class="story-frames micro">
+        <div class="micro-cell"><span class="pchip"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span><span class="evt">Reveal</span></span><span class="cap">证明 chip 点亮 240ms</span></div>
+        <div class="micro-cell"><span class="btn btn--raise" style="transform:scale(.96)">Raise</span><span class="cap">按压 scale .96 · 90ms</span></div>
+        <div class="micro-cell"><span class="plate" style="position:static; transform:translateY(-3px); box-shadow:0 16px 34px rgba(91,72,245,.25)"><span class="ava" data-mbti="ESTP"></span><span class="who"><span class="nm">quads_r_us</span></span></span><span class="cap">座位 hover 浮起 3px · 150ms</span></div>
+        <div class="micro-cell"><span class="foldcards"><span class="cback" style="width:30px; height:42px; transform:rotate(-14deg)"></span><span class="cback red" style="width:30px; height:42px; transform:rotate(10deg)"></span></span><span class="cap">弃牌 · 牌背下沉变暗 300ms</span></div>
+      </div>
+      <p class="story-spec">三档时长（150/240/360ms）之外的只有叙事级动效（400ms）· 全部 ease-out 族 · <b>prefers-reduced-motion：跑马灯/呼吸/漂移停用，保留状态切换的直切</b></p>
+    </div>
+  </div>
+</div>
+
+<!-- ================================================== -->
+<!-- COMPONENT SHEET · 牌桌工艺特写 + MBTI 头像           -->
+<!-- ================================================== -->
+<div class="sheet">
+  <span class="screen-label" style="position:static; display:inline-block; margin-bottom:26px">Components — table craft · avatars</span>
+  <h2>Table craft, close up.</h2>
+  <p class="sub">Vivid Proof 的「牌桌世界」：violet 毛毡 + lime 赛道包边 + 白卡座位牌 + ink/tangerine/gold 三色筹码。SVG 头像源文件在 avatars/ 目录（16 型）。</p>
+
+  <div class="sheet-row">
+    <div class="sheet-card" style="flex:1.35">
+      <h3>Playing cards · paper + sheen</h3>
+      <div class="bigcards" data-cards="A♠,K♥,Q♦,J♣"></div>
+      <p class="sheet-note">真实 pip 阵 + 纸感渐变 + 高光扫过；JQK 框式牌面配花色角饰。白牌在 violet 毡面对比最强。</p>
+    </div>
+    <div class="sheet-card" style="flex:1">
+      <h3>Chip stacks · 3D side view</h3>
+      <div class="stackrow">
+        <div><span class="stack3" style="--c:var(--chip-ink); --c-light:var(--chip-ink-light); --c-dark:var(--chip-ink-dark)"><span class="layer" style="bottom:0"></span><span class="layer" style="bottom:5px"></span><span class="layer" style="bottom:10px"></span><span class="layer" style="bottom:15px"></span><span class="layer" style="bottom:20px"></span><span class="top" style="bottom:25px">100</span></span><div class="stacklbl">25 × 100<br>ink</div></div>
+        <div><span class="stack3" style="--c:var(--chip-500); --c-light:var(--chip-500-light); --c-dark:var(--chip-500-dark)"><span class="layer" style="bottom:0"></span><span class="layer" style="bottom:5px"></span><span class="layer" style="bottom:10px"></span><span class="layer" style="bottom:15px"></span><span class="layer" style="bottom:20px"></span><span class="layer" style="bottom:25px"></span><span class="top" style="bottom:30px">500</span></span><div class="stacklbl">12 × 500<br>tangerine</div></div>
+        <div><span class="stack3" style="--c:var(--chip-1000); --c-light:var(--chip-1000-light); --c-dark:var(--chip-1000-dark)"><span class="layer" style="bottom:0"></span><span class="layer" style="bottom:5px"></span><span class="layer" style="bottom:10px"></span><span class="top" style="bottom:15px">1000</span></span><div class="stacklbl">4 × 1000<br>gold（真金语义）</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sheet-row al">
+    <div class="sheet-card">
+      <h3>Player plates · states（9-max 座位牌 · 白卡）</h3>
+      <div style="display:flex; flex-direction:column; gap:16px">
+        <div class="plate" style="position:static; transform:none; width:fit-content"><span class="ava" data-mbti="INTJ"></span><span class="who"><span class="nm">Karo_9</span><span class="st">stack <b>1,860</b></span></span><span class="act act--fold">FOLD</span></div>
+        <div class="plate" style="position:static; transform:none; width:fit-content"><span class="mini-cards" data-cards="Q♦,Q♣"></span><span class="who"><span class="nm">quads_r_us</span><span class="st">two pair · queens</span></span><span class="act act--raise">RAISE 300</span></div>
+        <div class="plate plate--you" style="position:static; transform:none; width:fit-content"><span class="secs">12</span><span class="timer"></span><span class="ava" data-mbti="ENTJ"></span><span class="who"><span class="nm">you · <b style="color:#5B48F5">BTN</b></span><span class="st">stack <b>3,240</b></span></span></div>
+        <div class="plate plate--win" style="position:static; transform:none; width:fit-content"><span class="ava" data-mbti="ENTJ"></span><span class="who"><span class="nm">you</span><span class="st">stack <b>4,720</b></span></span><span class="won">+1,480</span></div>
+      </div>
+    </div>
+    <div class="sheet-card">
+      <h3>Card backs · lattice</h3>
+      <div style="display:flex; gap:12px; margin-bottom:24px"><span class="cback" style="width:64px; height:92px; border-radius:8px"></span><span class="cback red" style="width:64px; height:92px; border-radius:8px"></span></div>
+      <p class="sheet-note">白边双斜纹 lattice + 中央黑桃 ghost；violet / tangerine 两副，对应不同牌桌主题。</p>
+    </div>
+    <div class="sheet-card">
+      <h3>Felt &amp; stitch · 色板</h3>
+      <div style="display:flex; flex-direction:column; gap:14px">
+        <div style="display:flex; gap:12px; align-items:center"><span style="width:36px; height:36px; border-radius: 12px 12px 12px 8px; background:linear-gradient(135deg,#6C5BFA,#3D2DC0)"></span><span style="font:400 13px/1.5 var(--font-body); color:var(--ink-soft)"><b style="color:var(--ink)">Felt</b> · violet #5B48F5 → #33249F</span></div>
+        <div style="display:flex; gap:12px; align-items:center"><span style="width:36px; height:36px; border-radius: 12px 12px 12px 8px; background:linear-gradient(135deg,#DCF36F,#93C427)"></span><span style="font:400 13px/1.5 var(--font-body); color:var(--ink-soft)"><b style="color:var(--ink)">Rail</b> · lime #BFEF45 + ink 缝线</span></div>
+        <div style="display:flex; gap:12px; align-items:center"><span style="width:36px; height:36px; border-radius: 12px 12px 12px 8px; background:#fff; border:1.5px solid var(--line)"></span><span style="font:400 13px/1.5 var(--font-body); color:var(--ink-soft)"><b style="color:var(--ink)">Plates / pot / bets</b> · 白卡 + ink 字</span></div>
+        <p class="sheet-note" style="margin-top:4px">状态徽章：CALL=验证绿 / BET·RAISE=tangerine / THINKING=violet / FOLD=灰。语义纪律同全站。</p>
+      </div>
+    </div>
+    <div class="sheet-card">
+      <h3>9-max geometry</h3>
+      <div style="display:flex; flex-direction:column; gap:12px; font:400 13.5px/1.7 var(--font-body); color:var(--ink-soft)">
+        <span>• 椭圆双半轴比 <b style="color:var(--ink)">1240 : 700 ≈ 1.77 : 1</b>，lime 轨 / 白环 / violet 毡同心三环</span>
+        <span>• 九席按百分比锚定椭圆周：顶部 3 席、两侧各 2 席、底部 3 席（含 BTN 己方）</span>
+        <span>• 座位牌跨轨骑线（锚点 translate −50% 居中），同一布局函数覆盖桌面/竖屏/横屏</span>
+        <span>• 触点反算：stage 内坐标 × 等比系数，误差 ≤2dp</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="sheet-row" style="margin-bottom:0; align-items:stretch">
+    <div class="sheet-card" style="flex:2.2">
+      <h3>Default avatars · MBTI 16（四家族四色系 · SVG 源文件 avatars/）</h3>
+      <div class="ava-grid">
+        <div class="ava-tile"><span class="ava-lg" data-mbti="INTJ"></span><span class="code" style="color:#5B48F5">INTJ</span><span class="anm">架构师 · Architect</span></div>
+        <div class="ava-tile"><span class="ava-lg" data-mbti="INTP"></span><span class="code" style="color:#5B48F5">INTP</span><span class="anm">逻辑学家 · Logician</span></div>
+        <div class="ava-tile"><span class="ava-lg" data-mbti="ENTJ"></span><span class="code" style="color:#5B48F5">ENTJ</span><span class="anm">指挥官 · Commander</span></div>
+        <div class="ava-tile"><span class="ava-lg" data-mbti="ENTP"></span><span class="code" style="color:#5B48F5">ENTP</span><span class="anm">辩论家 · Debater</span></div>
+        <div class="ava-tile"><span class="ava-lg" data-mbti="INFJ"></span><span class="code" style="color:#5C7A16">INFJ</span><span class="anm">提倡者 · Advocate</span></div>
+        <div class="ava-tile"><span class="ava-lg" data-mbti="INFP"></span><span class="code" style="color:#5C7A16">INFP</span><span class="anm">调停者 · Mediator</span></div>
+        <div class="ava-tile"><span class="ava-lg" data-mbti="ENFJ"></span><span class="code" style="color:#5C7A16">ENFJ</span><span class="anm">主人公 · Protagonist</span></div>
+        <div class="ava-tile"><span class="ava-lg" data-mbti="ENFP"></span><span class="code" style="color:#5C7A16">ENFP</span><span class="anm">竞选者 · Campaigner</span></div>
+        <div class="ava-tile"><span class="ava-lg" data-mbti="ISTJ"></span><span class="code" style="color:#E4501F">ISTJ</span><span class="anm">物流师 · Logistician</span></div>
+        <div class="ava-tile"><span class="ava-lg" data-mbti="ISFJ"></span><span class="code" style="color:#E4501F">ISFJ</span><span class="anm">守卫者 · Defender</span></div>
+        <div class="ava-tile"><span class="ava-lg" data-mbti="ESTJ"></span><span class="code" style="color:#E4501F">ESTJ</span><span class="anm">总经理 · Executive</span></div>
+        <div class="ava-tile"><span class="ava-lg" data-mbti="ESFJ"></span><span class="code" style="color:#E4501F">ESFJ</span><span class="anm">执政官 · Consul</span></div>
+        <div class="ava-tile"><span class="ava-lg" data-mbti="ISTP"></span><span class="code" style="color:#C4397B">ISTP</span><span class="anm">鉴赏家 · Virtuoso</span></div>
+        <div class="ava-tile"><span class="ava-lg" data-mbti="ISFP"></span><span class="code" style="color:#C4397B">ISFP</span><span class="anm">探险家 · Adventurer</span></div>
+        <div class="ava-tile"><span class="ava-lg" data-mbti="ESTP"></span><span class="code" style="color:#C4397B">ESTP</span><span class="anm">企业家 · Entrepreneur</span></div>
+        <div class="ava-tile"><span class="ava-lg" data-mbti="ESFP"></span><span class="code" style="color:#C4397B">ESFP</span><span class="anm">表演者 · Entertainer</span></div>
+      </div>
+      <p class="sheet-note" style="margin-top:16px">NT·紫 / NF·柠檬 / SJ·橘 / SP·玫红；每型独立发型/眼神/微表情/配饰；未注册用户按昵称哈希取型；空位沿用青色箭头占位（不占 MBTI 色）。SVG 单文件见 <b style="color:var(--ink)">avatars/&lt;TYPE&gt;.svg</b>。</p>
+    </div>
+    <div class="sheet-card" style="flex:1">
+      <h3>Family color codes</h3>
+      <div style="display:flex; flex-direction:column; gap:14px">
+        <div style="display:flex; gap:12px; align-items:center"><span style="width:36px; height:36px; border-radius: 12px 12px 12px 8px; background:#EAE7FF; border:1px solid var(--line)"></span><span style="font:400 13px/1.5 var(--font-body); color:var(--ink-soft)"><b style="color:#5B48F5">NT 分析家</b> · violet 容器 #EAE7FF</span></div>
+        <div style="display:flex; gap:12px; align-items:center"><span style="width:36px; height:36px; border-radius: 12px 12px 12px 8px; background:#EDF9CF; border:1px solid var(--line)"></span><span style="font:400 13px/1.5 var(--font-body); color:var(--ink-soft)"><b style="color:#5C7A16">NF 外交家</b> · lime 容器 #EDF9CF</span></div>
+        <div style="display:flex; gap:12px; align-items:center"><span style="width:36px; height:36px; border-radius: 12px 12px 12px 8px; background:#FFE4D6; border:1px solid var(--line)"></span><span style="font:400 13px/1.5 var(--font-body); color:var(--ink-soft)"><b style="color:#E4501F">SJ 守护者</b> · tangerine 容器 #FFE4D6</span></div>
+        <div style="display:flex; gap:12px; align-items:center"><span style="width:36px; height:36px; border-radius: 12px 12px 12px 8px; background:#FCE0EC; border:1px solid var(--line)"></span><span style="font:400 13px/1.5 var(--font-body); color:var(--ink-soft)"><b style="color:#C4397B">SP 探险家</b> · rose 容器 #FCE0EC</span></div>
+        <p class="sheet-note" style="margin-top:8px">头像为装饰性身份色，不与语义色（验证绿/资金金）混用；白底场景直接可用。</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div style="height:60px"></div>
+<script src="pips.js"></script>
+<script src="mbti.js"></script>
+<script>
+window.addEventListener('load', () => {
+  (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => {
+    document.body.setAttribute('data-pageheight', Math.ceil(document.documentElement.scrollHeight));
+  });
+});
+</script>
+
+<script>
+/* 主题变体屏：同一手牌克隆两张（mint / sand），仅切换 data-theme */
+window.addEventListener('DOMContentLoaded', () => {
+  const a = document.getElementById('s-a');
+  if (!a) return;
+  let last = a;
+  [['violet', 2], ['sand', 3]].forEach(([theme, n]) => {
+    const c = a.cloneNode(true);
+    c.id = 's-a-' + theme;
+    if (theme === 'violet') delete c.dataset.theme;
+    else c.dataset.theme = theme;
+    const l = c.querySelector('.screen-label');
+    if (l) l.textContent = `Table · Screen A-${n} — ${theme} theme（alternate）· same hand`;
+    last.parentNode.insertBefore(c, last.nextSibling);
+    last = c;
+  });
+});
+</script>
+</body>
+</html>

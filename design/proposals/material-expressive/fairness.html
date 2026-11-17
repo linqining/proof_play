@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fairness — ProofPlay</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="site.css">
+<style>
+.fhero { padding: 48px 0 88px; }
+.fhero-inner { display: flex; flex-direction: column; gap: 24px; align-items: flex-start; max-width: 760px; margin: 0; }
+.fhero .t-body { font-size: 18px; max-width: 52ch; }
+
+/* stepper */
+.stepper-sec { background: var(--paper-dim); padding: 88px 0; }
+.stepper { position: relative; display: grid; grid-template-columns: repeat(5, 1fr); gap: 20px; padding: 40px 36px 36px; }
+.stepper::before { content: ''; position: absolute; top: 62px; left: 90px; right: 90px; height: 2px; background: var(--line); }
+.stepper::after { content: ''; position: absolute; top: 62px; left: 90px; right: 90px; height: 2px; background: var(--verification); }
+.snode { position: relative; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+.snode .num { width: 44px; height: 44px; border-radius: 50%; background: var(--verification); color: #fff; display: grid; place-items: center; font: 800 17px/1 var(--font-display); box-shadow: 0 0 0 6px var(--verification-container); position: relative; z-index: 1; }
+.snode.future .num { background: #fff; color: var(--ink-faint); border: 1.5px solid var(--line); box-shadow: 0 0 0 6px #fff; }
+.snode h3 { font: 700 18px/1.2 var(--font-display); }
+.snode .dsc { font: 400 13.5px/1.5 var(--font-body); color: var(--ink-soft); min-height: 60px; }
+.snode .hash { font: 400 11.5px/1 var(--font-mono); color: var(--ink-faint); }
+
+/* console */
+.console { background: var(--ink); border-radius: 28px 28px 28px 8px; padding: 34px; color: #fff; box-shadow: var(--shadow-2); display: grid; grid-template-columns: 1.15fr .85fr; gap: 36px; }
+.console-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 22px; }
+.console-title { display: flex; align-items: center; gap: 12px; font: 600 15px/1 var(--font-body); }
+.console-title .win-dots { display: flex; gap: 6px; }
+.console-title .win-dots i { width: 10px; height: 10px; border-radius: 50%; background: rgba(255,255,255,.25); }
+.log { font: 400 13.5px/2.1 var(--font-mono); color: rgba(255,255,255,.8); }
+.log .cmd { color: rgba(255,255,255,.45); }
+.log .okc { color: #3ED598; font-weight: 500; }
+.console-foot { margin-top: 22px; padding-top: 20px; border-top: 1px solid rgba(255,255,255,.14); display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.console-foot .t-caption { color: rgba(255,255,255,.55); font-family: var(--font-mono); }
+.boardrow { display: flex; flex-direction: column; gap: 18px; }
+.boardrow .cards { display: flex; gap: 10px; }
+.boardrow .pcard { width: 72px; height: 100px; }
+.boardrow .pcard .idx b { font-size: 13px; } .boardrow .pcard .idx .s { font-size: 10px; }
+.boardrow .pcard .pip { font-size: 12px; } .boardrow .pcard .pip.ace { font-size: 26px; }
+.boardrow .pcard .pipgrid { inset: 16px 9px; }
+.boardrow .pcard .court { inset: 12px 8px; } .boardrow .pcard .court b { font-size: 19px; } .boardrow .pcard .court .cs { font-size: 10px; bottom: 5px; }
+.boardrow .lbl { font: 500 11px/1 var(--font-mono); letter-spacing: .16em; text-transform: uppercase; color: rgba(255,255,255,.5); }
+
+.why { padding: 96px 0 88px; }
+.why-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+.why-card { border-top: 2px solid var(--ink); padding-top: 22px; display: flex; flex-direction: column; gap: 12px; }
+.why-card .n { font: 800 15px/1 var(--font-mono); color: var(--violet); }
+.why-card h3 { font: 700 20px/1.3 var(--font-display); }
+.why-card p { font: 400 15px/1.6 var(--font-body); color: var(--ink-soft); }
+
+.foot-wrap { margin-top: 0; }
+footer.site-foot { margin-top: 0; }
+
+@media (max-width: 960px) {
+  .container { width: calc(100% - 48px); }
+  .stepper { grid-template-columns: 1fr; gap: 28px; }
+  .stepper::before, .stepper::after { display: none; }
+  .console { grid-template-columns: 1fr; }
+  .why-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .rrow { flex-wrap: wrap; row-gap: 8px; }
+  .rrow .desc { order: 5; flex-basis: 100%; }
+}
+</style>
+</head>
+<body data-probe>
+
+<!-- ============ NAV ============ -->
+<header class="container nav">
+  <a class="logo" href="#">
+    <span class="logo-mark">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="#fff"><path d="M12 2C12 2 5 8.6 5 13.4a4.6 4.6 0 0 0 6.3 4.3l-1.1 3.9h3.6l-1.1-3.9A4.6 4.6 0 0 0 19 13.4C19 8.6 12 2 12 2Z"/></svg>
+    </span>
+    <span class="logo-word">ProofPlay</span>
+  </a>
+  <nav class="nav-links">
+    <a href="#">Games</a>
+    <a href="#" class="on">Fairness</a>
+    <a href="#">Protocol</a>
+    <a href="#">Docs</a>
+  </nav>
+  <span class="nav-spacer"></span>
+  <a class="btn btn--primary btn--sm" href="#">Play now</a>
+</header>
+
+<!-- ============ HERO ============ -->
+<section class="fhero">
+  <div class="container fhero-inner">
+    <span class="tag tag--violet">Fairness</span>
+    <h1 class="t-h1">Verify <span class="hl">anything.</span></h1>
+    <p class="t-body">Every hand publishes its evidence — commitments, proofs, anchors. Pick a receipt, press verify, and your browser re-derives the result from pure math.</p>
+    <div style="display:flex; gap:14px">
+      <a class="btn btn--primary" href="#">Verify a recent hand</a>
+      <a class="btn btn--outline" href="#">How proofs work</a>
+    </div>
+  </div>
+</section>
+
+<!-- ============ STEPPER ============ -->
+<section class="stepper-sec">
+  <div class="container">
+    <div class="section-head">
+      <span class="tag tag--violet">Hand #4821 · receipt</span>
+      <h2 class="t-h2">Five events. Five proofs.</h2>
+    </div>
+    <div class="card stepper">
+      <div class="snode">
+        <span class="num">1</span>
+        <h3>Shuffle</h3>
+        <span class="dsc">σ-commitment published before any card moves.</span>
+        <span class="hash">0x8f3a91…</span>
+      </div>
+      <div class="snode">
+        <span class="num">2</span>
+        <h3>Encrypted deal</h3>
+        <span class="dsc">Hole cards arrive encrypted, committed per seat.</span>
+        <span class="hash">0x92be44…</span>
+      </div>
+      <div class="snode">
+        <span class="num">3</span>
+        <h3>Reveal</h3>
+        <span class="dsc">DLEQ proofs tie each revealed card to the commitment.</span>
+        <span class="hash">0x41cc08…</span>
+      </div>
+      <div class="snode">
+        <span class="num">4</span>
+        <h3>Settle</h3>
+        <span class="dsc">Payouts derive only from the proven hand.</span>
+        <span class="hash">0xd07e2b…</span>
+      </div>
+      <div class="snode">
+        <span class="num">5</span>
+        <h3>Anchor</h3>
+        <span class="dsc">Batch proof submitted to Monad, callable forever.</span>
+        <span class="hash">0x55a1c3…</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ CONSOLE ============ -->
+<section class="section">
+  <div class="container console">
+    <div>
+      <div class="console-head">
+        <span class="console-title">
+          <span class="win-dots"><i></i><i></i><i></i></span>
+          Proof verifier — running in your browser
+        </span>
+        <span class="pchip pchip--on-dark"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span><span class="evt">wasm · no server</span></span>
+      </div>
+      <div class="log">
+        <div><span class="cmd">$</span> proofplay verify --hand 4821</div>
+        <div>fetch receipt #4821 <span class="okc">ok</span> (5 events)</div>
+        <div>shuffle σ-proof <span class="okc">valid ✓</span></div>
+        <div>deal commitments <span class="okc">match ✓</span></div>
+        <div>reveal DLEQ (10 cards) <span class="okc">valid ✓</span></div>
+        <div>settle derivation <span class="okc">match ✓</span></div>
+        <div>batch anchor → Monad · block 48,192,113 <span class="okc">confirmed ✓</span></div>
+      </div>
+      <div class="console-foot">
+        <span class="seal"><span class="ok"><svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2 4.8 9 10 3.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span>Verified in your browser</span>
+        <span class="t-caption">83 ms · no plugins · no server trust</span>
+      </div>
+    </div>
+    <div class="boardrow">
+      <span class="lbl">Final board · hand #4821</span>
+      <div class="cards" data-cards="7♦,8♣,9♣,10♥,J♠"></div>
+      <span class="lbl" style="margin-top:6px">Winner · seat 4 — straight, jack high</span>
+      <span class="t-caption" style="color:rgba(255,255,255,.5)">Every card above was dealt under commitment — the reveal proofs decide, not the server.</span>
+    </div>
+  </div>
+</section>
+
+<!-- ============ WHY ============ -->
+<section class="why">
+  <div class="container">
+    <div class="section-head">
+      <span class="tag tag--violet">Why it matters</span>
+      <h2 class="t-h2">Trust levels, in order.</h2>
+    </div>
+    <div class="why-grid">
+      <div class="why-card">
+        <span class="n">01</span>
+        <h3>You don’t trust the server</h3>
+        <p>It commits to the shuffle before dealing. Changing a card later would break the published proof.</p>
+      </div>
+      <div class="why-card">
+        <span class="n">02</span>
+        <h3>You don’t trust opponents</h3>
+        <p>Reveals carry DLEQ proofs — a player can’t show a card they weren’t dealt.</p>
+      </div>
+      <div class="why-card">
+        <span class="n">03</span>
+        <h3>You don’t even trust us</h3>
+        <p>The batch is anchored on Monad. Anyone can re-run the verifier against the chain, forever.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ CTA BAND ============ -->
+<section class="container">
+  <div class="cta-band">
+    <div>
+      <h2 class="t-h2">Play a hand. Break the math.</h2>
+      <p class="t-body">Try to find a card that shouldn’t exist. The receipts are waiting.</p>
+    </div>
+    <div class="btns">
+      <a class="btn btn--inverse" href="#">Play now</a>
+      <a class="btn btn--ghost-inverse" href="#">Read the protocol</a>
+    </div>
+  </div>
+</section>
+
+<!-- ============ FOOTER ============ -->
+<footer class="site-foot" style="margin-top:96px">
+  <div class="container">
+    <div class="foot-grid">
+      <div class="foot-brand">
+        <a class="logo" href="#">
+          <span class="logo-mark">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="#fff"><path d="M12 2C12 2 5 8.6 5 13.4a4.6 4.6 0 0 0 6.3 4.3l-1.1 3.9h3.6l-1.1-3.9A4.6 4.6 0 0 0 19 13.4C19 8.6 12 2 12 2Z"/></svg>
+          </span>
+          <span class="logo-word">ProofPlay</span>
+        </a>
+        <p>An on-chain poker platform where every hand carries its own proof. Built on Monad.</p>
+        <span class="tag tag--inverse">Built on Monad</span>
+      </div>
+      <div class="foot-col">
+        <h4>Product</h4>
+        <a href="#">Games</a><a href="#">Fairness</a><a href="#">Protocol</a>
+      </div>
+      <div class="foot-col">
+        <h4>Developers</h4>
+        <a href="#">Docs</a><a href="#">GitHub</a><a href="#">Proof verifier</a>
+      </div>
+      <div class="foot-col">
+        <h4>Community</h4>
+        <a href="#">X / Twitter</a><a href="#">Discord</a><a href="#">Blog</a>
+      </div>
+    </div>
+    <div class="foot-bottom">
+      <span>© 2026 ProofPlay — demo build on Monad testnet. Entertainment only, no real-money wagering.</span>
+      <span class="t-caption" style="color:rgba(255,255,255,.5)">v0.3 · Vivid Proof design system</span>
+    </div>
+  </div>
+</footer>
+
+<script src="pips.js"></script>
+<script>
+window.addEventListener('load', () => {
+  (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => {
+    document.body.setAttribute('data-pageheight', Math.ceil(document.documentElement.scrollHeight));
+  });
+});
+</script>
+</body>
+</html>

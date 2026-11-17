@@ -1,0 +1,117 @@
+/* ProofPlay · Vivid Proof — design tokens (single source of truth) */
+:root {
+  /* neutrals */
+  --ink: #14122B;
+  --ink-soft: #4A4763;
+  --ink-faint: #6E6B85;          /* AA 小字下限（4.6:1 on white） */
+  --paper: #FFFFFF;
+  --paper-dim: #F6F6FA;
+  --line: #E7E6EF;
+
+  /* ink alpha ladder（统一半透明墨色，替代散落 rgba(20,18,43,x)） */
+  --ink-a05: rgba(20,18,43,.05);
+  --ink-a08: rgba(20,18,43,.08);
+  --ink-a10: rgba(20,18,43,.10);
+  --ink-a12: rgba(20,18,43,.12);
+  --ink-a14: rgba(20,18,43,.14);
+  --ink-a16: rgba(20,18,43,.16);
+  --ink-a18: rgba(20,18,43,.18);
+  --ink-a20: rgba(20,18,43,.20);
+  --ink-a22: rgba(20,18,43,.22);
+  --ink-a25: rgba(20,18,43,.25);
+  --ink-a28: rgba(20,18,43,.28);
+  --ink-a30: rgba(20,18,43,.30);
+  --ink-a35: rgba(20,18,43,.35);
+  --ink-a40: rgba(20,18,43,.40);
+  --ink-a45: rgba(20,18,43,.45);
+  --ink-a50: rgba(20,18,43,.50);
+  --ink-a55: rgba(20,18,43,.55);
+  --ink-a60: rgba(20,18,43,.60);
+  --ink-a65: rgba(20,18,43,.65);
+  --ink-a70: rgba(20,18,43,.70);
+  --ink-a75: rgba(20,18,43,.75);
+  --ink-a78: rgba(20,18,43,.78);
+  --ink-a80: rgba(20,18,43,.80);
+  --ink-a85: rgba(20,18,43,.85);
+  --ink-a90: rgba(20,18,43,.90);
+  --ink-a92: rgba(20,18,43,.92);
+  --ink-a94: rgba(20,18,43,.94);
+  --ink-a96: rgba(20,18,43,.96);
+  --ink-a26: rgba(20,18,43,.26);
+
+  /* brand triad */
+  --violet: #5B48F5;
+  --violet-deep: #3E2FB8;
+  --violet-container: #EAE7FF;
+  --lime: #BFEF45;
+  --lime-container: #EDF9CF;
+  --tangerine: #FF6B3D;
+  --tangerine-container: #FFE4D6;
+
+  /* semantic — discipline: green = verified ONLY, gold = real funds ONLY */
+  --verification: #12B76A;
+  --verification-strong: #0B8A50;
+  --verification-container: #D8F5E6;
+  --gold: #C9A227;
+  --gold-container: #F6EBD2;
+
+  /* table world（仅供牌桌材质层使用） */
+  --rail-1: #DCF36F;
+  --rail-2: #BFEF45;
+  --rail-3: #A6D933;
+  --rail-4: #93C427;
+  --felt-v1: #7C6CFF;
+  --felt-v2: #5B48F5;
+  --felt-v3: #4A3AD8;
+  --felt-v4: #3D2DC0;
+  --felt-v5: #33249F;
+  --chip-ink: #14122B;
+  --chip-ink-light: #3A3760;
+  --chip-ink-dark: #0C0A20;
+  --chip-500: #FF6B3D;
+  --chip-500-light: #FF8F66;
+  --chip-500-dark: #E4501F;
+  --chip-1000: #C9A227;
+  --chip-1000-light: #E7C14E;
+  --chip-1000-dark: #A8871C;
+  --card-white: #FFFFFF;
+  --card-edge: #E4E1D6;
+  /* legacy felt greens（保留兼容，仅旧引用；新代码勿用） */
+  --felt: #0A5C42;
+  --felt-deep: #07432F;
+  --felt-bright: #0E7A57;
+
+  /* shape */
+  --r-pill: 999px;
+  --r-card: 28px;        /* 大卡 */
+  --r-card-md: 20px;     /* 中卡 */
+  --r-card-sm: 16px;     /* 小卡 / 座位牌 */
+  --r-accent: 8px;       /* 签名小角：全站统一 8px */
+  --r-card-accent: var(--r-accent);
+  --r-panel: 36px;
+  --r-panel-accent: 14px;
+  --r-tile: 20px;
+
+  /* elevation */
+  --shadow-1: 0 1px 2px rgba(20,18,43,.08), 0 4px 14px rgba(20,18,43,.06);
+  --shadow-2: 0 2px 6px rgba(20,18,43,.12), 0 20px 48px rgba(91,72,245,.18);
+  --shadow-chip: 0 2px 8px rgba(20,18,43,.14);
+  --shadow-rail: 0 44px 90px rgba(91,72,245,.30), 0 12px 28px rgba(20,18,43,.14);
+  --shadow-plate: 0 10px 26px rgba(20,18,43,.14);
+  --shadow-pot: 0 8px 20px rgba(20,18,43,.22);
+  --shadow-abar: 0 24px 60px rgba(91,72,245,.22), 0 6px 18px rgba(20,18,43,.10);
+  --shadow-seal: 0 20px 50px rgba(18,183,106,.30);
+
+  /* motion */
+  --dur-fast: 150ms;     /* hover / press */
+  --dur-base: 240ms;     /* chip 点亮 / 印章 */
+  --dur-slow: 360ms;     /* 区块入场 */
+  --dur-story: 400ms;    /* 发牌 / 赢池叙事级 */
+  --ease-out: cubic-bezier(.2,.7,.3,1);
+  --ease-soft: cubic-bezier(.16,1,.3,1);
+
+  /* type */
+  --font-display: 'Outfit', 'Inter', sans-serif;
+  --font-body: 'Inter', sans-serif;
+  --font-mono: 'Roboto Mono', monospace;
+}
