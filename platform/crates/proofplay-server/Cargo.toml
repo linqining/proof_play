@@ -1,0 +1,21 @@
+[package]
+name = "proofplay-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Unified ProofPlay multi-game gateway serving real MagnetarVM 120-bit ZK round proofs, WASM wire bundles, and Monad epoch settlement"
+
+[dependencies]
+proofplay-core = { workspace = true }
+proofplay-prover = { path = "../proofplay-prover" }
+evm-txmgr = { path = "../evm-txmgr" }
+magnetar-sdk = { workspace = true }
+poker-protocol-core = { workspace = true }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+axum = "0.7"
+tower-http = { version = "0.6", features = ["cors"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+tokio = { workspace = true }

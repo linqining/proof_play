@@ -1,0 +1,46 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/proofplay-core",
+    "crates/proofplay-prover",
+    "crates/evm-txmgr",
+    "crates/proofplay-server",
+]
+exclude = [
+    "guests/guest-round",
+    "guests/guest-rollup-batch",
+    "guests/guest-challenge",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+hex = "0.4"
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "net", "time"] }
+
+proofplay-core = { path = "crates/proofplay-core" }
+magnetar-spec = { path = "../../MagnetarVM/crates/magnetar-spec" }
+magnetar-fast = { path = "../../MagnetarVM/crates/magnetar-fast" }
+magnetar-sdk = { path = "../../MagnetarVM/crates/magnetar-sdk" }
+magnetar-verifier-wasm = { path = "../../MagnetarVM/crates/magnetar-verifier-wasm" }
+poker-protocol-core = { path = "../../poker_protocol/poker-protocol-core" }
+poker-protocol-bg = { path = "../../poker_protocol/poker-protocol-bg" }
+poker-protocol-proofs = { path = "../../poker_protocol/poker-protocol-proofs" }
+poker-protocol = { package = "poker_protocol", path = "../../poker_protocol/poker_protocol" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+[profile.dev]
+opt-level = 2
+
+[profile.dev.package."*"]
+opt-level = 3

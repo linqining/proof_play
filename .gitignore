@@ -77,3 +77,10 @@ src/airs_lean/.lake/
 /design/proofplay-table/node_modules/
 /design/proofplay-table/dist/
 node_modules
+
+# proofplay v2 platform & web build artifacts
+/platform/target/
+/platform/guests/*/target/
+/web/.next/
+/web/tsconfig.tsbuildinfo
+/web/.env*

@@ -1,0 +1,8 @@
+[package]
+name = "proofplay-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "#![no_std] deterministic rules, HMAC-SHA256 VRF, Kelly risk bounds, and SHA-256 rollup accounting shared between host and MagnetarVM RV64IM guests"
+
+[dependencies]

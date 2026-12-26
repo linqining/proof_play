@@ -15,6 +15,7 @@
 | `docs/README.md` | 文档地图（现状 / 设计 / 运维分类） |
 | `docs/design/DUAL_PROOF_PROTOCOL.md` | 结算目标架构（v2.9 头注对齐 Plan D / #18 Phase B；英文 TL;DR 在头部） |
 | `docs/design/SETTLEMENT_PRIVACY_PLAN.md` | 结算隐私 P2 权威方案（digest 公式已按 #18 Phase B 更新） |
+| `docs/design/ANTI_ABORT_MENTAL_MINES.md` | **v2 抗审查与零服务端知情权威设计**（2-Party Mental Mines + 单次游戏盲锁票据 + Monad `ProofPlayInbox.challengeCensoredRound` 150 块超时罚没；阻塞于 `poker_protocol` 上游升级） |
 | `docs/design/ACTION_SIGNING_CENSORSHIP_RESISTANCE.md` | 抗审查唯一设计文档（主体已实施，状态见头注；§8.2 仍为主网门槛规格） |
 | `docs/design/TEXAS_TAGGED_AIR.md` | tagged/canonical AIR 能力边界（29 selectors） |
 | `docs/design/SNIP36_INTEGRATION.md` | SNIP-36 唯一设计文档（dual v5 双门已上主网） |
@@ -33,6 +34,29 @@
 （plan_d_perf / plan-d-p3-metrics / PERFORMANCE_FOLLOWUPS / plan-b/c/d /
 poseidon / snip36-execution / MIGRATION / deadlock-review / RFP 对齐等）
 在 git 历史。
+
+---
+
+## 〇.五、ProofPlay v2 多游戏平台路线图（MagnetarVM × poker_protocol × Monad，2026-12-26 新增）
+
+> 本节追踪新一代 Rollbit 级全可证明多游戏平台（`web/` + `platform/` + `contracts/monad/`）的演进与高优先级安全待办；下文 `一 ~ 五` 及文末归档保留早期德州扑克 / Starknet→Monad 迁移全量历史记录，不作删减。
+
+### 已落地基线（v2 Platform Core）
+
+- [x] **V2-1. 统一多游戏 Web 平台与双 WASM 验真抽屉（`web/`）**：Next.js 16 + React 19 + Tailwind v4 五区深色电竞 App Shell，覆盖 **10 款 Originals**（Crash / Mines / Dice / Plinko / Coinflip / X-Roulette / Limbo / Keno / Towers / ZK Cases）、**3 款 Card Games**（9-Max Mental Poker / ZK Blackjack / ZK HiLo）、**1000x 极速合约**、**House Vault（`ppLP`）& `$PPLAY` 回购销毁**，支持浏览器本地 `magnetar_verifier.wasm` + `poker_protocol` WASM 实时验真。
+- [x] **V2-2. MagnetarVM 证明管线与 Monad 结算底座（`platform/` + `contracts/monad/`）**：`proofplay-core`（`#![no_std]` 确定性规则与 1.5% Kelly 上限）、`guest-round` 单局 RV64IM ZK 电路、`guest-rollup-batch`（`SYS_VERIFY_DEFERRED` 递归批次证明）、`ProofPlayInbox.sol`、`MagnetarVerifier.sol`、`HouseVaultLP.sol`（与 `L1Bridge` / `L1Outbox` / `EscapeHatch` 互联）。
+
+### 已落地安全升级（2026-12-26，`poker_protocol` v2.0.0 × `MagnetarVM` 2.0.0 `SYS_GFB254_MUL`）
+
+- [x] **V2-P0-1. Layer 1 — 零服务端知情 2-Party Mental Mines & 单次游戏盲锁票据（已完成）**
+  - **权威设计**：[`docs/design/ANTI_ABORT_MENTAL_MINES.md`](design/ANTI_ABORT_MENTAL_MINES.md) §3。
+  - **实测落地**：基于 `poker_protocol` v2.0.0（`bb2793c`）的 `Gls254Curve`（$\mathbb{F}_{2^{254}}$）混合架构完成 [`mental_mines.rs`](../platform/crates/proofplay-prover/src/mental_mines.rs)，同时支持 **Dual-BG25 + `BatchMsmVerifier::verify_single_msm`**（实测 `Server BG25: 2.5–4.3 ms`、`Player BG25: 2.1–3.7 ms`、`Single-MSM: 1.1–2.1 ms / 199 pts`、单步 Server-First `RevealTokenProof` DLEQ `0.48–0.72 ms`）与 **`Gls254VoleMpcTable::new(ctx, 25)`** 2-Party 混合模式（Silent-OT Beaver + 14 项 Gatekeeper），并支持单次原子游戏 `commit_C → EIP-712 SignedBetTicket → Reveal`（`/api/originals/blind/{commit,reveal}`）与前端本地证据库 [`ticketVault.ts`](../web/src/lib/ticketVault.ts)。
+
+- [x] **V2-P0-2. Layer 2 — Monad 链上抗审查超时罚没 `ProofPlayInbox.challengeCensoredRound`（已完成）**
+  - **权威设计**：[`docs/design/ANTI_ABORT_MENTAL_MINES.md`](design/ANTI_ABORT_MENTAL_MINES.md) §4（承接并升级旧版 #31 运营方债券罚没方案）。
+  - **实测落地**：升级 [`ProofPlayInbox.sol`](../contracts/monad/src/ProofPlayInbox.sol)（EIP-712 `SignedRoundTicket`、`operatorBond`/`reservedBond`/`slashedPenaltyPool`、`CHALLENGE_WINDOW_BLOCKS = 150`、`CHALLENGER_BOND = 0.5 ether`、`SLASH_PENALTY_BPS = 2_000`、`MIN_OPERATOR_BOND = 10 ether` 熔断器、`challengeCensoredRound` / `resolveChallengeWithProof` / `finalizeSlashedChallenge`）；新建 RV64IM 电路 [`guest-challenge`](../platform/guests/guest-challenge/src/main.rs)（原生接入 `MagnetarVM` 零 `s1` 预编译 **`SYS_GFB254_MUL` `0x010C`**，实测 **120-bit ZK 证明耗时 `1.73–1.76 s` / `1,071,021 cycles`**，并同步重建 `magnetar_verifier.wasm` 366 KiB）。Foundry **175/175 通过**，并在本地 Monad Devnet (`10143`) 完成 `50 MON → 48.52 MON`（超时罚没）与 `48.52 MON → 47.28 MON`（`SYS_GFB254_MUL` ZK 防御）全流程真实浏览器实测！
+
+- [ ] **V2-P1-1. 全品类后端网关与 Monad 测试网实盘联调**：将新增的 6 款 Originals / Card Games（X-Roulette / Limbo / Keno / Towers / Cases / HiLo）统一接入 `proofplay-server` 实时 `guest-round` 出证管线，并在 Monad 测试网（`10143`）完成 `ProofPlayInbox` + `HouseVaultLP` + `OperatorBond` 全链路压测。
 
 ---
 

@@ -1,8 +1,32 @@
 # proof_play
 
-**ProofPlay** — 可验证、高性能、低延迟的链上游戏平台。参赛 [Monad Metropolis Hackathon](https://monad.xyz/developers/hackathons/metropolis)。
+**ProofPlay** — 对标 Rollbit 的全可证明、高性能、低延迟链上娱乐与高频交易竞技平台，底层由 **[poker_protocol](../poker_protocol)**（Mental Poker 去中心化卡牌隐私协议）与 **[MagnetarVM](../MagnetarVM)**（`GF(2^128)` + SHA-256 毫秒级抗量子 RV64IM zkVM）双引擎驱动，最终结算于 **Monad**（ChainId `143` / 测试网 `10143`）。
 
-从 `poker_texas_air`（Starknet 时代的全栈项目）迁入：保留游戏服务器、证明端与结算管线，L1 从 Starknet/zchain 切换为 **Monad**（EVM），品牌以 ProofPlay 推广、娱乐向定位，当前为账本风格 UI 的过渡版，UI/UX 将重做。
+## 新一代全可证明多游戏平台架构（v2 · MagnetarVM × poker_protocol × Monad）
+
+| 目录 | 核心职责 |
+|---|---|
+| `web/` | **新一代 Rollbit 级统一 Web 平台**（Next.js 16 + React 19 + TypeScript + Tailwind + Wagmi v3/Viem）：五区持久化深色电竞 App Shell，内置 **Lobby 总大厅**、**5 款 Originals（Crash / Mines / Dice / Plinko / Coinflip）**、**9-Max 加密德州扑克 & ZK 21 点**、**1000x 极速合约竞技场**、**House Vault（`ppLP`）& `$PPLAY` 回购销毁**、以及浏览器本地 **双 WASM 实时验真抽屉**（`magnetar_verifier.wasm` + `poker_protocol` `client_wasm_bg.wasm`） |
+| `platform/crates/proofplay-core/` | `#![no_std]` 确定性规则与会计恒等式内核（宿主网关与 MagnetarVM Guest 100% 共享）：活跃种子零知识承诺、1.5% 凯利资金池风控上限、RFC-6962 SHA-256 状态树与 `L1Outbox` 提现树 |
+| `platform/guests/guest-round/` | 单局统一 RV64IM 零知识证明程序（~4,300 周期，纯 CPU ~160–240ms 出 120-bit ZK 证明，活跃 `server_seed` 全程隐藏） |
+| `platform/guests/guest-rollup-batch/` | Epoch 账本递归组合证明程序：通过 `SYS_VERIFY_DEFERRED` 在电路内组合多局游戏 ZK 证明，强制验证玩家余额 + House Vault TVL + 手续费金库全局守恒及 `L1Outbox` 提现根 |
+| `platform/crates/proofplay-prover/` | MagnetarVM 120-bit ZK 宿主证明器、`prove_composed` 递归组合器、BN254 Groth16 外层证明点生成器与 `poker_protocol` 门限 ElGamal 协调器 |
+| `platform/crates/evm-txmgr/` & `proofplay-server/` | Monad `1.1x + 1` Gas Limit 交易上锚管理器、Pyth Hermes v2 实时预言机接入与 `:9090` 统一游戏/证明网关 |
+| `contracts/monad/src/{MagnetarVerifier,ProofPlayInbox,HouseVaultLP}.sol` | **Monad 链上结算与流动性金库合约**：EIP-196/197 Groth16 外层校验、`SYS_VERIFY_DEFERRED` 组合状态根/金库根/提现根原子上锚、`ppLP` 庄家份额池（与 `L1Bridge.sol`、`L1Outbox.sol`、`EscapeHatch.sol` 完整互联，171 项 Foundry 测试全绿） |
+
+### 一键启动新一代全栈平台（本地 Monad Anvil `10143` + MagnetarVM 网关 + Web）
+
+```bash
+chmod +x scripts/run-proofplay.sh
+./scripts/run-proofplay.sh
+# 浏览器打开 http://localhost:3000
+```
+
+---
+
+## 早期单游戏迁移背景（Starknet → Monad 过渡栈）
+
+从 `poker_texas_air`（Starknet 时代的全栈项目）迁入：保留游戏服务器、证明端与结算管线，L1 从 Starknet/zchain 切换为 **Monad**（EVM）。
 
 ## 仓库结构
 

@@ -1,0 +1,418 @@
+@import "tailwindcss";
+
+@font-face {
+  font-family: "Outfit";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/Outfit-700.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Outfit";
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url("/fonts/Outfit-800.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/Inter-400.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/Inter-500.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/Inter-600.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Roboto Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/RobotoMono-400.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Roboto Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/RobotoMono-500.woff2") format("woff2");
+}
+
+:root {
+  --bg-obsidian: #0b0d14;
+  --bg-surface: #121622;
+  --bg-panel: #161b2a;
+  --bg-elevated: #1c2336;
+  --bg-hover: #232c44;
+  --border-subtle: rgba(255, 255, 255, 0.07);
+  --border-strong: rgba(255, 255, 255, 0.14);
+
+  --text-primary: #f5f7ff;
+  --text-secondary: #9aa4bf;
+  --text-muted: #636d8a;
+
+  /* Monad Brand Primary */
+  --brand-monad: #6e54ff;
+  --brand-monad-bright: #8a73ff;
+  --accent-cyan: #00d4ff;
+
+  /* STRICT SEMANTIC DISCIPLINE */
+  /* #12B76A is STRICTLY reserved for cryptographic ZK verification */
+  --semantic-verified: #12b76a;
+  --semantic-verified-bg: rgba(18, 183, 106, 0.13);
+  --semantic-verified-border: rgba(18, 183, 106, 0.35);
+
+  /* #F5A623 is STRICTLY reserved for real monetary value (MON / USDC / Vault TVL / 1000 chips) */
+  --semantic-gold: #f5a623;
+  --semantic-gold-bg: rgba(245, 166, 35, 0.14);
+  --semantic-gold-border: rgba(245, 166, 35, 0.36);
+
+  /* Trading Long / Short & Hazard accents */
+  --semantic-long: #14b8a6;
+  --semantic-danger: #ff4d6d;
+
+  --font-display: "Outfit", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "Roboto Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  background-color: var(--bg-obsidian);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom sleek dark scrollbars for Rollbit-grade high-density panels */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: var(--bg-obsidian);
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+/* Authentic 5-band Playing Card Craftsmanship (ported from ProofPlay pips.js) */
+.pp-card {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(155deg, #ffffff 0%, #f1f3f9 100%);
+  border: 1px solid rgba(15, 23, 42, 0.22);
+  border-radius: 10px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  user-select: none;
+  color: #14122b;
+  overflow: hidden;
+}
+.pp-card.is-red {
+  color: #e11d48;
+}
+.pp-card-back {
+  background:
+    radial-gradient(circle at 30% 25%, rgba(110, 84, 255, 0.55), transparent 60%),
+    repeating-linear-gradient(
+      45deg,
+      #1a1738 0px,
+      #1a1738 4px,
+      #262152 4px,
+      #262152 8px
+    );
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+}
+
+@keyframes marquee-scroll {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-proof-marquee {
+  display: flex;
+  width: max-content;
+  animation: marquee-scroll 38s linear infinite;
+}
+.animate-proof-marquee:hover {
+  animation-play-state: paused;
+}
+
+/* Tactile Micro-Animation Keyframes */
+@keyframes pp-flip-in {
+  0% {
+    transform: perspective(600px) rotateY(-88deg) scale(0.82);
+    opacity: 0.2;
+  }
+  65% {
+    transform: perspective(600px) rotateY(10deg) scale(1.06);
+    opacity: 1;
+  }
+  100% {
+    transform: perspective(600px) rotateY(0deg) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes pp-shake {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  14% {
+    transform: translate3d(-7px, -2px, 0) rotate(-0.8deg);
+  }
+  28% {
+    transform: translate3d(7px, 2px, 0) rotate(0.8deg);
+  }
+  42% {
+    transform: translate3d(-5px, 2px, 0) rotate(-0.5deg);
+  }
+  57% {
+    transform: translate3d(5px, -2px, 0) rotate(0.5deg);
+  }
+  72% {
+    transform: translate3d(-3px, 1px, 0);
+  }
+  86% {
+    transform: translate3d(2px, -1px, 0);
+  }
+}
+
+@keyframes pp-win-burst {
+  0% {
+    transform: scale(0.72);
+    opacity: 0.95;
+  }
+  55% {
+    transform: scale(1.18);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+
+@keyframes pp-coin-spin {
+  0% {
+    transform: perspective(900px) rotateY(0deg) translateY(0px) scale(1);
+  }
+  25% {
+    transform: perspective(900px) rotateY(360deg) translateY(-18px) scale(1.08);
+  }
+  55% {
+    transform: perspective(900px) rotateY(720deg) translateY(-10px) scale(1.04);
+  }
+  85% {
+    transform: perspective(900px) rotateY(1080deg) translateY(2px) scale(0.98);
+  }
+  100% {
+    transform: perspective(900px) rotateY(1080deg) translateY(0px) scale(1);
+  }
+}
+
+@keyframes pp-deal-in {
+  0% {
+    transform: translate3d(0, -18px, 0) scale(0.84) rotate(-6deg);
+    opacity: 0;
+  }
+  70% {
+    transform: translate3d(0, 2px, 0) scale(1.03) rotate(1deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+    opacity: 1;
+  }
+}
+
+@keyframes pp-pulse-ring {
+  0% {
+    transform: scale(0.88);
+    opacity: 0.75;
+  }
+  70% {
+    transform: scale(1.42);
+    opacity: 0.15;
+  }
+  100% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+
+@keyframes pp-float-up {
+  0% {
+    transform: translate3d(0, 8px, 0) scale(0.92);
+    opacity: 0;
+  }
+  18% {
+    transform: translate3d(0, 0px, 0) scale(1.03);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, -34px, 0) scale(0.98);
+    opacity: 0;
+  }
+}
+
+@keyframes pp-shine-sweep {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+  }
+  100% {
+    transform: translateX(260%) skewX(-22deg);
+  }
+}
+
+.animate-pp-flip-in {
+  animation: pp-flip-in 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-pp-shake {
+  animation: pp-shake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+.animate-pp-win-burst {
+  animation: pp-win-burst 0.62s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-pp-coin-spin {
+  animation: pp-coin-spin 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-style: preserve-3d;
+}
+
+.animate-pp-deal-in {
+  animation: pp-deal-in 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-pp-pulse-ring {
+  animation: pp-pulse-ring 1.6s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+}
+
+.animate-pp-float-up {
+  animation: pp-float-up 1.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Interactive Bento Card Hover Shine */
+.pp-shine-card {
+  position: relative;
+  overflow: hidden;
+}
+.pp-shine-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 48%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.12) 50%,
+    transparent 100%
+  );
+  transform: translateX(-160%) skewX(-22deg);
+  pointer-events: none;
+}
+.pp-shine-card:hover::after {
+  animation: pp-shine-sweep 0.78s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Sleek Custom Range Slider Styling */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -6px;
+  border-radius: 999px;
+  background: linear-gradient(145deg, #ffffff 0%, #dcd4ff 100%);
+  border: 2px solid #6e54ff;
+  box-shadow: 0 0 12px rgba(110, 84, 255, 0.6), 0 2px 6px rgba(0, 0, 0, 0.45);
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+input[type="range"]::-webkit-slider-thumb:hover {
+  transform: scale(1.14);
+  box-shadow: 0 0 16px rgba(138, 115, 255, 0.85), 0 2px 8px rgba(0, 0, 0, 0.55);
+}
+input[type="range"]::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: linear-gradient(145deg, #ffffff 0%, #dcd4ff 100%);
+  border: 2px solid #6e54ff;
+  box-shadow: 0 0 12px rgba(110, 84, 255, 0.6), 0 2px 6px rgba(0, 0, 0, 0.45);
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+input[type="range"]:focus-visible {
+  outline: none;
+}
+input[type="range"]:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 4px rgba(110, 84, 255, 0.35), 0 0 14px rgba(110, 84, 255, 0.8);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-proof-marquee,
+  .animate-pp-flip-in,
+  .animate-pp-shake,
+  .animate-pp-win-burst,
+  .animate-pp-coin-spin,
+  .animate-pp-deal-in,
+  .animate-pp-pulse-ring,
+  .animate-pp-float-up,
+  .pp-shine-card:hover::after {
+    animation: none !important;
+  }
+}
