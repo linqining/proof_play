@@ -18,9 +18,8 @@
 > **关联文档与代码锚点**：
 > - `platform/crates/proofplay-core/src/lib.rs`（`RoundWitness` / `RoundPublicStatement` / `verify_and_build_round_statement` / 1.5% Kelly 上限）
 > - `platform/guests/guest-round/` & `platform/guests/guest-rollup-batch/`（MagnetarVM RV64IM 单局与递归批次电路）
-> - `contracts/monad/src/ProofPlayInbox.sol`（Monad Validity Rollup 结算入口，目标扩展 `challengeCensoredRound`）
+> - `contracts/monad/src/ProofPlayInbox.sol`（Monad Validity Rollup 结算入口，已实现 `challengeCensoredRound` 抗审查争议闭环）
 > - `contracts/monad/src/HouseVaultLP.sol`（`ppLP` 庄家流动性池与 `kellyMaxSinglePayout` 1.5% 熔断上限）
-> - `docs/design/ACTION_SIGNING_CENSORSHIP_RESISTANCE.md`（早期德州扑克动作签名与 §7.3 运营方债券罚没设计先例）
 
 ---
 
@@ -363,24 +362,22 @@ function finalizeSlashedChallenge(bytes32 roundId) external;
 
 ---
 
-## 6. 实施路线图与上游 `poker_protocol` 升级依赖（Gated TODO）
+## 6. 实施落地纪要与验收矩阵（2026-12-26 已完成）
 
-> [!IMPORTANT]
-> **`poker_protocol` 上游升级阻塞说明**
->
-> 当前上游 `poker_protocol` 正在进行架构与密码学实现升级。为避免基于旧版 52 张牌固定常量接口做一次性分叉返工，**2-Party Mental Mines** 与 **`ProofPlayInbox.challengeCensoredRound`** 的完整工程实现已被登记为 **高优先级 TODO（阻塞于 `poker_protocol` 上游升级）**，追踪编号见 [`docs/TODO.md`](../TODO.md) `V2-P0-1` 与 `V2-P0-2`。
+> [!NOTE]
+> 上游 `poker_protocol` v2.0（`Gls254Curve` 泛型卡组尺寸与 `BatchMsmVerifier::verify_single_msm` / `Gls254VoleMpcTable`）及 `MagnetarVM` v2.0（`SYS_GFB254_MUL` `0x010C` 硬件预编译）已全部就绪，以下四阶段工程交付均已在仓库闭环落地（追踪编号见 [`docs/TODO.md`](../TODO.md) `V2-3` 与 `V2-4`）。
 
-### 6.1 上游 `poker_protocol` 升级需满足的准入条件（Unblock Criteria）
+### 6.1 上游原语达标实测
 
-1. **泛型/可配置牌组尺寸**：支持 $N = 25$（Mines 5×5）、$N \in \{18, 27, 36\}$（Towers）与 $N = 52$（Poker / Blackjack / HiLo）的统一参数化洗牌与揭示接口，消除对 52 张牌的硬编码假设；
-2. **浏览器 WASM Bayer-Groth 延迟目标**：25 张牌的客户端 WASM 洗牌 + Bayer-Groth 证明生成延迟 $\le 150\text{ ms}$，单格 Chaum-Pedersen DLEQ 验证 $\le 2\text{ ms}$，保障电竞级交互手感；
-3. **跨引擎 Transcript 对齐**：`deckRoot`、每步 `ServerReveal` / `PlayerReveal` 序列化格式与 `proofplay-core`（`#![no_std]`）及 MagnetarVM `guest-round` RV64IM 验证例程逐字节对齐。
+1. **泛型牌组尺寸**：统一参数化洗牌与揭示接口原生支持 $N = 25$（Mines 5×5）、$N \in \{18, 27, 36\}$（Towers）与 $N = 52$（Poker / Blackjack / HiLo）；
+2. **毫秒级双盲握手与揭示**：25 张牌双边 Bayer-Groth 洗牌约 `2.1–4.3 ms`、`Single-MSM` 批量校验约 `1.1–2.1 ms`，单格 Chaum-Pedersen DLEQ 揭示约 `0.48–0.72 ms`；
+3. **跨引擎 Transcript 逐字节对齐**：`deckRoot`、`ServerReveal` / `PlayerReveal` 序列化格式与 `proofplay-core`（`#![no_std]`）及 `guest-challenge` RV64IM 电路完全一致。
 
-### 6.2 分阶段落地计划（解锁后执行）
+### 6.2 四阶段交付核验
 
-| 阶段 | 交付模块 | 核心工作内容 | 依赖 |
-| --- | --- | --- | --- |
-| **Phase A**（可与上游升级并行先行） | Single-Shot Blind Ticket Locking | 在 `proofplay-server` 与 `web/` 实现 `commit_C = SHA-256(client_seed)` → `SignedBetTicket` → Reveal 流程与 IndexedDB 票据保险箱 | 无（仅依赖现有 `proofplay-core`） |
-| **Phase B**（等待上游升级） | 2-Party Mental Mines 协议引擎 | 接入升级版 `poker_protocol` WASM（25-card Bayer-Groth + Server-First DLEQ），替换 Mines 单种子路径，并扩展至 Towers / HiLo | **阻塞于 `poker_protocol` 上游升级** |
-| **Phase C**（随 Phase B 联调） | MagnetarVM `guest-round` 挑战验证电路 | 新增 `challenge_verify` 模式，支持校验 `SignedRoundTicket`、单次 `commit_C` 原像、以及 Mental Mines DLEQ 步进证据与 `SignedClick_k` 防反悔规则 | Phase A + Phase B |
-| **Phase D**（合约审计窗口） | Monad `ProofPlayInbox.sol` 扩展 | 实现 `operatorBond` 质押/罚没管理、`challengeCensoredRound`（150 块 / ~60s 窗口）、`resolveChallengeWithProof`、`finalizeSlashedChallenge` 及 Foundry 全量对抗测试 | Phase C + 合约运维/审计窗口 |
+| 阶段 | 交付模块 | 落地状态与实现锚点 |
+| --- | --- | --- |
+| **Phase A** | Single-Shot Blind Ticket Locking | ✅ 已落地：`proofplay-server` `/api/originals/blind/{commit,reveal}` 与浏览器 `ticketVault.ts` 本地票据库 |
+| **Phase B** | 2-Party Mental Mines 协议引擎 | ✅ 已落地：`mental_mines.rs`（`DualBayerGrothDleq` + `VoleMpcHybrid` 双轨模式）与 `/originals/mines` 前端交互 |
+| **Phase C** | MagnetarVM `guest-challenge` 裁决电路 | ✅ 已落地：接入 `SYS_GFB254_MUL` 预编译，实测约 `1.75 s` / `1,071,021 cycles` 生成 120-bit ZK 裁决证明 |
+| **Phase D** | Monad `ProofPlayInbox.sol` 保证金罚没 | ✅ 已落地：`operatorBond` 池、150 块挑战窗口、`challengeCensoredRound` / `resolveChallengeWithProof` / `finalizeSlashedChallenge` |

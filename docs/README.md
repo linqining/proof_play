@@ -1,62 +1,13 @@
-# Documentation map
+# ProofPlay v2 文档索引
 
-> English is authoritative; Chinese is a mirror. For the full project story
-> start at the [repository README](../README.md).
->
-> 以英文为准，中文对照。项目完整介绍从[仓库 README](../README.md) 开始。
+项目全栈架构概览与一键启动指南请先阅读仓库根目录 [`README.md`](../README.md)。
 
-## Current-state documents (what is true today)
+## 现行权威文档
 
-| Doc | Role |
+| 文档 | 职责 |
 |---|---|
-| [STATUS.md](STATUS.md) | **Authoritative canonical-AIR coverage & trust boundary** — what composes today, what stays fail-closed, each with acceptance criteria |
-| [SOUNDNESS.md](SOUNDNESS.md) | **Final soundness status** — three pillars: Lean 4 protocol theorems, DAPV on-chain sigma aggregation, canonical AIR audit & fixes |
-| [PERFORMANCE.md](PERFORMANCE.md) | **Final performance record** — release baselines, production recursive pipeline (15–17 s/hand async), on-chain EC_OP gas, decided non-goals, GPU analysis (theoretical) |
-| [TODO.md](TODO.md) | Live task board (task status is authoritative here) |
-
-## Design specifications (live)
-
-| Doc | Role |
-|---|---|
-| [design/DUAL_PROOF_PROTOCOL.md](design/DUAL_PROOF_PROTOCOL.md) | Core settlement architecture spec — dual-proof (P sigma on-chain via EC_OP, G STARK), v2.9 header is the current truth |
-| [design/SETTLEMENT_PRIVACY_PLAN.md](design/SETTLEMENT_PRIVACY_PLAN.md) | STRK20 private settlement plan (zero-plaintext settle, SNIP-36 mode, payout anonymizer) |
-| [design/SNIP36_INTEGRATION.md](design/SNIP36_INTEGRATION.md) | The single SNIP-36 integration design (dual-gate verification shipped in dual v5) |
-| [design/TEXAS_TAGGED_AIR.md](design/TEXAS_TAGGED_AIR.md) | Tagged/canonical transition AIR capability boundary (29 selectors) |
-| [design/ACTION_SIGNING_CENSORSHIP_RESISTANCE.md](design/ACTION_SIGNING_CENSORSHIP_RESISTANCE.md) | Action-signing censorship-resistance design (#16/#17/#18) |
-
-## Operations
-
-| Doc | Role |
-|---|---|
-| [MAINNET_TX_GUIDE.md](MAINNET_TX_GUIDE.md) | How to run STRK20 transactions on mainnet (wallet operations) |
-| [`poker_contracts/DEPLOYMENTS.md`](../poker_contracts/DEPLOYMENTS.md) | Authoritative deployment & wiring ledger (devnet → Sepolia → mainnet) |
-| [`strk20.json`](../strk20.json) | Machine-readable deployment manifest (contracts, class hashes, transactions, proof policy) |
-
-## History
-
-`docs/archive/` — superseded designs and old-world reports, each with a header
-note; kept for historical context only. Removed process documents (execution
-plans, curve-migration plans, mid-flight audits) live in git history.
-
----
-
-## 中文对照
-
-**现状文档（今天为真的事）**：`STATUS.md`（canonical AIR 覆盖/信任边界
-权威）、`SOUNDNESS.md`（健全性最终状态：Lean 定理 / DAPV 链上聚合 / AIR
-审计与修复）、`PERFORMANCE.md`（性能最终记录：release 基线、生产递归流水线
-15–17 秒/手异步、链上 EC_OP gas、已裁决非目标、GPU 理论分析）、`TODO.md`
-（现行任务板，任务状态以此处为准）。
-
-**现行设计规格**：`design/DUAL_PROOF_PROTOCOL.md`（核心结算架构，v2.9 头注
-为准）、`design/SETTLEMENT_PRIVACY_PLAN.md`（STRK20 私密结算）、
-`design/SNIP36_INTEGRATION.md`（SNIP-36 唯一设计文档，双门验证已随 dual v5
-上线）、`design/TEXAS_TAGGED_AIR.md`（AIR 能力边界）、
-`design/ACTION_SIGNING_CENSORSHIP_RESISTANCE.md`（抗审查设计）。
-
-**运维**：`MAINNET_TX_GUIDE.md`（主网交易操作）、
-`poker_contracts/DEPLOYMENTS.md`（部署/接线权威账本）、`strk20.json`
-（机器可读部署清单）。
-
-**历史**：`docs/archive/`——已被替代的设计与旧世界报告，均带头注，仅史料
-价值；已删除的过程文档（执行计划、曲线迁移计划、中途审计）在 git 历史。
+| [`README.md`](../README.md) | 仓库总入口：双密码学引擎（`poker_protocol` × `MagnetarVM`）、目录结构与 [`run-proofplay.sh`](../scripts/run-proofplay.sh) 一键启动指南 |
+| [`web/DESIGN.md`](../web/DESIGN.md) | **品牌与多主题 UI 权威规范**：`L1` 双 P 互锁棱镜品牌标识、`T1 墨玉象牙` / `T2 琥珀金库` / `T3 深海算力` 三主题 Token、暖象牙 ZK 审计回执单与移动端适配准则 |
+| [`design/ANTI_ABORT_MENTAL_MINES.md`](design/ANTI_ABORT_MENTAL_MINES.md) | **抗服务器宕机与双盲洗牌安全规格**：`Gls254Curve` 2-Party Mental Mines、EIP-712 `SignedRoundTicket` 盲锁票据、Monad `ProofPlayInbox` 150 块超时罚没与 `SYS_GFB254_MUL` 链上争议裁决电路 |
+| [`contracts/monad/README.md`](../contracts/monad/README.md) | **Monad 链上合约架构与测试指南**：`ProofPlayInbox`、`MagnetarVerifier`、`HouseVaultLP`、`L1Bridge`、`L1Outbox`、`EscapeHatch` 与 `FastExit` |
+| [`TODO.md`](TODO.md) | **ProofPlay v2 路线图与里程碑台账**：追踪已落地基线与后续 Monad 测试网/主网演进任务 |

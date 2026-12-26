@@ -1,25 +1,42 @@
-# 顶层任务入口。日常联调的主路径是 scripts/dev.sh（开关见其头注释），
-# 这里只列常用别名；fund / 端口覆盖等高级用法直接用 bash scripts/dev.sh。
+# ProofPlay v2 — Top-Level Workspace Tasks
+# Full-stack provable gaming & high-frequency arena on Monad (MagnetarVM x poker_protocol)
 
-.PHONY: dev wasm site site-serve client check help
+.PHONY: up dev daemon status stop logs build test test-contracts test-platform test-web clean help
 
-dev: ## 一键联调：devnet + 合约部署 + texas 服务器 + 前端（wasm 缺失/过期自动重建）
-	bash scripts/dev.sh
+up: ## 一键启动全栈（Anvil 10143 + Monad 合约部署 + MagnetarVM 网关 :9090 + Next.js 生产站 :3000）
+	./scripts/run-proofplay.sh up
 
-wasm: ## 构建 client-wasm → client-wasm/pkg/（前端 link:../client-wasm/pkg 依赖）
-	wasm-pack build client-wasm --target web
+dev: ## 一键启动全栈开发模式（Next.js 前端热更新 :3000）
+	./scripts/run-proofplay.sh dev
 
-site: ## 构建官网静态站 → website/dist/
-	python3 website/build.py
+daemon: ## 后台常驻启动全栈并等待健康检查通过
+	./scripts/run-proofplay.sh daemon
 
-site-serve: site ## 构建官网并在 :8080 预览
-	cd website/dist && python3 -m http.server 8080
+status: ## 查看 Anvil / MagnetarVM 网关 / Web 状态与已部署合约清单
+	./scripts/run-proofplay.sh status
 
-client: ## 仅前端 dev server（wasm 与服务器需自行准备）
-	cd client && pnpm dev
+stop: ## 停止后台运行的 ProofPlay 服务
+	./scripts/run-proofplay.sh stop --all
 
-check: ## Rust 工作区测试
-	cargo test --workspace
+logs: ## 实时查看 .proofplay/logs 下的三端日志
+	./scripts/run-proofplay.sh logs
 
-help: ## 列出可用目标
-	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ?' '{printf "  make %-11s %s\n", $$1, $$2}'
+build: ## 全量编译 RV64IM Guest 电路、网关、Monad 合约与 Next.js 生产包
+	./scripts/run-proofplay.sh build
+
+test: test-contracts test-platform test-web ## 运行合约、平台内核与前端全量校验
+
+test-contracts: ## 运行 Monad 结算与抗审查罚没合约测试（Foundry）
+	cd contracts/monad && PATH="$(HOME)/.foundry/bin:$$PATH" forge test
+
+test-platform: ## 运行 ProofPlay 平台 Rust 工作区测试（release 模式）
+	cd platform && cargo test --release --workspace
+
+test-web: ## 运行 Next.js 前端 TypeScript 类型检查
+	cd web && pnpm typecheck
+
+clean: ## 清理构建缓存与 .proofplay 本地运行态目录
+	rm -rf .proofplay web/.next web/tsconfig.tsbuildinfo contracts/monad/out contracts/monad/cache
+
+help: ## 列出所有可用命令
+	@grep -E '^[a-zA-Z0-9_-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ?' '{printf "  make %-15s %s\n", $$1, $$2}'
