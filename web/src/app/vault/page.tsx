@@ -25,7 +25,7 @@ export default function HouseVaultPage() {
   const [lastReceipt, setLastReceipt] = useState<ProofReceipt | null>(null);
 
   const userVaultValueMon = Number(
-    (userLpShares * lpSharePriceMon).toFixed(2)
+    (userLpShares * lpSharePriceMon).toFixed(2),
   );
 
   const handleSubmit = async () => {
@@ -45,30 +45,51 @@ export default function HouseVaultPage() {
   return (
     <div className="space-y-5">
       {/* Header Banner */}
-      <div className="rounded-2xl bg-gradient-to-r from-[#261D10] via-[#171B2A] to-[#121622] border border-[#F5A623]/35 p-6 flex flex-wrap items-center justify-between gap-4">
+      <div className="pp-panel pp-ledger-grid rounded-2xl p-6 flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1.5 max-w-2xl">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#12B76A]/15 border border-[#12B76A]/35 text-[#12B76A] text-[11px] font-bold">
+          <div
+            style={{
+              backgroundColor: "var(--semantic-verified-bg)",
+              borderColor: "var(--semantic-verified-border)",
+              color: "var(--semantic-verified)",
+            }}
+            className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-bold"
+          >
             <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Solvency & Supply Conservation Enforced in guest-rollup-batch</span>
+            <span>
+              Solvency &amp; Supply Conservation Enforced in guest-rollup-batch
+            </span>
           </div>
-          <h1 className="font-display font-extrabold text-2xl text-white flex items-center gap-2">
-            <Vault className="w-6 h-6 text-[#F5A623]" />
-            House Liquidity Vault (ppLP) & $PPLAY Flywheel
+          <h1 className="font-display font-extrabold text-2xl text-[var(--text-primary)] flex items-center gap-2">
+            <Vault
+              style={{ color: "var(--semantic-gold)" }}
+              className="w-6 h-6"
+            />
+            House Liquidity Vault (ppLP) &amp; $PPLAY Flywheel
           </h1>
-          <p className="text-xs text-[#9AA4BF]">
-            Be the House on Monad. Provide MON liquidity backing Originals and
-            1000x Futures with Kelly-capped single-round exposure (1.5% max net
-            payout) and real-time $PPLAY buyback &amp; burn.
+          <p className="text-xs text-[var(--text-secondary)]">
+            Underwrite ProofPlay Originals and 1000x Futures on Monad with
+            Kelly-capped single-round exposure (1.5% max net payout) and
+            automated $PPLAY buyback &amp; burn.
           </p>
         </div>
 
-        <div className="text-right">
-          <div className="text-xs text-[#9AA4BF]">Total House Bankroll</div>
-          <div className="font-display font-extrabold text-3xl font-mono-num text-[#F5A623]">
-            {vaultTvlMon.toLocaleString()} MON
+        <div className="text-left sm:text-right w-full sm:w-auto pt-3 sm:pt-0 border-t sm:border-t-0 border-[var(--border-subtle)]">
+          <div className="text-xs text-[var(--text-secondary)]">
+            Total House Bankroll
           </div>
-          <div className="text-xs font-mono-num text-[#14B8A6]">
-            {vaultApy}% Real Yield APY · 1 ppLP = {lpSharePriceMon.toFixed(4)} MON
+          <div
+            style={{ color: "var(--semantic-gold)" }}
+            className="font-display font-extrabold text-3xl font-mono-num"
+          >
+            {Math.round(vaultTvlMon).toLocaleString()} MON
+          </div>
+          <div
+            style={{ color: "var(--semantic-verified)" }}
+            className="text-xs font-mono-num font-semibold"
+          >
+            {vaultApy}% Real Yield APY · 1 ppLP = {lpSharePriceMon.toFixed(4)}{" "}
+            MON
           </div>
         </div>
       </div>
@@ -76,15 +97,15 @@ export default function HouseVaultPage() {
       {/* Main Grid: Stake/Redeem ppLP + $PPLAY Tokenomics Breakdown */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Stake / Redeem Card */}
-        <div className="lg:col-span-5 rounded-2xl bg-[#161B2A] border border-white/[0.08] p-5 space-y-4">
-          <div className="grid grid-cols-2 gap-1.5 bg-[#0B0D14] p-1 rounded-xl border border-white/[0.06]">
+        <div className="lg:col-span-5 pp-panel rounded-2xl p-5 space-y-4">
+          <div className="pp-well grid grid-cols-2 gap-1.5 p-1 rounded-xl">
             <button
               type="button"
               onClick={() => setMode("stake")}
-              className={`py-2 rounded-lg text-xs font-bold cursor-pointer ${
+              className={`py-2 rounded-lg text-xs font-bold cursor-pointer transition-all ${
                 mode === "stake"
-                  ? "bg-[#F5A623] text-[#0B0D14]"
-                  : "text-[#9AA4BF] hover:text-white"
+                  ? "pp-btn-gold"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
               Stake MON → ppLP
@@ -92,10 +113,10 @@ export default function HouseVaultPage() {
             <button
               type="button"
               onClick={() => setMode("unstake")}
-              className={`py-2 rounded-lg text-xs font-bold cursor-pointer ${
+              className={`py-2 rounded-lg text-xs font-bold cursor-pointer transition-all ${
                 mode === "unstake"
-                  ? "bg-[#6E54FF] text-white"
-                  : "text-[#9AA4BF] hover:text-white"
+                  ? "pp-btn-primary"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
               Redeem ppLP → MON
@@ -103,23 +124,37 @@ export default function HouseVaultPage() {
           </div>
 
           <div className="grid grid-cols-2 gap-2.5 text-xs">
-            <div className="p-3 rounded-xl bg-[#0B0D14]">
-              <div className="text-[#9AA4BF]">Your ppLP Shares</div>
-              <div className="font-mono-num font-bold text-sm text-white mt-0.5">
+            <div className="pp-well p-3 rounded-xl">
+              <div className="text-[var(--text-secondary)]">
+                Your ppLP Shares
+              </div>
+              <div className="font-mono-num font-bold text-sm text-[var(--text-primary)] mt-0.5">
                 {userLpShares.toLocaleString()} ppLP
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-[#0B0D14] border border-[#F5A623]/25">
-              <div className="text-[#9AA4BF]">Your Share Value</div>
-              <div className="font-mono-num font-bold text-sm text-[#F5A623] mt-0.5">
+            <div
+              style={{ borderColor: "var(--semantic-gold-border)" }}
+              className="pp-well p-3 rounded-xl border"
+            >
+              <div className="text-[var(--text-secondary)]">
+                Your Share Value
+              </div>
+              <div
+                style={{ color: "var(--semantic-gold)" }}
+                className="font-mono-num font-bold text-sm mt-0.5"
+              >
                 {userVaultValueMon.toLocaleString()} MON
               </div>
             </div>
           </div>
 
           <div>
-            <div className="flex justify-between text-xs text-[#9AA4BF] mb-1.5">
-              <span>{mode === "stake" ? "Stake Amount (MON)" : "Redeem Shares (ppLP)"}</span>
+            <div className="flex justify-between text-xs text-[var(--text-secondary)] mb-1.5">
+              <span>
+                {mode === "stake"
+                  ? "Stake Amount (MON)"
+                  : "Redeem Shares (ppLP)"}
+              </span>
               <span className="font-mono-num">
                 Max:{" "}
                 {mode === "stake"
@@ -132,7 +167,7 @@ export default function HouseVaultPage() {
               min="1"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              className="w-full bg-[#0B0D14] border border-white/15 rounded-xl px-3 py-2.5 font-mono-num font-bold text-base text-white focus:outline-none"
+              className="pp-well w-full rounded-xl px-3 py-2.5 font-mono-num font-bold text-base text-[var(--text-primary)] focus:outline-none focus:border-[var(--border-strong)]"
             />
           </div>
 
@@ -140,9 +175,7 @@ export default function HouseVaultPage() {
             type="button"
             onClick={handleSubmit}
             className={`w-full py-3.5 rounded-xl font-display font-extrabold text-sm cursor-pointer ${
-              mode === "stake"
-                ? "bg-[#F5A623] hover:bg-[#FFB73B] text-[#0B0D14]"
-                : "bg-[#6E54FF] hover:bg-[#826BFF] text-white"
+              mode === "stake" ? "pp-btn-gold" : "pp-btn-primary"
             }`}
           >
             {mode === "stake"
@@ -154,54 +187,78 @@ export default function HouseVaultPage() {
             <button
               type="button"
               onClick={() => inspectReceipt(lastReceipt)}
-              className="w-full p-2.5 rounded-xl bg-[#12B76A]/15 border border-[#12B76A]/35 text-[#12B76A] text-xs font-bold flex items-center justify-between cursor-pointer"
+              className="pp-receipt w-full p-3 rounded-xl text-xs font-bold flex items-center justify-between cursor-pointer"
             >
-              <span className="flex items-center gap-1.5">
+              <span
+                style={{ color: "var(--receipt-verified)" }}
+                className="flex items-center gap-1.5"
+              >
                 <ShieldCheck className="w-4 h-4" />
                 Vault Transition {lastReceipt.id}
               </span>
-              <span className="font-mono-num">Verify in WASM →</span>
+              <span className="font-mono-num text-[var(--receipt-fg)]">
+                Verify in WASM →
+              </span>
             </button>
           ) : null}
         </div>
 
-        {/* Right: Kelly Risk Engine & Rollbit-Style $PPLAY Buyback-and-Burn */}
-        <div className="lg:col-span-7 rounded-2xl bg-[#121622] border border-white/[0.08] p-5 space-y-5">
+        {/* Right: Kelly Risk Engine & $PPLAY Buyback-and-Burn */}
+        <div className="lg:col-span-7 pp-panel rounded-2xl p-5 space-y-5">
           <div className="flex items-center justify-between">
-            <h2 className="font-display font-bold text-base text-white flex items-center gap-2">
-              <Flame className="w-4 h-4 text-[#FF4D6D]" />
+            <h2 className="font-display font-bold text-base text-[var(--text-primary)] flex items-center gap-2">
+              <Flame
+                style={{ color: "var(--semantic-danger)" }}
+                className="w-4 h-4"
+              />
               $PPLAY Revenue Allocation &amp; Buyback-and-Burn
             </h2>
-            <span className="font-mono-num text-xs text-[#9AA4BF]">
+            <span className="font-mono-num text-xs text-[var(--text-secondary)]">
               $PPLAY = ${pplayPriceUsd}
             </span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="p-3.5 rounded-xl bg-[#0B0D14] border border-white/[0.06]">
-              <div className="text-[11px] text-[#9AA4BF]">Total $PPLAY Burned</div>
-              <div className="font-mono-num font-bold text-lg text-white mt-1">
+            <div className="pp-well p-3.5 rounded-xl">
+              <div className="text-[11px] text-[var(--text-secondary)]">
+                Total $PPLAY Burned
+              </div>
+              <div className="font-mono-num font-bold text-lg text-[var(--text-primary)] mt-1">
                 {Math.round(pplayBurned).toLocaleString()}
               </div>
-              <div className="text-[10px] font-mono-num text-[#FF4D6D] mt-0.5">
-                ${Math.round(pplayBurned * pplayPriceUsd).toLocaleString()} USD Retired
+              <div
+                style={{ color: "var(--semantic-danger)" }}
+                className="text-[10px] font-mono-num mt-0.5"
+              >
+                ${Math.round(pplayBurned * pplayPriceUsd).toLocaleString()} USD
+                Retired
               </div>
             </div>
-            <div className="p-3.5 rounded-xl bg-[#0B0D14] border border-white/[0.06]">
-              <div className="text-[11px] text-[#9AA4BF]">Kelly Max Win Cap</div>
-              <div className="font-mono-num font-bold text-lg text-[#F5A623] mt-1">
+            <div className="pp-well p-3.5 rounded-xl">
+              <div className="text-[11px] text-[var(--text-secondary)]">
+                Kelly Max Win Cap
+              </div>
+              <div
+                style={{ color: "var(--semantic-gold)" }}
+                className="font-mono-num font-bold text-lg mt-1"
+              >
                 {kellyMaxPayoutMon.toLocaleString()} MON
               </div>
-              <div className="text-[10px] text-[#12B76A] mt-0.5 flex items-center gap-1">
+              <div
+                style={{ color: "var(--semantic-verified)" }}
+                className="text-[10px] mt-0.5 flex items-center gap-1"
+              >
                 <Lock className="w-3 h-3" /> 1.50% TVL Hard Circuit Limit
               </div>
             </div>
-            <div className="p-3.5 rounded-xl bg-[#0B0D14] border border-white/[0.06]">
-              <div className="text-[11px] text-[#9AA4BF]">Epoch Settlement</div>
-              <div className="font-mono-num font-bold text-lg text-[#8A73FF] mt-1">
+            <div className="pp-well p-3.5 rounded-xl">
+              <div className="text-[11px] text-[var(--text-secondary)]">
+                Epoch Settlement
+              </div>
+              <div className="font-mono-num font-bold text-lg text-[var(--text-primary)] mt-1">
                 ProofPlayInbox
               </div>
-              <div className="text-[10px] text-[#9AA4BF] mt-0.5">
+              <div className="text-[10px] text-[var(--text-muted)] mt-0.5">
                 Monad Groth16 ~220k Gas
               </div>
             </div>
@@ -209,40 +266,43 @@ export default function HouseVaultPage() {
 
           {/* Transparent Fee Waterfall */}
           <div className="space-y-2.5 pt-2">
-            <div className="text-xs font-bold text-white">
+            <div className="text-xs font-bold text-[var(--text-primary)]">
               On-Chain Fee &amp; House Edge Distribution (Proven per Epoch)
             </div>
             {[
               {
                 label: "50% → ppLP House Vault Auto-Compounding Yield",
                 pct: 50,
-                color: "bg-[#F5A623]",
+                fill: "var(--semantic-gold)",
               },
               {
-                label: "20% → Real-Time $PPLAY Market Buyback & Permanent Burn",
+                label:
+                  "20% → Real-Time $PPLAY Market Buyback & Permanent Burn",
                 pct: 20,
-                color: "bg-[#FF4D6D]",
+                fill: "var(--semantic-danger)",
               },
               {
                 label: "15% → Instant Player VIP Rakeback & Race Prizes",
                 pct: 15,
-                color: "bg-[#6E54FF]",
+                fill: "var(--brand-primary)",
               },
               {
-                label: "15% → Protocol Prover & Insurance Reserve",
+                label: "15% → Protocol Prover & Anti-Abort Insurance Reserve",
                 pct: 15,
-                color: "bg-[#00D4FF]",
+                fill: "var(--semantic-verified)",
               },
             ].map((bar) => (
               <div key={bar.label} className="space-y-1">
-                <div className="flex justify-between text-xs text-[#C7D0E8]">
+                <div className="flex justify-between text-xs text-[var(--text-secondary)]">
                   <span>{bar.label}</span>
-                  <span className="font-mono-num font-bold">{bar.pct}%</span>
+                  <span className="font-mono-num font-bold text-[var(--text-primary)]">
+                    {bar.pct}%
+                  </span>
                 </div>
-                <div className="h-2 rounded-full bg-[#0B0D14] overflow-hidden">
+                <div className="pp-well h-2.5 rounded-full overflow-hidden">
                   <div
-                    className={`h-full ${bar.color}`}
-                    style={{ width: `${bar.pct}%` }}
+                    className="h-full rounded-full"
+                    style={{ width: `${bar.pct}%`, backgroundColor: bar.fill }}
                   />
                 </div>
               </div>

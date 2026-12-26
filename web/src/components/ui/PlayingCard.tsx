@@ -133,8 +133,15 @@ export function PlayingCard({
         className={`pp-card pp-card-back ${sz.w} ${sz.h} rounded-lg flex flex-col items-center justify-center transition-transform duration-200 ${className}`}
         aria-label="Encrypted face-down card"
       >
-        <div className="w-5 h-5 rounded-full bg-[#6E54FF]/30 border border-[#8A73FF]/60 flex items-center justify-center text-[9px] font-bold text-white/90">
-          ZK
+        <div className="w-[74%] h-[78%] rounded border border-[#F3F0E7]/22 flex items-center justify-center">
+          <svg width="20" height="20" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+            <path
+              d="M13 11H36C44.8 11 51 17.2 51 25.5C51 33.8 44.8 40 36 40H24V53H13V11ZM24 21V30H34.5C37.8 30 40 28.1 40 25.5C40 22.9 37.8 21 34.5 21H24Z"
+              fill="#F3F0E7"
+              fillOpacity="0.82"
+            />
+            <path d="M40 31L52 43L40 55L28 43L40 31Z" fill="#18A66A" />
+          </svg>
         </div>
       </div>
     );

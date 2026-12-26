@@ -42,7 +42,7 @@ export default function FairnessLabPage() {
   const [auditDigest, setAuditDigest] = useState<string | null>(null);
   const [runningWasm, setRunningWasm] = useState<boolean>(false);
   const [wasmResult, setWasmResult] = useState<BrowserWasmVerifyResult | null>(
-    null
+    null,
   );
   const [settlingEpoch, setSettlingEpoch] = useState<boolean>(false);
   const [latestSettledEpoch, setLatestSettledEpoch] =
@@ -135,7 +135,7 @@ export default function FairnessLabPage() {
   };
 
   const [recomputedPrevHash, setRecomputedPrevHash] = useState<string | null>(
-    null
+    null,
   );
 
   React.useEffect(() => {
@@ -146,60 +146,92 @@ export default function FairnessLabPage() {
   return (
     <div className="space-y-6">
       {/* Hero Header */}
-      <div className="rounded-2xl bg-gradient-to-r from-[#112B22] via-[#141A29] to-[#121622] border border-[#12B76A]/40 p-6 space-y-2">
+      <div className="pp-panel pp-ledger-grid rounded-2xl p-6 space-y-2.5">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#12B76A]/15 border border-[#12B76A]/35 text-[#12B76A] text-[11px] font-bold">
+          <span
+            style={{
+              backgroundColor: "var(--semantic-verified-bg)",
+              borderColor: "var(--semantic-verified-border)",
+              color: "var(--semantic-verified)",
+            }}
+            className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-bold"
+          >
             <ShieldCheck className="w-3.5 h-3.5" />
             <span>Post-Quantum GF(2^128) + SHA-256 · Zero Trusted Setup</span>
           </span>
-          <span className="px-2.5 py-0.5 rounded-full bg-[#6E54FF]/20 border border-[#6E54FF]/40 text-[#9F8BFF] text-[11px] font-mono-num font-bold">
+          <span className="pp-well px-2.5 py-0.5 rounded-full text-[var(--text-primary)] text-[11px] font-mono-num font-bold">
             Oracle: {oracleSource}
           </span>
-          <span className="px-2.5 py-0.5 rounded-full bg-[#0B0D14] border border-white/10 text-white/80 text-[11px] font-mono-num">
+          <span className="pp-well px-2.5 py-0.5 rounded-full text-[var(--text-secondary)] text-[11px] font-mono-num">
             Monad Txmgr: {monadTxmgrReady ? "Connected (10143)" : "Standby"}
           </span>
         </div>
 
-        <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-white">
+        <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-[var(--text-primary)]">
           Interactive Dual-WASM Fairness &amp; Monad Rollup Lab
         </h1>
-        <p className="text-xs sm:text-sm text-[#B4BED8] max-w-3xl">
+        <p className="text-xs sm:text-sm text-[var(--text-secondary)] max-w-3xl">
           Verify individual bets via{" "}
-          <code className="text-[#12B76A]">magnetar_verifier.wasm</code>, run{" "}
-          <code className="text-[#8A73FF]">poker_protocol</code> StarkCurve
-          Mental-Poker checks via{" "}
-          <code className="text-[#00D4FF]">client_wasm_bg.wasm</code>, and
-          recursively compose pending rounds via{" "}
-          <code className="text-[#00D4FF]">SYS_VERIFY_DEFERRED</code> directly
-          onto <code className="text-white">ProofPlayInbox.sol</code> on Monad.
+          <code
+            style={{ color: "var(--semantic-verified)" }}
+            className="font-mono-num"
+          >
+            magnetar_verifier.wasm
+          </code>
+          , run{" "}
+          <code className="font-mono-num text-[var(--text-primary)]">
+            poker_protocol
+          </code>{" "}
+          Gls254Curve / StarkCurve Mental-Poker checks via{" "}
+          <code className="font-mono-num text-[var(--text-primary)]">
+            client_wasm_bg.wasm
+          </code>
+          , and recursively compose pending rounds via{" "}
+          <code className="font-mono-num text-[var(--text-primary)]">
+            SYS_VERIFY_DEFERRED
+          </code>{" "}
+          directly onto{" "}
+          <code className="font-mono-num text-[var(--text-primary)]">
+            ProofPlayInbox.sol
+          </code>
+          .
         </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Left: Active ZK Seed Session Manager + Live Monad Epoch Settlement */}
-        <div className="lg:col-span-6 rounded-2xl bg-[#121622] border border-white/[0.08] p-5 space-y-4">
+        <div className="lg:col-span-6 pp-panel rounded-2xl p-5 space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="font-display font-bold text-base text-white flex items-center gap-2">
-              <KeyRound className="w-4 h-4 text-[#8A73FF]" />
+            <h2 className="font-display font-bold text-base text-[var(--text-primary)] flex items-center gap-2">
+              <KeyRound className="w-4 h-4 text-[var(--brand-accent)]" />
               Active ZK Seed Session
             </h2>
-            <span className="font-mono-num text-xs text-[#12B76A] font-bold">
+            <span
+              style={{ color: "var(--semantic-verified)" }}
+              className="font-mono-num text-xs font-bold"
+            >
               Nonce #{nonce}
             </span>
           </div>
 
           <div className="space-y-3 text-xs">
             <div>
-              <label className="block text-[#9AA4BF] mb-1">
+              <label className="block text-[var(--text-secondary)] mb-1">
                 Active Server Seed SHA-256 Commitment (Locked Before Play)
               </label>
-              <div className="p-2.5 rounded-xl bg-[#0B0D14] border border-[#12B76A]/30 font-mono-num text-[11px] text-[#12B76A] break-all">
+              <div
+                style={{
+                  borderColor: "var(--semantic-verified-border)",
+                  color: "var(--semantic-verified)",
+                }}
+                className="pp-well p-2.5 rounded-xl border font-mono-num text-[11px] break-all"
+              >
                 {serverSeedHash}
               </div>
             </div>
 
             <div>
-              <label className="block text-[#9AA4BF] mb-1">
+              <label className="block text-[var(--text-secondary)] mb-1">
                 Your Custom Client Seed
               </label>
               <div className="flex gap-2">
@@ -207,12 +239,12 @@ export default function FairnessLabPage() {
                   type="text"
                   value={seedInput}
                   onChange={(e) => setSeedInput(e.target.value)}
-                  className="flex-1 bg-[#0B0D14] border border-white/15 rounded-xl px-3 py-2 font-mono-num text-xs text-white"
+                  className="pp-well flex-1 rounded-xl px-3 py-2 font-mono-num text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--border-strong)]"
                 />
                 <button
                   type="button"
                   onClick={() => setClientSeed(seedInput.trim() || "monad-v1")}
-                  className="px-4 py-2 rounded-xl bg-[#6E54FF] hover:bg-[#826BFF] text-white font-bold text-xs cursor-pointer"
+                  className="pp-btn-primary px-4 py-2 rounded-xl font-bold text-xs cursor-pointer"
                 >
                   Save
                 </button>
@@ -222,21 +254,27 @@ export default function FairnessLabPage() {
             <button
               type="button"
               onClick={handleRotateAndAudit}
-              className="w-full py-2.5 rounded-xl bg-[#1C2336] hover:bg-[#26304A] border border-white/10 text-white font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
+              className="pp-btn-secondary w-full py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
             >
-              <RefreshCw className="w-3.5 h-3.5 text-[#00D4FF]" />
+              <RefreshCw className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
               <span>Rotate Session &amp; Unseal Previous Server Seed</span>
             </button>
 
             {previousRevealedSeed ? (
-              <div className="p-3 rounded-xl bg-[#12B76A]/10 border border-[#12B76A]/35 space-y-1.5 text-[11px]">
-                <div className="font-bold text-[#12B76A]">
+              <div className="pp-receipt p-3.5 rounded-xl space-y-1.5 text-[11px]">
+                <div
+                  style={{ color: "var(--receipt-verified)" }}
+                  className="font-bold"
+                >
                   ✓ Previous Server Seed Unsealed &amp; SHA-256 Verified:
                 </div>
-                <div className="font-mono-num text-white/90 break-all">
+                <div className="font-mono-num text-[var(--receipt-fg)] break-all">
                   Raw Seed: {previousRevealedSeed}
                 </div>
-                <div className="font-mono-num text-[#12B76A] break-all">
+                <div
+                  style={{ color: "var(--receipt-verified)" }}
+                  className="font-mono-num break-all"
+                >
                   SHA-256: {recomputedPrevHash}
                   {auditDigest && recomputedPrevHash === auditDigest
                     ? " (100% Exact Match)"
@@ -246,13 +284,13 @@ export default function FairnessLabPage() {
             ) : null}
 
             {/* Live Monad Composed Epoch Settlement Trigger */}
-            <div className="pt-3 border-t border-white/[0.07] space-y-2.5">
+            <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="font-bold text-white flex items-center gap-1.5">
-                  <Layers className="w-4 h-4 text-[#8A73FF]" />
+                <span className="font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                  <Layers className="w-4 h-4 text-[var(--brand-accent)]" />
                   Live Monad Epoch Rollup (`SYS_VERIFY_DEFERRED`)
                 </span>
-                <span className="font-mono-num text-[11px] text-[#00D4FF]">
+                <span className="font-mono-num text-[11px] text-[var(--text-secondary)]">
                   {pendingRounds} rounds queued
                 </span>
               </div>
@@ -261,7 +299,7 @@ export default function FairnessLabPage() {
                 type="button"
                 disabled={!engineOnline || settlingEpoch}
                 onClick={handleSettleEpoch}
-                className="w-full py-3 rounded-xl bg-[#6E54FF] hover:bg-[#826BFF] text-white font-bold text-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                className="pp-btn-primary w-full py-3 rounded-xl font-bold text-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
               >
                 {settlingEpoch ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -276,20 +314,23 @@ export default function FairnessLabPage() {
               </button>
 
               {latestSettledEpoch ? (
-                <div className="p-3 rounded-xl bg-[#12B76A]/10 border border-[#12B76A]/35 space-y-1 text-[11px] font-mono-num">
-                  <div className="font-sans font-bold text-[#12B76A]">
+                <div className="pp-receipt p-3.5 rounded-xl space-y-1 text-[11px] font-mono-num">
+                  <div
+                    style={{ color: "var(--receipt-verified)" }}
+                    className="font-sans font-bold"
+                  >
                     ✓ Settled Epoch #{latestSettledEpoch.epochHeight} on Monad
                     Block #{latestSettledEpoch.monadBlock} (
                     {latestSettledEpoch.recursionTimeMs} ms)
                   </div>
-                  <div className="text-white/90 break-all">
+                  <div className="text-[var(--receipt-fg)] break-all">
                     Tx: {latestSettledEpoch.monadTxHash}
                   </div>
-                  <div className="text-[#00D4FF] break-all">
+                  <div className="text-[var(--receipt-muted)] break-all">
                     PostStateRoot: {latestSettledEpoch.postStateRoot}
                   </div>
                   {latestSettledEpoch.deferredRoundAcc ? (
-                    <div className="text-[#9AA4BF] break-all">
+                    <div className="text-[var(--receipt-muted)] break-all">
                       DeferredAcc: {latestSettledEpoch.deferredRoundAcc}
                     </div>
                   ) : null}
@@ -297,14 +338,23 @@ export default function FairnessLabPage() {
               ) : null}
 
               {withdrawalProofs.length > 0 ? (
-                <div className="p-3 rounded-xl bg-[#0B0D14] border border-[#F5A623]/30 space-y-1 text-[11px] font-mono-num">
-                  <div className="font-sans font-bold text-[#F5A623]">
+                <div
+                  style={{ borderColor: "var(--semantic-gold-border)" }}
+                  className="pp-well p-3 rounded-xl border space-y-1 text-[11px] font-mono-num"
+                >
+                  <div
+                    style={{ color: "var(--semantic-gold)" }}
+                    className="font-sans font-bold"
+                  >
                     L1Outbox RFC-6962 SHA-256 Withdrawal Merkle Proof Ready
                   </div>
-                  <div className="text-white/85 break-all">
+                  <div className="text-[var(--text-primary)] break-all">
                     RequestId: {withdrawalProofs[0].requestId}
                   </div>
-                  <div className="text-[#12B76A] break-all">
+                  <div
+                    style={{ color: "var(--semantic-verified)" }}
+                    className="break-all"
+                  >
                     WithdrawalRoot: {withdrawalProofs[0].withdrawalRoot} (Epoch #
                     {withdrawalProofs[0].checkpointHeight})
                   </div>
@@ -315,13 +365,16 @@ export default function FairnessLabPage() {
         </div>
 
         {/* Right: Standalone Real Browser Dual-WASM Benchmark & Tamper Soundness Test */}
-        <div className="lg:col-span-6 rounded-2xl bg-[#121622] border border-white/[0.08] p-5 space-y-4">
+        <div className="lg:col-span-6 pp-panel rounded-2xl p-5 space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="font-display font-bold text-base text-white flex items-center gap-2">
-              <Cpu className="w-4 h-4 text-[#12B76A]" />
+            <h2 className="font-display font-bold text-base text-[var(--text-primary)] flex items-center gap-2">
+              <Cpu
+                style={{ color: "var(--semantic-verified)" }}
+                className="w-4 h-4"
+              />
               Browser Dual-WASM Verifier Terminal
             </h2>
-            <span className="font-mono-num text-[11px] text-[#9AA4BF]">
+            <span className="font-mono-num text-[11px] text-[var(--text-secondary)]">
               Magnetar + poker_protocol
             </span>
           </div>
@@ -331,7 +384,7 @@ export default function FairnessLabPage() {
               type="button"
               disabled={runningWasm}
               onClick={() => runLiveWasm(false, false)}
-              className="py-3 px-3 rounded-xl bg-[#12B76A] hover:bg-[#16CC78] text-[#06140D] font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+              className="pp-btn-primary py-3 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
             >
               {runningWasm ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -345,9 +398,9 @@ export default function FairnessLabPage() {
               type="button"
               disabled={runningWasm}
               onClick={() => runLiveWasm(false, true)}
-              className="py-3 px-3 rounded-xl bg-[#6E54FF] hover:bg-[#826BFF] text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+              className="pp-btn-secondary py-3 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <Spade className="w-3.5 h-3.5" />
+              <Spade className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
               <span>Dual Poker+ZK WASM</span>
             </button>
 
@@ -355,7 +408,11 @@ export default function FairnessLabPage() {
               type="button"
               disabled={runningWasm}
               onClick={() => runLiveWasm(true, false)}
-              className="py-3 px-3 rounded-xl bg-[#1C2336] hover:bg-[#26304A] border border-[#FF4D6D]/40 text-[#FF4D6D] font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+              style={{
+                borderColor: "rgba(217, 72, 65, 0.45)",
+                color: "var(--semantic-danger)",
+              }}
+              className="pp-well py-3 px-3 rounded-xl border hover:brightness-110 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <AlertTriangle className="w-3.5 h-3.5" />
               <span>1-Bit Tamper</span>
@@ -363,90 +420,144 @@ export default function FairnessLabPage() {
           </div>
 
           {wasmResult ? (
-            <div
-              className={`p-3.5 rounded-xl border space-y-2 text-xs ${
-                wasmResult.ok
-                  ? "bg-[#12B76A]/10 border-[#12B76A]/40"
-                  : "bg-[#FF4D6D]/10 border-[#FF4D6D]/45"
-              }`}
-            >
-              <div className="flex items-center justify-between font-bold">
-                <span
-                  className={`flex items-center gap-1.5 ${
-                    wasmResult.ok ? "text-[#12B76A]" : "text-[#FF4D6D]"
-                  }`}
-                >
-                  {wasmResult.ok ? (
-                    <CheckCircle2 className="w-4 h-4" />
-                  ) : (
-                    <ShieldAlert className="w-4 h-4" />
-                  )}
-                  {wasmResult.dualWasmExecuted ? "DUAL-WASM: " : ""}
-                  {wasmResult.statusText}
-                </span>
-                <span className="font-mono-num text-white">
-                  {wasmResult.verifyTimeMs} ms
-                </span>
-              </div>
-
-              <div className="space-y-1.5">
-                {wasmResult.steps.map((st) => (
-                  <div
-                    key={st.label}
-                    className="p-2 rounded-lg bg-[#0B0D14]/80 border border-white/[0.05] text-[11px]"
+            wasmResult.ok ? (
+              <div className="pp-receipt p-3.5 rounded-xl space-y-2 text-xs">
+                <div className="flex items-center justify-between font-bold">
+                  <span
+                    style={{ color: "var(--receipt-verified)" }}
+                    className="flex items-center gap-1.5"
                   >
+                    <CheckCircle2 className="w-4 h-4" />
+                    {wasmResult.dualWasmExecuted ? "DUAL-WASM: " : ""}
+                    {wasmResult.statusText}
+                  </span>
+                  <span className="font-mono-num text-[var(--receipt-fg)]">
+                    {wasmResult.verifyTimeMs} ms
+                  </span>
+                </div>
+
+                <div className="space-y-1.5">
+                  {wasmResult.steps.map((st) => (
                     <div
-                      className={`font-semibold ${
-                        st.passed ? "text-[#12B76A]" : "text-[#FF4D6D]"
-                      }`}
+                      key={st.label}
+                      style={{ backgroundColor: "var(--receipt-well)" }}
+                      className="p-2 rounded-lg border border-[var(--receipt-border)] text-[11px]"
                     >
-                      {st.passed ? "✓" : "✕"} {st.label}
+                      <div
+                        style={{ color: "var(--receipt-verified)" }}
+                        className="font-semibold"
+                      >
+                        ✓ {st.label}
+                      </div>
+                      <div className="text-[10px] font-mono-num text-[var(--receipt-muted)]">
+                        {st.detail}
+                      </div>
                     </div>
-                    <div className="text-[10px] font-mono-num text-[#9AA4BF]">
-                      {st.detail}
-                    </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
-            </div>
+            ) : (
+              <div
+                style={{
+                  backgroundColor: "rgba(217, 72, 65, 0.12)",
+                  borderColor: "rgba(217, 72, 65, 0.45)",
+                }}
+                className="p-3.5 rounded-xl border space-y-2 text-xs"
+              >
+                <div className="flex items-center justify-between font-bold">
+                  <span
+                    style={{ color: "var(--semantic-danger)" }}
+                    className="flex items-center gap-1.5"
+                  >
+                    <ShieldAlert className="w-4 h-4" />
+                    {wasmResult.statusText}
+                  </span>
+                  <span className="font-mono-num text-[var(--text-primary)]">
+                    {wasmResult.verifyTimeMs} ms
+                  </span>
+                </div>
+                <div className="space-y-1.5">
+                  {wasmResult.steps.map((st) => (
+                    <div
+                      key={st.label}
+                      className="pp-well p-2 rounded-lg text-[11px]"
+                    >
+                      <div
+                        style={{
+                          color: st.passed
+                            ? "var(--semantic-verified)"
+                            : "var(--semantic-danger)",
+                        }}
+                        className="font-semibold"
+                      >
+                        {st.passed ? "✓" : "✕"} {st.label}
+                      </div>
+                      <div className="text-[10px] font-mono-num text-[var(--text-secondary)]">
+                        {st.detail}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )
           ) : null}
 
           {/* Anti-Abort Operator Bond & Single-Shot Blind Ticket Lab */}
-          <div className="p-3 rounded-xl bg-[#0B0D14] border border-[#12B76A]/30 space-y-2 text-[11px]">
+          <div
+            style={{ borderColor: "var(--semantic-verified-border)" }}
+            className="pp-well p-3.5 rounded-xl border space-y-2.5 text-[11px]"
+          >
             <div className="flex items-center justify-between">
-              <span className="font-bold text-white">
+              <span className="font-bold text-[var(--text-primary)]">
                 Anti-Abort Operator Bond (Monad Layer 2)
               </span>
-              <span className="font-mono-num text-[#12B76A]">
+              <span
+                style={{ color: "var(--semantic-verified)" }}
+                className="font-mono-num font-semibold"
+              >
                 SYS_GFB254_MUL Challenge ROM
               </span>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono-num">
               <div>
-                <div className="text-[10px] text-[#9AA4BF]">Operator Bond</div>
-                <div className="text-[#F5A623] font-bold">
+                <div className="text-[10px] text-[var(--text-secondary)]">
+                  Operator Bond
+                </div>
+                <div
+                  style={{ color: "var(--semantic-gold)" }}
+                  className="font-bold"
+                >
                   {bondInfo?.onchain
                     ? `${bondInfo.onchain.operatorBondMon.toFixed(2)} MON`
                     : "50.00 MON"}
                 </div>
               </div>
               <div>
-                <div className="text-[10px] text-[#9AA4BF]">Slashed Pool</div>
-                <div className="text-white font-bold">
+                <div className="text-[10px] text-[var(--text-secondary)]">
+                  Slashed Pool
+                </div>
+                <div className="text-[var(--text-primary)] font-bold">
                   {bondInfo?.onchain
                     ? `${bondInfo.onchain.slashedPenaltyPoolMon.toFixed(2)} MON`
                     : "0.00 MON"}
                 </div>
               </div>
               <div>
-                <div className="text-[10px] text-[#9AA4BF]">Window</div>
-                <div className="text-white font-bold">
+                <div className="text-[10px] text-[var(--text-secondary)]">
+                  Window
+                </div>
+                <div className="text-[var(--text-primary)] font-bold">
                   {bondInfo?.onchain?.challengeWindowBlocks ?? 150} blocks
                 </div>
               </div>
               <div>
-                <div className="text-[10px] text-[#9AA4BF]">Status</div>
-                <div className="text-[#12B76A] font-bold">
+                <div className="text-[10px] text-[var(--text-secondary)]">
+                  Status
+                </div>
+                <div
+                  style={{ color: "var(--semantic-verified)" }}
+                  className="font-bold"
+                >
                   {bondInfo?.onchain?.paused ? "PAUSED" : "ACTIVE"}
                 </div>
               </div>
@@ -455,48 +566,59 @@ export default function FairnessLabPage() {
               type="button"
               disabled={blindBusy}
               onClick={runBlindTicketDemo}
-              className="w-full py-2 rounded-lg bg-[#6E54FF]/20 hover:bg-[#6E54FF]/35 border border-[#6E54FF]/45 text-white font-bold text-[11px] cursor-pointer"
+              className="pp-btn-secondary w-full py-2 rounded-lg font-bold text-[11px] cursor-pointer"
             >
               {blindBusy
                 ? "Running Commit-Lock-Reveal..."
                 : "Test Single-Shot Blind Ticket (commit_C → SignedBetTicket → Reveal)"}
             </button>
             {blindDemoResult ? (
-              <div className="p-2 rounded bg-[#12B76A]/10 text-[#12B76A] font-mono-num text-[10px]">
+              <div
+                style={{
+                  backgroundColor: "var(--semantic-verified-bg)",
+                  color: "var(--semantic-verified)",
+                }}
+                className="p-2 rounded font-mono-num text-[10px]"
+              >
                 {blindDemoResult}
               </div>
             ) : null}
           </div>
 
           {/* Monad Settlement Contract Registry */}
-          <div className="p-3 rounded-xl bg-[#0B0D14] border border-white/[0.06] space-y-1.5 text-[11px]">
-            <div className="font-bold text-white">
+          <div className="pp-well p-3.5 rounded-xl space-y-2 text-[11px]">
+            <div className="font-bold text-[var(--text-primary)]">
               Live Deployed Monad Settlement Suite (ChainId 10143)
             </div>
-            <div className="flex justify-between font-mono-num text-[#9AA4BF]">
-              <span>L1Bridge (Custody)</span>
-              <span className="text-white">{MONAD_CONTRACTS.l1Bridge}</span>
-            </div>
-            <div className="flex justify-between font-mono-num text-[#9AA4BF]">
-              <span>MagnetarVerifier (Groth16)</span>
-              <span className="text-white">
-                {MONAD_CONTRACTS.magnetarVerifier}
-              </span>
-            </div>
-            <div className="flex justify-between font-mono-num text-[#9AA4BF]">
-              <span>ProofPlayInbox (State Root)</span>
-              <span className="text-white">
-                {MONAD_CONTRACTS.proofPlayInbox}
-              </span>
-            </div>
-            <div className="flex justify-between font-mono-num text-[#9AA4BF]">
-              <span>L1Outbox (Withdrawal Merkle)</span>
-              <span className="text-white">{MONAD_CONTRACTS.l1Outbox}</span>
-            </div>
-            <div className="flex justify-between font-mono-num text-[#9AA4BF]">
-              <span>HouseVaultLP (ppLP Pool)</span>
-              <span className="text-white">{MONAD_CONTRACTS.houseVaultLp}</span>
-            </div>
+            {[
+              { label: "L1Bridge (Custody)", addr: MONAD_CONTRACTS.l1Bridge },
+              {
+                label: "MagnetarVerifier (Groth16)",
+                addr: MONAD_CONTRACTS.magnetarVerifier,
+              },
+              {
+                label: "ProofPlayInbox (State Root)",
+                addr: MONAD_CONTRACTS.proofPlayInbox,
+              },
+              {
+                label: "L1Outbox (Withdrawal Merkle)",
+                addr: MONAD_CONTRACTS.l1Outbox,
+              },
+              {
+                label: "HouseVaultLP (ppLP Pool)",
+                addr: MONAD_CONTRACTS.houseVaultLp,
+              },
+            ].map((item) => (
+              <div
+                key={item.label}
+                className="flex flex-col sm:flex-row sm:justify-between gap-0.5 font-mono-num text-[var(--text-secondary)]"
+              >
+                <span>{item.label}</span>
+                <span className="text-[var(--text-primary)] text-[10px] sm:text-[11px] break-all sm:break-normal">
+                  {item.addr}
+                </span>
+              </div>
+            ))}
           </div>
         </div>
       </div>

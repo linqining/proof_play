@@ -2,6 +2,8 @@
 
 import React, { useState } from "react";
 import { ShieldCheck, Spade } from "lucide-react";
+import { BrandLogo } from "@/components/ui/BrandLogo";
+import { ChipStack3D } from "@/components/ui/ChipStack3D";
 import { PlayingCard } from "@/components/ui/PlayingCard";
 import { usePlatform } from "@/context/PlatformContext";
 import { hmacSha256Bytes, ProofReceipt } from "@/lib/cryptoEngine";
@@ -50,7 +52,7 @@ export default function BlackjackPage() {
   const [activeBet, setActiveBet] = useState<number>(20);
   const [roundNonce, setRoundNonce] = useState<number>(0);
   const [statusBanner, setStatusBanner] = useState<string>(
-    "Encrypted 52-card shoe ready · Deal to begin"
+    "Encrypted 52-card shoe ready · Deal to begin",
   );
   const [lastReceipt, setLastReceipt] = useState<ProofReceipt | null>(null);
 
@@ -62,7 +64,7 @@ export default function BlackjackPage() {
     for (let i = shuffled.length - 1; i > 0; i--) {
       const h = await hmacSha256Bytes(
         activeServerSeed,
-        `blackjack:${clientSeed}:${n}:${i}`
+        `blackjack:${clientSeed}:${n}:${i}`,
       );
       const j = ((h[0] << 8) | h[1]) % (i + 1);
       [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
@@ -169,25 +171,31 @@ export default function BlackjackPage() {
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-2">
-        <Spade className="w-5 h-5 text-[#8A73FF]" />
-        <h1 className="font-display font-extrabold text-xl text-white">
+        <Spade className="w-5 h-5 text-[var(--brand-accent)]" />
+        <h1 className="font-display font-extrabold text-xl text-[var(--text-primary)]">
           ZK Blackjack (poker_protocol Encrypted Shoe)
         </h1>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-4 rounded-2xl bg-[#161B2A] border border-white/[0.08] p-4 space-y-4">
+        <div className="order-2 lg:order-1 lg:col-span-4 pp-panel rounded-2xl p-4 space-y-4">
           <div>
-            <label className="block text-xs text-[#9AA4BF] mb-1.5">
-              Wager (MON)
-            </label>
+            <div className="flex justify-between text-xs text-[var(--text-secondary)] mb-1.5">
+              <span>Wager (MON)</span>
+              <span
+                style={{ color: "var(--semantic-gold)" }}
+                className="font-mono-num font-semibold"
+              >
+                {balanceMon.toFixed(2)} MON
+              </span>
+            </div>
             <input
               type="number"
               min="1"
               disabled={phase === "playing"}
               value={wager}
               onChange={(e) => setWager(e.target.value)}
-              className="w-full bg-[#0B0D14] border border-white/10 rounded-xl px-3 py-2.5 font-mono-num font-bold text-sm text-white"
+              className="pp-well w-full rounded-xl px-3 py-2.5 font-mono-num font-bold text-sm text-[var(--text-primary)] focus:outline-none"
             />
           </div>
 
@@ -196,14 +204,14 @@ export default function BlackjackPage() {
               <button
                 type="button"
                 onClick={hitCard}
-                className="py-3 rounded-xl bg-[#6E54FF] hover:bg-[#826BFF] text-white font-bold text-sm cursor-pointer"
+                className="pp-btn-primary py-3 rounded-xl font-bold text-sm cursor-pointer"
               >
                 Hit
               </button>
               <button
                 type="button"
                 onClick={standHand}
-                className="py-3 rounded-xl bg-[#F5A623] text-[#0B0D14] font-bold text-sm cursor-pointer"
+                className="pp-btn-gold py-3 rounded-xl font-bold text-sm cursor-pointer"
               >
                 Stand
               </button>
@@ -212,7 +220,7 @@ export default function BlackjackPage() {
             <button
               type="button"
               onClick={startDeal}
-              className="w-full py-3.5 rounded-xl bg-[#6E54FF] hover:bg-[#826BFF] text-white font-display font-extrabold text-base cursor-pointer"
+              className="pp-btn-primary w-full py-3.5 rounded-xl font-display font-extrabold text-base cursor-pointer"
             >
               Deal Encrypted Hand
             </button>
@@ -222,20 +230,31 @@ export default function BlackjackPage() {
             <button
               type="button"
               onClick={() => inspectReceipt(lastReceipt)}
-              className="w-full p-2.5 rounded-xl bg-[#12B76A]/15 border border-[#12B76A]/35 text-[#12B76A] text-xs font-bold flex items-center justify-between cursor-pointer"
+              className="pp-receipt w-full p-2.5 rounded-xl text-xs font-bold flex items-center justify-between cursor-pointer"
             >
-              <span className="flex items-center gap-1.5">
+              <span
+                style={{ color: "var(--receipt-verified)" }}
+                className="flex items-center gap-1.5"
+              >
                 <ShieldCheck className="w-4 h-4" />
                 ZK Proof {lastReceipt.id}
               </span>
-              <span className="font-mono-num">Verify in WASM →</span>
+              <span className="font-mono-num text-[var(--receipt-fg)]">
+                Verify in WASM →
+              </span>
             </button>
           ) : null}
         </div>
 
-        <div className="lg:col-span-8 rounded-2xl bg-[radial-gradient(ellipse_at_center,_#1C3932_0%,_#0F1D1B_100%)] border border-white/10 p-6 flex flex-col items-center justify-between min-h-[360px]">
-          <div className="text-center space-y-2">
-            <div className="text-xs font-mono-num text-[#9AA4BF]">
+        <div className="order-1 lg:order-2 lg:col-span-8 pp-felt-stage relative rounded-3xl p-4 sm:p-6 flex flex-col items-center justify-between min-h-[300px] sm:min-h-[380px] overflow-hidden">
+          <BrandLogo
+            variant="emboss"
+            size={140}
+            className="text-[#F3F0E7] opacity-[0.045] absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none"
+          />
+
+          <div className="text-center space-y-2 relative z-10">
+            <div className="text-xs font-mono-num text-[#D6DFDA] font-semibold">
               DEALER ({phase === "playing" ? "?" : handTotal(dealerCards)})
             </div>
             <div className="flex items-center gap-2 justify-center">
@@ -250,18 +269,21 @@ export default function BlackjackPage() {
             </div>
           </div>
 
-          <div className="px-4 py-1.5 rounded-full bg-[#0B0D14]/85 border border-white/15 text-xs font-bold text-white">
-            {statusBanner}
+          <div className="flex items-center gap-2.5 relative z-10">
+            <ChipStack3D amountMon={Number(wager) || 20} size="sm" />
+            <div className="pp-well px-4 py-1.5 rounded-full text-xs font-bold text-[var(--text-primary)]">
+              {statusBanner}
+            </div>
           </div>
 
-          <div className="text-center space-y-2">
+          <div className="text-center space-y-2 relative z-10">
             <div className="flex items-center gap-2 justify-center">
               {playerCards.map((c, idx) => (
                 <PlayingCard key={idx} card={c} size="md" highlighted />
               ))}
             </div>
-            <div className="text-xs font-mono-num text-white font-bold">
-              YOU ({handTotal(playerCards)})
+            <div className="text-xs font-mono-num text-[#F3F0E7] font-bold">
+              YOU ({handTotal(playerCards)}) · BLACKJACK PAYS 3 TO 2
             </div>
           </div>
         </div>

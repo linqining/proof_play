@@ -820,13 +820,17 @@ async fn mental_mines_reveal(
 #[serde(rename_all = "camelCase")]
 struct MentalMinesCashoutRequest {
     round_id: String,
+    simulate_outage: Option<bool>,
 }
 
 async fn mental_mines_cashout(
     State(st): State<Arc<ServerState>>,
     Json(req): Json<MentalMinesCashoutRequest>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
-    if st.simulated_outage.load(Ordering::Relaxed) {
+    let should_censor = req
+        .simulate_outage
+        .unwrap_or_else(|| st.simulated_outage.load(Ordering::Relaxed));
+    if should_censor {
         return Err((
             StatusCode::SERVICE_UNAVAILABLE,
             "OPERATOR_CENSORED: Simulated server outage — use your vaulted EIP-712 SignedRoundTicket to force-claim on Monad via challengeCensoredRound()".into(),
@@ -1108,6 +1112,8 @@ async fn open_challenge_onchain(
         resolve_prove_ms: None,
         slash_tx_hash: None,
     };
+    // Auto-reset global simulated_outage once an on-chain challenge is opened so subsequent rounds are not stuck
+    st.simulated_outage.store(false, Ordering::Relaxed);
     st.challenges
         .lock()
         .unwrap()

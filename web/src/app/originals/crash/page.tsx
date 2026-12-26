@@ -79,12 +79,31 @@ export default function CrashGamePage() {
   const starsRef = useRef<Star[]>([]);
   const lastTickTsRef = useRef<number>(0);
   const badgeIdRef = useRef<number>(1);
+  const themeColorsRef = useRef({
+    accent: "#18A66A",
+    primary: "#F3F0E7",
+    gold: "#D49A2A",
+    danger: "#D94841",
+    muted: "#9BA69F",
+  });
 
   phaseRef.current = phase;
   multRef.current = currentMult;
 
-  // Initialize subtle starfield once
   useEffect(() => {
+    const syncThemePalette = () => {
+      const cs = getComputedStyle(document.documentElement);
+      themeColorsRef.current = {
+        accent: cs.getPropertyValue("--brand-accent").trim() || "#18A66A",
+        primary: cs.getPropertyValue("--text-primary").trim() || "#F3F0E7",
+        gold: cs.getPropertyValue("--semantic-gold").trim() || "#D49A2A",
+        danger: cs.getPropertyValue("--semantic-danger").trim() || "#D94841",
+        muted: cs.getPropertyValue("--text-secondary").trim() || "#9BA69F",
+      };
+    };
+    syncThemePalette();
+    window.addEventListener("proofplay:theme-change", syncThemePalette);
+
     const stars: Star[] = [];
     for (let i = 0; i < 42; i++) {
       stars.push({
@@ -92,17 +111,19 @@ export default function CrashGamePage() {
         y: Math.random() * CH,
         r: 0.7 + Math.random() * 1.4,
         speed: 0.2 + Math.random() * 0.65,
-        alpha: 0.18 + Math.random() * 0.45,
+        alpha: 0.14 + Math.random() * 0.36,
       });
     }
     starsRef.current = stars;
     return () => {
+      window.removeEventListener("proofplay:theme-change", syncThemePalette);
       if (gameRafRef.current) cancelAnimationFrame(gameRafRef.current);
     };
   }, []);
 
   const spawnExplosion = (x: number, y: number) => {
-    const colors = ["#FF4D6D", "#F5A623", "#FF8FA3", "#FFFFFF"];
+    const { danger, gold, primary } = themeColorsRef.current;
+    const colors = [danger, gold, primary];
     for (let i = 0; i < 38; i++) {
       const angle = (Math.PI * 2 * i) / 38 + (Math.random() - 0.5) * 0.25;
       const spd = 1.6 + Math.random() * 5.2;
@@ -122,7 +143,10 @@ export default function CrashGamePage() {
 
   const getRocketCoords = (m: number) => {
     const maxScale = Math.max(2.5, m * 1.18);
-    const norm = Math.min(1, Math.log(Math.max(1, m)) / Math.log(maxScale * 1.25));
+    const norm = Math.min(
+      1,
+      Math.log(Math.max(1, m)) / Math.log(maxScale * 1.25),
+    );
     const startX = 48;
     const baseY = CH - 34;
     const endX = startX + norm * (CW - 102);
@@ -154,7 +178,6 @@ export default function CrashGamePage() {
     }, 1450);
   };
 
-  // Dedicated 60fps Canvas Loop (starfield, grid scaling, curve, trail, explosion)
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -173,11 +196,11 @@ export default function CrashGamePage() {
       ctx.scale(dpr, dpr);
       ctx.clearRect(0, 0, CW, CH);
 
+      const { accent, primary, gold, danger, muted } = themeColorsRef.current;
       const curPhase = phaseRef.current;
       const m = multRef.current;
       const { startX, baseY, endX, endY, maxScale } = getRocketCoords(m);
 
-      // Parallax starfield drifting faster as multiplier climbs
       const warpFactor =
         curPhase === "flying" ? 1 + Math.min(6, (m - 1) * 0.8) : 0.35;
       for (const s of starsRef.current) {
@@ -188,12 +211,16 @@ export default function CrashGamePage() {
         }
         ctx.beginPath();
         ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(190, 208, 255, ${s.alpha})`;
+        ctx.fillStyle = `rgba(243, 240, 231, ${s.alpha})`;
         ctx.fill();
       }
 
-      // Dynamic Y-axis scaling grid lines
-      const gridLevels = [1, 1 + (maxScale - 1) * 0.33, 1 + (maxScale - 1) * 0.66, maxScale];
+      const gridLevels = [
+        1,
+        1 + (maxScale - 1) * 0.33,
+        1 + (maxScale - 1) * 0.66,
+        maxScale,
+      ];
       ctx.font = "500 10px 'Roboto Mono', monospace";
       ctx.textAlign = "right";
       gridLevels.forEach((lvl, idx) => {
@@ -202,15 +229,14 @@ export default function CrashGamePage() {
         ctx.setLineDash([4, 5]);
         ctx.moveTo(startX, y);
         ctx.lineTo(CW - 18, y);
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.07)";
+        ctx.strokeStyle = "rgba(243, 240, 231, 0.08)";
         ctx.lineWidth = 1;
         ctx.stroke();
         ctx.setLineDash([]);
-        ctx.fillStyle = "rgba(154, 164, 191, 0.55)";
+        ctx.fillStyle = muted;
         ctx.fillText(`${lvl.toFixed(1)}x`, startX - 8, y + 3);
       });
 
-      // Emit rocket exhaust particles while ascending
       if (curPhase === "flying") {
         for (let k = 0; k < 2; k++) {
           particlesRef.current.push({
@@ -221,26 +247,32 @@ export default function CrashGamePage() {
             life: 0,
             maxLife: 18 + Math.random() * 14,
             size: 1.8 + Math.random() * 2.4,
-            color: k === 0 ? "#00D4FF" : "#8A73FF",
+            color: k === 0 ? accent : primary,
           });
         }
       }
 
-      // Draw trajectory curve + gradient fill
       if (curPhase !== "idle") {
         const ctrlX = startX + (endX - startX) * 0.6;
         const ctrlY = baseY;
 
+        const strokeCol =
+          curPhase === "crashed"
+            ? danger
+            : curPhase === "cashed"
+              ? gold
+              : accent;
+
         const areaGrad = ctx.createLinearGradient(0, endY, 0, baseY);
         if (curPhase === "crashed") {
-          areaGrad.addColorStop(0, "rgba(255, 77, 109, 0.34)");
-          areaGrad.addColorStop(1, "rgba(255, 77, 109, 0.0)");
+          areaGrad.addColorStop(0, "rgba(217, 72, 65, 0.28)");
+          areaGrad.addColorStop(1, "rgba(217, 72, 65, 0.0)");
         } else if (curPhase === "cashed") {
-          areaGrad.addColorStop(0, "rgba(245, 166, 35, 0.30)");
-          areaGrad.addColorStop(1, "rgba(110, 84, 255, 0.0)");
+          areaGrad.addColorStop(0, "rgba(212, 154, 42, 0.26)");
+          areaGrad.addColorStop(1, "rgba(212, 154, 42, 0.0)");
         } else {
-          areaGrad.addColorStop(0, "rgba(0, 212, 255, 0.34)");
-          areaGrad.addColorStop(1, "rgba(110, 84, 255, 0.0)");
+          areaGrad.addColorStop(0, "rgba(24, 166, 106, 0.26)");
+          areaGrad.addColorStop(1, "rgba(24, 166, 106, 0.0)");
         }
 
         ctx.beginPath();
@@ -255,34 +287,26 @@ export default function CrashGamePage() {
         ctx.beginPath();
         ctx.moveTo(startX, baseY);
         ctx.quadraticCurveTo(ctrlX, ctrlY, endX, endY);
-        ctx.strokeStyle =
-          curPhase === "crashed"
-            ? "#FF4D6D"
-            : curPhase === "cashed"
-              ? "#F5A623"
-              : "#00D4FF";
-        ctx.lineWidth = 3.6;
+        ctx.strokeStyle = strokeCol;
+        ctx.lineWidth = 3.4;
         ctx.lineCap = "round";
-        ctx.shadowColor =
-          curPhase === "crashed" ? "#FF4D6D" : "#00D4FF";
-        ctx.shadowBlur = 14;
+        ctx.shadowColor = strokeCol;
+        ctx.shadowBlur = 12;
         ctx.stroke();
         ctx.restore();
 
-        // Glowing Rocket Head
         if (curPhase !== "crashed") {
           ctx.save();
-          ctx.shadowColor = curPhase === "cashed" ? "#F5A623" : "#00D4FF";
-          ctx.shadowBlur = 18;
+          ctx.shadowColor = curPhase === "cashed" ? gold : accent;
+          ctx.shadowBlur = 16;
           ctx.beginPath();
           ctx.arc(endX, endY, 6.5, 0, Math.PI * 2);
-          ctx.fillStyle = curPhase === "cashed" ? "#F5A623" : "#FFFFFF";
+          ctx.fillStyle = curPhase === "cashed" ? gold : primary;
           ctx.fill();
           ctx.restore();
         }
       }
 
-      // Draw crash shockwave ring
       if (shockwaveRef.current) {
         const age = now - shockwaveRef.current.t;
         if (age < 560) {
@@ -295,7 +319,7 @@ export default function CrashGamePage() {
             0,
             Math.PI * 2,
           );
-          ctx.strokeStyle = `rgba(255, 77, 109, ${(1 - p) * 0.85})`;
+          ctx.strokeStyle = `rgba(217, 72, 65, ${(1 - p) * 0.85})`;
           ctx.lineWidth = 3 * (1 - p) + 0.5;
           ctx.stroke();
         } else {
@@ -303,7 +327,6 @@ export default function CrashGamePage() {
         }
       }
 
-      // Update & draw particles
       const alive: Particle[] = [];
       for (const pt of particlesRef.current) {
         pt.life += 1;
@@ -445,23 +468,37 @@ export default function CrashGamePage() {
       {/* Recent Multipliers Strip */}
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2">
-          <Rocket className="w-5 h-5 text-[#8A73FF]" />
-          <h1 className="font-display font-extrabold text-xl text-white">
+          <Rocket className="w-5 h-5 text-[var(--brand-accent)]" />
+          <h1 className="font-display font-extrabold text-xl text-[var(--text-primary)]">
             ZK Crash
           </h1>
-          <span className="px-2 py-0.5 rounded bg-[#12B76A]/15 border border-[#12B76A]/35 text-[#12B76A] text-[10px] font-bold">
+          <span
+            style={{
+              backgroundColor: "var(--semantic-verified-bg)",
+              borderColor: "var(--semantic-verified-border)",
+              color: "var(--semantic-verified)",
+            }}
+            className="px-2 py-0.5 rounded border text-[10px] font-bold"
+          >
             99% RTP · Reverse Hash-Chain
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full">
           {history.map((m, idx) => (
             <span
               key={idx}
-              className={`px-2.5 py-1 rounded-lg font-mono-num text-xs font-bold border ${
+              style={
                 m >= 2
-                  ? "bg-[#00D4FF]/12 text-[#00D4FF] border-[#00D4FF]/30"
-                  : "bg-[#161B2A] text-[#9AA4BF] border-white/[0.06]"
+                  ? {
+                      backgroundColor: "var(--semantic-verified-bg)",
+                      borderColor: "var(--semantic-verified-border)",
+                      color: "var(--semantic-verified)",
+                    }
+                  : undefined
+              }
+              className={`px-2.5 py-1 rounded-lg font-mono-num text-xs font-bold border ${
+                m >= 2 ? "" : "pp-panel text-[var(--text-secondary)]"
               }`}
             >
               {m.toFixed(2)}x
@@ -470,17 +507,20 @@ export default function CrashGamePage() {
         </div>
       </div>
 
-      {/* Rollbit Split Stage: Left Control + Right 60fps Canvas Stage */}
+      {/* Split Stage: Left Control + Right 60fps Canvas Stage */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-4 rounded-2xl bg-[#161B2A] border border-white/[0.08] p-4 space-y-4">
+        <div className="order-2 lg:order-1 lg:col-span-4 pp-panel rounded-2xl p-4 space-y-4">
           <div>
-            <div className="flex justify-between text-xs text-[#9AA4BF] mb-1.5">
+            <div className="flex justify-between text-xs text-[var(--text-secondary)] mb-1.5">
               <span>Wager (MON)</span>
-              <span className="font-mono-num text-[#F5A623]">
+              <span
+                style={{ color: "var(--semantic-gold)" }}
+                className="font-mono-num font-semibold"
+              >
                 Avail: {balanceMon.toFixed(2)} MON
               </span>
             </div>
-            <div className="flex items-center gap-1.5 bg-[#0B0D14] border border-white/10 rounded-xl px-3 py-2">
+            <div className="pp-well flex items-center gap-1.5 rounded-xl px-3 py-2">
               <input
                 type="number"
                 min="0.1"
@@ -488,7 +528,7 @@ export default function CrashGamePage() {
                 disabled={phase === "flying"}
                 value={wager}
                 onChange={(e) => setWager(e.target.value)}
-                className="w-full bg-transparent font-mono-num font-bold text-sm text-white focus:outline-none"
+                className="w-full bg-transparent font-mono-num font-bold text-sm text-[var(--text-primary)] focus:outline-none"
               />
               <button
                 type="button"
@@ -496,7 +536,7 @@ export default function CrashGamePage() {
                 onClick={() =>
                   setWager(String(Math.max(1, Number(wager) / 2).toFixed(1)))
                 }
-                className="px-2 py-1 rounded bg-[#1C2336] text-[11px] font-bold text-[#9AA4BF] hover:text-white cursor-pointer"
+                className="pp-btn-secondary px-2 py-1 rounded text-[11px] font-bold cursor-pointer"
               >
                 1/2
               </button>
@@ -508,7 +548,7 @@ export default function CrashGamePage() {
                     String(Math.min(balanceMon, Number(wager) * 2).toFixed(1)),
                   )
                 }
-                className="px-2 py-1 rounded bg-[#1C2336] text-[11px] font-bold text-[#9AA4BF] hover:text-white cursor-pointer"
+                className="pp-btn-secondary px-2 py-1 rounded text-[11px] font-bold cursor-pointer"
               >
                 2x
               </button>
@@ -516,10 +556,10 @@ export default function CrashGamePage() {
           </div>
 
           <div>
-            <label className="block text-xs text-[#9AA4BF] mb-1.5">
+            <label className="block text-xs text-[var(--text-secondary)] mb-1.5">
               Auto Cashout Multiplier
             </label>
-            <div className="flex items-center gap-1.5 bg-[#0B0D14] border border-white/10 rounded-xl px-3 py-2">
+            <div className="pp-well flex items-center gap-1.5 rounded-xl px-3 py-2">
               <input
                 type="number"
                 min="1.01"
@@ -527,7 +567,7 @@ export default function CrashGamePage() {
                 disabled={phase === "flying"}
                 value={autoCashout}
                 onChange={(e) => setAutoCashout(e.target.value)}
-                className="w-full bg-transparent font-mono-num font-bold text-sm text-white focus:outline-none"
+                className="w-full bg-transparent font-mono-num font-bold text-sm text-[var(--text-primary)] focus:outline-none"
               />
               {[1.5, 2.0, 5.0, 10.0].map((p) => (
                 <button
@@ -538,7 +578,7 @@ export default function CrashGamePage() {
                     playSfx("click");
                     setAutoCashout(p.toFixed(2));
                   }}
-                  className="px-2 py-1 rounded bg-[#1C2336] text-[10px] font-mono-num text-[#9AA4BF] hover:text-white cursor-pointer"
+                  className="pp-btn-secondary px-2 py-1 rounded text-[10px] font-mono-num cursor-pointer"
                 >
                   {p}x
                 </button>
@@ -550,7 +590,7 @@ export default function CrashGamePage() {
             <button
               type="button"
               onClick={handleManualCashout}
-              className="w-full py-3.5 rounded-xl bg-[#F5A623] hover:bg-[#FFB739] active:scale-[0.99] text-[#0B0D14] font-display font-extrabold text-base shadow-[0_0_24px_rgba(245,166,35,0.45)] transition-all cursor-pointer"
+              className="pp-btn-gold w-full py-3.5 rounded-xl font-display font-extrabold text-base cursor-pointer"
             >
               CASH OUT {(activeWager * currentMult).toFixed(2)} MON
             </button>
@@ -558,23 +598,28 @@ export default function CrashGamePage() {
             <button
               type="button"
               onClick={startRound}
-              className="w-full py-3.5 rounded-xl bg-[#6E54FF] hover:bg-[#826BFF] active:scale-[0.99] text-white font-display font-extrabold text-base shadow-[0_0_24px_rgba(110,84,255,0.4)] flex items-center justify-center gap-2 transition-all cursor-pointer"
+              className="pp-btn-primary w-full py-3.5 rounded-xl font-display font-extrabold text-base flex items-center justify-center gap-2 cursor-pointer"
             >
               <Zap className="w-4 h-4" />
               <span>Launch ZK Round</span>
             </button>
           )}
 
-          <div className="p-3 rounded-xl bg-[#0B0D14] border border-white/[0.06] text-[11px] space-y-1 text-[#9AA4BF]">
+          <div className="pp-well p-3 rounded-xl text-[11px] space-y-1 text-[var(--text-secondary)]">
             <div className="flex justify-between">
               <span>Kelly Max Win Cap</span>
-              <span className="font-mono-num text-[#F5A623]">
+              <span
+                style={{ color: "var(--semantic-gold)" }}
+                className="font-mono-num font-semibold"
+              >
                 {kellyMaxPayoutMon.toLocaleString()} MON
               </span>
             </div>
             <div className="flex justify-between">
               <span>Magnetar Guest</span>
-              <span className="font-mono-num text-white">guest-originals</span>
+              <span className="font-mono-num text-[var(--text-primary)]">
+                guest-originals
+              </span>
             </div>
           </div>
 
@@ -582,13 +627,16 @@ export default function CrashGamePage() {
             <button
               type="button"
               onClick={() => inspectReceipt(lastReceipt)}
-              className="w-full p-2.5 rounded-xl bg-[#12B76A]/15 hover:bg-[#12B76A]/25 border border-[#12B76A]/35 text-[#12B76A] text-xs font-bold flex items-center justify-between cursor-pointer"
+              className="pp-receipt w-full p-2.5 rounded-xl text-xs font-bold flex items-center justify-between cursor-pointer"
             >
-              <span className="flex items-center gap-1.5">
+              <span
+                style={{ color: "var(--receipt-verified)" }}
+                className="flex items-center gap-1.5"
+              >
                 <ShieldCheck className="w-4 h-4" />
                 Receipt {lastReceipt.id} Ready
               </span>
-              <span className="font-mono-num">
+              <span className="font-mono-num text-[var(--receipt-fg)]">
                 Verify WASM ({lastReceipt.proveTimeMs}ms) →
               </span>
             </button>
@@ -598,27 +646,42 @@ export default function CrashGamePage() {
         {/* Right Exponential 60fps Canvas Stage */}
         <div
           key={shakeKey}
-          className={`lg:col-span-8 rounded-2xl bg-[#121622] border p-5 flex flex-col justify-between min-h-[380px] relative overflow-hidden transition-colors ${
+          style={
             phase === "crashed"
-              ? "border-[#FF4D6D]/55 animate-pp-shake"
+              ? { borderColor: "rgba(217,72,65,0.55)" }
               : phase === "cashed"
-                ? "border-[#F5A623]/45"
-                : "border-white/[0.08]"
+                ? { borderColor: "var(--semantic-gold-border)" }
+                : undefined
+          }
+          className={`order-1 lg:order-2 lg:col-span-8 pp-panel pp-ledger-grid rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between min-h-[250px] sm:min-h-[380px] relative overflow-hidden transition-colors ${
+            phase === "crashed" ? "animate-pp-shake" : ""
           }`}
         >
           <div className="flex items-center justify-between z-10">
-            <span className="text-xs font-mono-num text-[#636D8A]">
-              MONAD_CRASH_CURVE · 60FPS CANVAS
+            <span className="text-xs font-mono-num text-[var(--text-muted)]">
+              PROOFPLAY_CRASH_CURVE · 60FPS CANVAS
             </span>
             <span
-              className={`px-2.5 py-1 rounded-lg text-xs font-bold ${
+              style={
                 phase === "crashed"
-                  ? "bg-[#FF4D6D]/20 text-[#FF4D6D]"
+                  ? {
+                      backgroundColor: "rgba(217,72,65,0.2)",
+                      color: "var(--semantic-danger)",
+                    }
                   : phase === "cashed"
-                    ? "bg-[#F5A623]/20 text-[#F5A623]"
+                    ? {
+                        backgroundColor: "var(--semantic-gold-bg)",
+                        color: "var(--semantic-gold)",
+                      }
                     : phase === "flying"
-                      ? "bg-[#6E54FF]/25 text-[#9F8BFF]"
-                      : "bg-white/5 text-[#9AA4BF]"
+                      ? {
+                          backgroundColor: "var(--semantic-verified-bg)",
+                          color: "var(--semantic-verified)",
+                        }
+                      : undefined
+              }
+              className={`px-2.5 py-1 rounded-lg text-xs font-bold ${
+                phase === "idle" ? "pp-well text-[var(--text-secondary)]" : ""
               }`}
             >
               {phase === "crashed"
@@ -631,31 +694,33 @@ export default function CrashGamePage() {
             </span>
           </div>
 
-          {/* Center Giant Multiplier */}
           <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none z-10">
             <div
-              className={`font-display font-extrabold text-5xl sm:text-7xl font-mono-num tracking-tight transition-transform ${
+              style={
                 phase === "crashed"
-                  ? "text-[#FF4D6D]"
+                  ? { color: "var(--semantic-danger)" }
                   : phase === "cashed"
-                    ? "text-[#F5A623]"
-                    : "text-white"
-              }`}
+                    ? { color: "var(--semantic-gold)" }
+                    : undefined
+              }
+              className="font-display font-extrabold text-5xl sm:text-7xl font-mono-num tracking-tight text-[var(--text-primary)]"
             >
               {currentMult.toFixed(2)}x
             </div>
             {phase === "flying" ? (
-              <div className="text-xs font-mono-num text-[#00D4FF] mt-1">
+              <div className="text-xs font-mono-num text-[var(--brand-accent)] mt-1">
                 Live Payout: {(activeWager * currentMult).toFixed(2)} MON
               </div>
             ) : phase === "cashed" ? (
-              <div className="text-xs font-mono-num text-[#F5A623] font-bold mt-1">
+              <div
+                style={{ color: "var(--semantic-gold)" }}
+                className="text-xs font-mono-num font-bold mt-1"
+              >
                 Won {(activeWager * currentMult).toFixed(2)} MON
               </div>
             ) : null}
           </div>
 
-          {/* Floating Cashout Badges */}
           <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
             {cashoutBadges.map((b) => (
               <div
@@ -663,11 +728,17 @@ export default function CrashGamePage() {
                 style={{ left: `${b.xPct}%`, top: `${b.yPct}%` }}
                 className="absolute -translate-x-1/2 -translate-y-1/2 animate-pp-float-up"
               >
-                <div className="px-2.5 py-1 rounded-full bg-[#0B0D14]/90 border border-[#F5A623]/60 shadow-[0_0_16px_rgba(245,166,35,0.4)] flex items-center gap-1.5 whitespace-nowrap">
-                  <span className="text-[10px] font-bold text-white">
+                <div
+                  style={{ borderColor: "var(--semantic-gold-border)" }}
+                  className="pp-well px-2.5 py-1 rounded-full border flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <span className="text-[10px] font-bold text-[var(--text-primary)]">
                     {b.label}
                   </span>
-                  <span className="font-mono-num text-[11px] font-extrabold text-[#F5A623]">
+                  <span
+                    style={{ color: "var(--semantic-gold)" }}
+                    className="font-mono-num text-[11px] font-extrabold"
+                  >
                     {b.payoutText}
                   </span>
                 </div>
@@ -675,10 +746,9 @@ export default function CrashGamePage() {
             ))}
           </div>
 
-          {/* 60fps Canvas */}
           <canvas
             ref={canvasRef}
-            className="w-full h-[290px] mt-auto block select-none"
+            className="w-full h-[205px] sm:h-[290px] mt-auto block select-none"
           />
         </div>
       </div>

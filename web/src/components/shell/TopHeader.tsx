@@ -5,26 +5,75 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Coins,
-  Flame,
+  Menu,
   MessageSquare,
+  Palette,
   Plus,
   ShieldCheck,
   Sparkles,
-  TrendingUp,
-  Vault,
   Volume2,
   VolumeX,
   Wallet,
 } from "lucide-react";
 import { usePlatform } from "@/context/PlatformContext";
 import { isSoundEnabled, playSfx, setSoundEnabled } from "@/lib/soundFx";
+import { BrandLogo } from "@/components/ui/BrandLogo";
+
+export type ProofPlayThemeId =
+  | "ink-ledger"
+  | "obsidian-amber"
+  | "petrol-emerald";
+
+export const THEME_OPTIONS: Array<{
+  id: ProofPlayThemeId;
+  short: string;
+  title: string;
+  swatch: string;
+}> = [
+  {
+    id: "ink-ledger",
+    short: "墨玉",
+    title: "T1 · 墨玉象牙 (Proof Ink & Ivory Ledger · 默认)",
+    swatch: "#F3F0E7",
+  },
+  {
+    id: "obsidian-amber",
+    short: "琥珀",
+    title: "T2 · 黑曜琥珀 (Obsidian & Signal Amber)",
+    swatch: "#F59E0B",
+  },
+  {
+    id: "petrol-emerald",
+    short: "深海",
+    title: "T3 · 深海翡翠 (Petrol Slate & Electric Mint)",
+    swatch: "#1EE388",
+  },
+];
+
+export const THEME_STORAGE_KEY = "proofplay_brand_theme_v2";
 
 const TOP_MODES = [
-  { label: "Casino Originals", href: "/originals/mines", match: "/originals" },
-  { label: "PvP Poker", href: "/cards/poker", match: "/cards" },
-  { label: "1000x Futures", href: "/futures", match: "/futures" },
-  { label: "House Vault", href: "/vault", match: "/vault" },
+  { label: "Originals", href: "/originals/mines", match: "/originals" },
+  { label: "Poker", href: "/cards/poker", match: "/cards" },
+  { label: "1000x", href: "/futures", match: "/futures" },
+  { label: "Vault", href: "/vault", match: "/vault" },
 ];
+
+export function applyProofPlayTheme(next: ProofPlayThemeId) {
+  if (typeof document !== "undefined") {
+    document.documentElement.dataset.theme = next;
+  }
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, next);
+    } catch {
+      // ignore storage errors
+    }
+    window.dispatchEvent(
+      new CustomEvent("proofplay:theme-change", { detail: next }),
+    );
+  }
+}
 
 export function TopHeader({
   onToggleMobileNav,
@@ -50,10 +99,29 @@ export function TopHeader({
   } = usePlatform();
 
   const [soundOn, setSoundOn] = useState(true);
+  const [themeId, setThemeId] = useState<ProofPlayThemeId>("ink-ledger");
 
   useEffect(() => {
     setSoundOn(isSoundEnabled());
-    const handler = (ev: Event) => {
+    try {
+      const saved = window.localStorage.getItem(
+        THEME_STORAGE_KEY,
+      ) as ProofPlayThemeId | null;
+      if (
+        saved === "ink-ledger" ||
+        saved === "obsidian-amber" ||
+        saved === "petrol-emerald"
+      ) {
+        setThemeId(saved);
+        document.documentElement.dataset.theme = saved;
+      } else {
+        document.documentElement.dataset.theme = "ink-ledger";
+      }
+    } catch {
+      document.documentElement.dataset.theme = "ink-ledger";
+    }
+
+    const onSound = (ev: Event) => {
       const custom = ev as CustomEvent<boolean>;
       if (typeof custom.detail === "boolean") {
         setSoundOn(custom.detail);
@@ -61,9 +129,31 @@ export function TopHeader({
         setSoundOn(isSoundEnabled());
       }
     };
-    window.addEventListener("proofplay:sound-change", handler);
-    return () => window.removeEventListener("proofplay:sound-change", handler);
+    const onTheme = (ev: Event) => {
+      const custom = ev as CustomEvent<ProofPlayThemeId>;
+      if (custom.detail) {
+        setThemeId(custom.detail);
+      }
+    };
+    window.addEventListener("proofplay:sound-change", onSound);
+    window.addEventListener("proofplay:theme-change", onTheme);
+    return () => {
+      window.removeEventListener("proofplay:sound-change", onSound);
+      window.removeEventListener("proofplay:theme-change", onTheme);
+    };
   }, []);
+
+  function selectTheme(next: ProofPlayThemeId) {
+    setThemeId(next);
+    applyProofPlayTheme(next);
+    playSfx("click", 1.1);
+  }
+
+  function cycleMobileTheme() {
+    const idx = THEME_OPTIONS.findIndex((o) => o.id === themeId);
+    const next = THEME_OPTIONS[(idx + 1) % THEME_OPTIONS.length];
+    selectTheme(next.id);
+  }
 
   function toggleSound() {
     const next = !soundOn;
@@ -74,51 +164,44 @@ export function TopHeader({
     }
   }
 
+  const activeThemeMeta =
+    THEME_OPTIONS.find((t) => t.id === themeId) ?? THEME_OPTIONS[0];
+
   return (
-    <header className="sticky top-0 z-40 h-[60px] w-full bg-[#121622]/95 backdrop-blur-md border-b border-white/[0.07] px-3 lg:px-5 flex items-center justify-between gap-3">
-      {/* Left: Brand + Mode Switcher */}
-      <div className="flex items-center gap-3 lg:gap-5">
+    <header className="sticky top-0 z-40 h-[56px] sm:h-[60px] w-full bg-[var(--bg-surface)]/95 backdrop-blur-md border-b border-[var(--border-subtle)] px-2.5 sm:px-4 lg:px-5 flex items-center justify-between gap-2 shadow-[inset_0_-1px_0_rgba(0,0,0,0.4)]">
+      {/* Left: Mobile Drawer Trigger + L1 Masterbrand Lockup + 2xl Mode Switcher */}
+      <div className="flex items-center gap-2 sm:gap-3 lg:gap-5 min-w-0">
         {onToggleMobileNav ? (
           <button
             type="button"
             onClick={onToggleMobileNav}
-            className="lg:hidden px-2 py-1.5 rounded-lg bg-[#1A2032] border border-white/10 text-xs font-medium text-white/80"
+            aria-label="Open Navigation Drawer"
+            className="lg:hidden w-9 h-9 rounded-lg pp-btn-secondary flex items-center justify-center shrink-0 cursor-pointer"
           >
-            Menu
+            <Menu className="w-4 h-4" />
           </button>
         ) : null}
 
-        <Link href="/" className="flex items-center gap-2.5 group">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#6E54FF] to-[#4632C8] p-[1px] shadow-[0_0_20px_rgba(110,84,255,0.45)]">
-            <div className="w-full h-full rounded-[11px] bg-[#121622] flex items-center justify-center">
-              <span className="font-display font-extrabold text-sm tracking-tight bg-gradient-to-br from-[#9D8BFF] to-[#00D4FF] bg-clip-text text-transparent">
-                PP
-              </span>
-            </div>
-          </div>
-          <div className="flex flex-col leading-none">
-            <span className="font-display font-extrabold text-base tracking-tight text-white">
-              PROOF<span className="text-[#8A73FF]">PLAY</span>
-            </span>
-            <span className="text-[10px] font-mono-num text-[#9AA4BF] tracking-wider">
-              MONAD · ZK ROLLUP
-            </span>
-          </div>
+        {/* Mobile iconic emblem mark (<640px) vs Tablet/Desktop full lockup (sm+) */}
+        <Link href="/" className="shrink-0 sm:hidden" aria-label="ProofPlay Home">
+          <BrandLogo variant="mark" size={34} />
+        </Link>
+        <Link href="/" className="shrink-0 hidden sm:inline-flex">
+          <BrandLogo variant="lockup" size={34} />
         </Link>
 
-        {/* Top Pillar Mode Pills */}
-        <nav className="hidden xl:flex items-center bg-[#0B0D14] p-1 rounded-xl border border-white/[0.06]">
+        {/* Top Pillar Segmented Track (shown on wide 2xl+ screens) */}
+        <nav className="hidden 2xl:flex items-center pp-well p-1 rounded-lg shrink-0">
           {TOP_MODES.map((m) => {
-            const active =
-              pathname === m.href || pathname.startsWith(m.match);
+            const active = pathname === m.href || pathname.startsWith(m.match);
             return (
               <Link
                 key={m.href}
                 href={m.href}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold whitespace-nowrap transition-all ${
                   active
-                    ? "bg-[#6E54FF] text-white shadow-[0_0_12px_rgba(110,84,255,0.4)]"
-                    : "text-[#9AA4BF] hover:text-white"
+                    ? "bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-strong)] shadow-xs"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent"
                 }`}
               >
                 {m.label}
@@ -128,20 +211,66 @@ export function TopHeader({
         </nav>
       </div>
 
-      {/* Center / Right: Active ZK Seed Pill + Monetary Balance (Gold) + Wallet + Drawer Toggles */}
-      <div className="flex items-center gap-2 sm:gap-2.5">
-        {/* Active ZK Seed Pill — STRICT Verification Emerald #12B76A */}
+      {/* Right: Theme Switcher + ZK Status + Balance + Wallet + Drawer */}
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        {/* Mobile 1-Tap Theme Cycler (<640px) */}
+        <button
+          type="button"
+          onClick={cycleMobileTheme}
+          title={`当前主题：${activeThemeMeta.title}（点击切换）`}
+          aria-label="Switch Brand Theme"
+          className="sm:hidden h-9 px-2 rounded-lg pp-well flex items-center gap-1.5 text-[11px] font-bold text-[var(--text-primary)] cursor-pointer"
+        >
+          <span
+            className="w-2.5 h-2.5 rounded-full shrink-0 border border-black/40"
+            style={{ backgroundColor: activeThemeMeta.swatch }}
+          />
+          <span>{activeThemeMeta.short}</span>
+        </button>
+
+        {/* Desktop/Tablet 1-Click 3-Theme Switcher (sm+) */}
+        <div
+          className="hidden sm:flex items-center gap-0.5 pp-well p-1 rounded-lg"
+          role="group"
+          aria-label="Brand Theme Switcher"
+        >
+          <Palette className="hidden 2xl:block w-3.5 h-3.5 text-[var(--text-muted)] mx-1 shrink-0" />
+          {THEME_OPTIONS.map((opt) => {
+            const active = themeId === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => selectTheme(opt.id)}
+                title={opt.title}
+                className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold transition-all cursor-pointer ${
+                  active
+                    ? "bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-strong)]"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent"
+                }`}
+              >
+                <span
+                  className="w-2 h-2 rounded-full shrink-0 border border-black/40"
+                  style={{ backgroundColor: opt.swatch }}
+                />
+                <span>{opt.short}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Active ZK Seed Pill — STRICT Verification Emerald */}
         <Link
           href="/fairness"
-          className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#12B76A]/[0.12] border border-[#12B76A]/35 hover:bg-[#12B76A]/20 transition-colors"
+          className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--semantic-verified-bg)] border border-[var(--semantic-verified-border)] hover:brightness-110 transition-all"
           title="Active Server Seed is 120-bit ZK committed inside MagnetarVM"
         >
-          <ShieldCheck className="w-3.5 h-3.5 text-[#12B76A]" />
-          <span className="text-[11px] font-semibold text-[#12B76A]">
-            ZK Seed #{nonce}
+          <ShieldCheck className="w-3.5 h-3.5 text-[var(--semantic-verified)]" />
+          <span className="text-[11px] font-semibold text-[var(--semantic-verified)]">
+            ZK #{nonce}
           </span>
-          <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#0B0D14]/70 text-[#9AA4BF] font-mono-num">
-            {engineOnline ? "Prover Live" : "WASM Ready"}
+          <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-well)] text-[var(--text-secondary)] font-mono-num">
+            {engineOnline ? "Live" : "WASM"}
           </span>
         </Link>
 
@@ -150,66 +279,77 @@ export function TopHeader({
           <button
             type="button"
             onClick={claimRakeback}
-            className="hidden sm:flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#1C2336] hover:bg-[#232C44] border border-white/10 text-xs font-medium text-white transition-colors"
-            title="Instant VIP Rakeback Claim"
+            className="hidden 2xl:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg pp-btn-secondary text-[11px] font-medium cursor-pointer"
+            title={`VIP Tier ${vipTier} Instant Rakeback — Click to claim`}
           >
-            <Sparkles className="w-3.5 h-3.5 text-[#8A73FF]" />
-            <span className="text-[#9AA4BF]">VIP {vipTier}</span>
-            <span className="font-mono-num text-[#F5A623] font-semibold">
+            <Sparkles className="w-3.5 h-3.5 text-[var(--semantic-gold)]" />
+            <span className="text-[var(--text-secondary)]">VIP {vipTier}</span>
+            <span className="font-mono-num font-bold text-[var(--semantic-gold)]">
               +{rakebackMon.toFixed(2)}
             </span>
           </button>
         ) : null}
 
-        {/* Monetary Balance + Deposit CTA — STRICT Funds Gold #F5A623 */}
-        <div className="flex items-center rounded-xl bg-[#0B0D14] border border-[#F5A623]/35 p-0.5 pl-3">
-          <div className="flex items-center gap-1.5 pr-2.5">
-            <Coins className="w-3.5 h-3.5 text-[#F5A623]" />
-            <span className="font-mono-num text-xs sm:text-sm font-bold text-[#F5A623]">
-              {balanceMon.toLocaleString("en-US", {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              })}
+        {/* Monetary Balance + Cashier Deposit — STRICT Monetary Brass/Gold */}
+        <div className="flex items-center pp-well rounded-lg p-0.5 pl-2 sm:pl-2.5 h-9">
+          <Coins className="hidden xs:block sm:block w-3.5 h-3.5 text-[var(--semantic-gold)] mr-1.5 shrink-0" />
+          <span className="font-mono-num text-xs sm:text-sm font-bold text-[var(--semantic-gold)] mr-1.5 sm:mr-2 whitespace-nowrap">
+            {balanceMon >= 1000
+              ? balanceMon.toLocaleString("en-US", {
+                  minimumFractionDigits: 0,
+                  maximumFractionDigits: 1,
+                })
+              : balanceMon.toFixed(2)}
+            <span className="text-[10px] text-[var(--text-secondary)] ml-0.5 sm:ml-1 font-normal">
+              MON
             </span>
-            <span className="text-[10px] font-bold text-[#F5A623]/80">MON</span>
-          </div>
+          </span>
           <button
             type="button"
             onClick={() => setDepositModalOpen(true)}
-            className="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-[9px] bg-[#F5A623] hover:bg-[#FFB73B] text-[#0B0D14] font-bold text-xs transition-colors cursor-pointer"
+            aria-label="Open Deposit & Withdraw Cashier"
+            className="flex items-center justify-center gap-1 px-2 sm:px-2.5 h-7 rounded-md pp-btn-gold text-xs font-bold cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5 stroke-[2.6]" />
-            <span>Deposit</span>
+            <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+            <span className="hidden sm:inline">Deposit</span>
           </button>
         </div>
 
-        {/* Monad Wallet Pill */}
+        {/* Monad Wallet Button */}
         <button
           type="button"
-          onClick={() => connectEip1193Wallet()}
-          className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#1C2336] hover:bg-[#232C44] border border-white/10 text-xs font-medium text-white transition-colors cursor-pointer"
-          title="Connect Monad EIP-1193 Wallet or use Embedded Session Signer"
+          onClick={connectEip1193Wallet}
+          className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg pp-btn-secondary text-xs font-medium cursor-pointer"
+          title={
+            walletMode === "eip1193"
+              ? `Connected to Monad Wallet: ${walletAddress}`
+              : "Click to connect MetaMask / Rabby / Phantom EVM on Monad"
+          }
         >
-          <Wallet className="w-3.5 h-3.5 text-[#8A73FF]" />
+          <Wallet className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
           <span className="font-mono-num text-[11px]">
             {walletAddress.slice(0, 6)}...{walletAddress.slice(-4)}
           </span>
-          <span className="w-1.5 h-1.5 rounded-full bg-[#12B76A]" />
-          <span className="sr-only">{walletMode}</span>
+          <span
+            className={`w-1.5 h-1.5 rounded-full ${
+              walletMode === "eip1193"
+                ? "bg-[var(--semantic-verified)]"
+                : "bg-[var(--semantic-gold)]"
+            }`}
+          />
         </button>
 
-        {/* Sound FX Toggle */}
+        {/* Sound Synth Mute/Unmute (hidden on narrow phones; accessible in Mobile Drawer) */}
         <button
           type="button"
           onClick={toggleSound}
-          aria-label={soundOn ? "Mute sound effects" : "Enable sound effects"}
-          aria-pressed={soundOn}
-          className={`p-2 rounded-xl border transition-colors cursor-pointer ${
+          aria-label={soundOn ? "Mute game audio" : "Unmute game audio"}
+          title={soundOn ? "Sound FX On" : "Sound FX Muted"}
+          className={`hidden sm:flex w-9 h-9 items-center justify-center rounded-lg border transition-colors cursor-pointer ${
             soundOn
-              ? "bg-[#1C2336] hover:bg-[#232C44] border-white/10 text-[#00D4FF]"
-              : "bg-[#0B0D14] hover:bg-[#1C2336] border-white/[0.07] text-[#636D8A]"
+              ? "bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--text-primary)]"
+              : "bg-[var(--bg-panel)] border-[var(--border-subtle)] text-[var(--text-muted)]"
           }`}
-          title={soundOn ? "Sound FX: ON (click to mute)" : "Sound FX: OFF (click to enable)"}
         >
           {soundOn ? (
             <Volume2 className="w-4 h-4" />
@@ -218,8 +358,8 @@ export function TopHeader({
           )}
         </button>
 
-        {/* Right Drawer Toggles (Trollbox Chat vs Browser WASM Verifier) */}
-        <div className="flex items-center bg-[#0B0D14] p-0.5 rounded-xl border border-white/[0.07]">
+        {/* Right Drawer Toggles (Trollbox Chat / ZK Proof Inspector) */}
+        <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={() => {
@@ -230,15 +370,17 @@ export function TopHeader({
                 setRightDrawerOpen(true);
               }
             }}
-            className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+            aria-label="Toggle Live Trollbox Chat"
+            className={`w-9 h-9 flex items-center justify-center rounded-lg border transition-colors cursor-pointer ${
               rightDrawerOpen && rightDrawerTab === "chat"
-                ? "bg-[#6E54FF] text-white"
-                : "text-[#9AA4BF] hover:text-white"
+                ? "bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--text-primary)]"
+                : "bg-[var(--bg-panel)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
             title="Toggle Live Trollbox Chat"
           >
             <MessageSquare className="w-4 h-4" />
           </button>
+
           <button
             type="button"
             onClick={() => {
@@ -249,20 +391,19 @@ export function TopHeader({
                 setRightDrawerOpen(true);
               }
             }}
-            className={`flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+            aria-label="Toggle ZK Round Receipt Verifier"
+            className={`h-9 flex items-center justify-center gap-1 px-2 sm:px-2.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
               rightDrawerOpen && rightDrawerTab === "proof"
-                ? "bg-[#12B76A]/20 text-[#12B76A] border border-[#12B76A]/40"
-                : "text-[#9AA4BF] hover:text-white"
+                ? "bg-[var(--semantic-verified-bg)] border-[var(--semantic-verified)] text-[var(--semantic-verified)]"
+                : "bg-[var(--bg-panel)] border-[var(--border-subtle)] text-[var(--semantic-verified)] hover:border-[var(--semantic-verified-border)]"
             }`}
-            title="Toggle Browser Dual-WASM ZK Verifier Drawer"
+            title="Open In-Browser WASM ZK Proof Verifier"
           >
-            <ShieldCheck className="w-4 h-4 text-[#12B76A]" />
-            <span className="hidden lg:inline">WASM</span>
+            <ShieldCheck className="w-4 h-4" />
+            <span className="hidden xl:inline">WASM</span>
           </button>
         </div>
       </div>
     </header>
   );
 }
-
-export { Flame, TrendingUp, Vault };

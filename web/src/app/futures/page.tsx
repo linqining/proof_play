@@ -41,7 +41,6 @@ export default function FuturesArenaPage() {
     side,
   );
 
-  // Detect live price uptick / downtick flash
   useEffect(() => {
     const prev = prevPriceRef.current;
     if (prev.sym === symbol && activeTicker.price !== prev.price) {
@@ -57,14 +56,12 @@ export default function FuturesArenaPage() {
     (p) => p.status === "open" && p.symbol === symbol,
   );
 
-  // Build responsive SVG price chart coordinates (leave right margin for Y-axis labeled pills)
   const hist = activeTicker.history;
   const chartMinX = 16;
   const chartMaxX = 516;
   const chartTopY = 22;
   const chartBottomY = 232;
 
-  // Include active entry/bust prices subtly so pills stay nicely framed when close
   const refPrices = [...hist];
   const primaryPos = openPositionsForSymbol[0];
   if (primaryPos) {
@@ -105,11 +102,14 @@ export default function FuturesArenaPage() {
     });
   };
 
+  const chartStroke =
+    priceFlash === "down" ? "var(--semantic-danger)" : "var(--brand-accent)";
+
   return (
     <div className="space-y-4">
       {/* Top Asset Switcher Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#121622] border border-white/[0.08] p-3">
-        <div className="flex items-center gap-2 flex-wrap">
+      <div className="pp-panel flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 rounded-2xl p-2.5 sm:p-3">
+        <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto flex-wrap">
           {(["MON", "BTC", "ETH", "SOL"] as const).map((sym) => {
             const t = tickers[sym];
             const selected = sym === symbol;
@@ -121,19 +121,30 @@ export default function FuturesArenaPage() {
                   playSfx("click");
                   setSymbol(sym);
                 }}
+                style={
+                  selected
+                    ? {
+                        backgroundColor: "var(--bg-elevated)",
+                        borderColor: "var(--brand-primary)",
+                      }
+                    : undefined
+                }
                 className={`px-3.5 py-2 rounded-xl text-left border transition-all cursor-pointer ${
                   selected
-                    ? "bg-[#1C2336] border-[#6E54FF] shadow-[0_0_15px_rgba(110,84,255,0.25)]"
-                    : "bg-[#0B0D14] border-white/[0.06] hover:border-white/15"
+                    ? "shadow-sm"
+                    : "pp-well hover:border-[var(--border-strong)]"
                 }`}
               >
-                <div className="flex items-center gap-2 text-xs font-bold text-white">
+                <div className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)]">
                   <span>{sym}/USD</span>
-                  <span className="text-[10px] font-mono-num text-[#14B8A6]">
+                  <span
+                    style={{ color: "var(--semantic-verified)" }}
+                    className="text-[10px] font-mono-num"
+                  >
                     +{t.change24h}%
                   </span>
                 </div>
-                <div className="font-mono-num font-bold text-sm text-white mt-0.5">
+                <div className="font-mono-num font-bold text-sm text-[var(--text-primary)] mt-0.5">
                   ${formatPrice(t.price)}
                 </div>
               </button>
@@ -142,7 +153,14 @@ export default function FuturesArenaPage() {
         </div>
 
         <div className="flex items-center gap-2 text-xs">
-          <span className="px-2.5 py-1 rounded-lg bg-[#12B76A]/15 border border-[#12B76A]/35 text-[#12B76A] font-bold flex items-center gap-1">
+          <span
+            style={{
+              backgroundColor: "var(--semantic-verified-bg)",
+              borderColor: "var(--semantic-verified-border)",
+              color: "var(--semantic-verified)",
+            }}
+            className="px-2.5 py-1 rounded-lg border font-bold flex items-center gap-1"
+          >
             <ShieldCheck className="w-3.5 h-3.5" />
             Zero Scam-Wick · MagnetarVM Liquidation Proof
           </span>
@@ -152,266 +170,288 @@ export default function FuturesArenaPage() {
       {/* Main Trading Workspace: Chart + 1000x Order Ticket */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Left High-Frequency Price Feed Chart */}
-        <div className="lg:col-span-8 rounded-2xl bg-[#121622] border border-white/[0.08] p-5 flex flex-col justify-between">
+        <div className="lg:col-span-8 pp-panel rounded-2xl p-5 flex flex-col justify-between">
           <div className="flex items-center justify-between mb-2">
             <div>
-              <div className="text-xs text-[#9AA4BF]">
+              <div className="text-xs text-[var(--text-secondary)]">
                 {activeTicker.name} Sub-Second Oracle Index
               </div>
               <div
-                className={`font-display font-extrabold text-3xl font-mono-num transition-colors duration-200 inline-flex items-center gap-2 px-1.5 -ml-1.5 rounded-lg ${
+                style={
                   priceFlash === "up"
-                    ? "text-[#14B8A6] bg-[#14B8A6]/12"
+                    ? {
+                        color: "var(--semantic-long)",
+                        backgroundColor: "var(--semantic-verified-bg)",
+                      }
                     : priceFlash === "down"
-                      ? "text-[#FF4D6D] bg-[#FF4D6D]/12"
-                      : "text-white"
-                }`}
+                      ? {
+                          color: "var(--semantic-danger)",
+                          backgroundColor: "rgba(217, 72, 65, 0.14)",
+                        }
+                      : undefined
+                }
+                className="font-display font-extrabold text-2xl sm:text-3xl font-mono-num transition-colors duration-200 inline-flex items-center gap-2 px-1.5 -ml-1.5 rounded-lg text-[var(--text-primary)]"
               >
                 <span>${formatPrice(activeTicker.price)}</span>
                 {priceFlash === "up" ? (
-                  <TrendingUp className="w-5 h-5 text-[#14B8A6]" />
+                  <TrendingUp className="w-5 h-5" />
                 ) : priceFlash === "down" ? (
-                  <TrendingDown className="w-5 h-5 text-[#FF4D6D]" />
+                  <TrendingDown className="w-5 h-5" />
                 ) : null}
               </div>
             </div>
-            <div className="text-right text-xs font-mono-num text-[#9AA4BF]">
+            <div className="text-right text-xs font-mono-num text-[var(--text-secondary)]">
               <div>0% Slippage Execution</div>
-              <div className="text-[#00D4FF]">Max Leverage: 1,000x</div>
+              <div className="text-[var(--brand-accent)] font-bold">
+                Max Leverage: 1,000x
+              </div>
             </div>
           </div>
 
-          <svg viewBox="0 0 620 255" className="w-full h-[270px] select-none">
-            <defs>
-              <linearGradient id="futuresAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop
-                  offset="0%"
-                  stopColor={priceFlash === "down" ? "#FF4D6D" : "#6E54FF"}
-                  stopOpacity="0.38"
+          <div className="pp-well rounded-xl p-2">
+            <svg viewBox="0 0 620 255" className="w-full h-[205px] sm:h-[270px] select-none">
+              <defs>
+                <linearGradient id="futuresAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop
+                    offset="0%"
+                    stopColor={chartStroke}
+                    stopOpacity="0.28"
+                  />
+                  <stop
+                    offset="100%"
+                    stopColor={chartStroke}
+                    stopOpacity="0.0"
+                  />
+                </linearGradient>
+              </defs>
+
+              {[36, 98, 160, 222].map((y) => (
+                <line
+                  key={y}
+                  x1={chartMinX}
+                  y1={y}
+                  x2={chartMaxX}
+                  y2={y}
+                  stroke="rgba(243,240,231,0.07)"
+                  strokeDasharray="3 4"
                 />
-                <stop
-                  offset="65%"
-                  stopColor="#00D4FF"
-                  stopOpacity="0.09"
+              ))}
+
+              <polygon points={areaPoints} fill="url(#futuresAreaGrad)" />
+
+              <polyline
+                fill="none"
+                stroke={chartStroke}
+                strokeWidth="2.6"
+                strokeLinejoin="round"
+                strokeLinecap="round"
+                points={polylinePoints}
+              />
+
+              {openPositionsForSymbol.slice(0, 2).map((pos, idx) => {
+                const entryY = Math.max(
+                  16,
+                  Math.min(234, toY(pos.entryPrice)),
+                );
+                const rawBustY = Math.max(
+                  16,
+                  Math.min(234, toY(pos.bustPrice)),
+                );
+                const bustY =
+                  Math.abs(rawBustY - entryY) < 22
+                    ? Math.max(
+                        16,
+                        Math.min(
+                          238,
+                          entryY + (rawBustY >= entryY ? 22 : -22),
+                        ),
+                      )
+                    : rawBustY;
+
+                return (
+                  <g key={pos.id}>
+                    <line
+                      x1={chartMinX}
+                      y1={entryY}
+                      x2={chartMaxX}
+                      y2={entryY}
+                      stroke="#D49A2A"
+                      strokeWidth="1.25"
+                      strokeDasharray="5 3"
+                    />
+                    {idx === 0 ? (
+                      <g
+                        transform={`translate(${chartMaxX + 4}, ${entryY - 10})`}
+                      >
+                        <rect
+                          width="96"
+                          height="20"
+                          rx="5"
+                          fill="#1B160B"
+                          stroke="#D49A2A"
+                          strokeWidth="1"
+                        />
+                        <text
+                          x="48"
+                          y="13"
+                          textAnchor="middle"
+                          fill="#E7B247"
+                          fontSize="9"
+                          fontWeight="700"
+                          fontFamily="Roboto Mono, monospace"
+                        >
+                          ENTRY ${formatPrice(pos.entryPrice)}
+                        </text>
+                      </g>
+                    ) : null}
+
+                    <line
+                      x1={chartMinX}
+                      y1={bustY}
+                      x2={chartMaxX}
+                      y2={bustY}
+                      stroke="#D94841"
+                      strokeWidth="1.25"
+                      strokeDasharray="3 3"
+                    />
+                    {idx === 0 ? (
+                      <g
+                        transform={`translate(${chartMaxX + 4}, ${bustY - 10})`}
+                      >
+                        <rect
+                          width="96"
+                          height="20"
+                          rx="5"
+                          fill="#251010"
+                          stroke="#D94841"
+                          strokeWidth="1"
+                        />
+                        <text
+                          x="48"
+                          y="13"
+                          textAnchor="middle"
+                          fill="#F2746E"
+                          fontSize="9"
+                          fontWeight="700"
+                          fontFamily="Roboto Mono, monospace"
+                        >
+                          BUST ${formatPrice(pos.bustPrice)}
+                        </text>
+                      </g>
+                    ) : null}
+                  </g>
+                );
+              })}
+
+              {openPositionsForSymbol.length === 0 ? (
+                <>
+                  <g
+                    transform={`translate(${chartMaxX + 4}, ${Math.max(14, Math.min(220, lastCoord.y - 10))})`}
+                  >
+                    <rect
+                      width="96"
+                      height="20"
+                      rx="5"
+                      fill="#151C19"
+                      stroke="rgba(243,240,231,0.32)"
+                      strokeWidth="1"
+                    />
+                    <text
+                      x="48"
+                      y="13"
+                      textAnchor="middle"
+                      fill="#F3F0E7"
+                      fontSize="9"
+                      fontWeight="700"
+                      fontFamily="Roboto Mono, monospace"
+                    >
+                      MARK ${formatPrice(activeTicker.price)}
+                    </text>
+                  </g>
+                  <g
+                    transform={`translate(${chartMaxX + 4}, ${
+                      side === "long" ? 222 : 16
+                    })`}
+                  >
+                    <rect
+                      width="96"
+                      height="20"
+                      rx="5"
+                      fill="#251010"
+                      stroke="#D94841"
+                      strokeWidth="1"
+                    />
+                    <text
+                      x="48"
+                      y="13"
+                      textAnchor="middle"
+                      fill="#F2746E"
+                      fontSize="9"
+                      fontWeight="700"
+                      fontFamily="Roboto Mono, monospace"
+                    >
+                      EST BUST ${formatPrice(estBustPrice)}
+                    </text>
+                  </g>
+                </>
+              ) : null}
+
+              <circle
+                cx={lastCoord.x}
+                cy={lastCoord.y}
+                r="11"
+                fill={
+                  priceFlash === "down"
+                    ? "rgba(217,72,65,0.25)"
+                    : "rgba(24,166,106,0.25)"
+                }
+              >
+                <animate
+                  attributeName="r"
+                  values="5;14;5"
+                  dur="1.6s"
+                  repeatCount="indefinite"
                 />
-                <stop offset="100%" stopColor="#121622" stopOpacity="0" />
-              </linearGradient>
-              <linearGradient id="futuresLineGrad" x1="0" y1="0" x2="1" y2="0">
-                <stop offset="0%" stopColor="#6E54FF" />
-                <stop offset="100%" stopColor="#00D4FF" />
-              </linearGradient>
-            </defs>
-
-            {/* Horizontal Grid Lines */}
-            {[36, 98, 160, 222].map((y) => (
-              <line
-                key={y}
-                x1={chartMinX}
-                y1={y}
-                x2={chartMaxX}
-                y2={y}
-                stroke="rgba(255,255,255,0.06)"
-                strokeDasharray="3 4"
+                <animate
+                  attributeName="opacity"
+                  values="0.8;0.1;0.8"
+                  dur="1.6s"
+                  repeatCount="indefinite"
+                />
+              </circle>
+              <circle
+                cx={lastCoord.x}
+                cy={lastCoord.y}
+                r="4.8"
+                fill={chartStroke}
+                stroke="#F3F0E7"
+                strokeWidth="1.5"
               />
-            ))}
-
-            {/* Smooth Area Gradient Fill */}
-            <polygon points={areaPoints} fill="url(#futuresAreaGrad)" />
-
-            {/* Live Price Polyline */}
-            <polyline
-              fill="none"
-              stroke="url(#futuresLineGrad)"
-              strokeWidth="2.8"
-              strokeLinejoin="round"
-              strokeLinecap="round"
-              points={polylinePoints}
-            />
-
-            {/* Active Position Entry & Bust Lines + Y-Axis Labeled Pills */}
-            {openPositionsForSymbol.slice(0, 2).map((pos, idx) => {
-              const entryY = Math.max(
-                16,
-                Math.min(234, toY(pos.entryPrice)),
-              );
-              const rawBustY = Math.max(16, Math.min(234, toY(pos.bustPrice)));
-              const bustY =
-                Math.abs(rawBustY - entryY) < 22
-                  ? Math.max(16, Math.min(238, entryY + (rawBustY >= entryY ? 22 : -22)))
-                  : rawBustY;
-
-              return (
-                <g key={pos.id}>
-                  {/* Entry Line + Pill */}
-                  <line
-                    x1={chartMinX}
-                    y1={entryY}
-                    x2={chartMaxX}
-                    y2={entryY}
-                    stroke="#00D4FF"
-                    strokeWidth="1.25"
-                    strokeDasharray="5 3"
-                  />
-                  {idx === 0 ? (
-                    <g transform={`translate(${chartMaxX + 4}, ${entryY - 10})`}>
-                      <rect
-                        width="96"
-                        height="20"
-                        rx="6"
-                        fill="#0B1926"
-                        stroke="#00D4FF"
-                        strokeWidth="1"
-                      />
-                      <text
-                        x="48"
-                        y="13"
-                        textAnchor="middle"
-                        fill="#00D4FF"
-                        fontSize="9"
-                        fontWeight="700"
-                        fontFamily="Roboto Mono, monospace"
-                      >
-                        ENTRY ${formatPrice(pos.entryPrice)}
-                      </text>
-                    </g>
-                  ) : null}
-
-                  {/* Bust Line + Pill */}
-                  <line
-                    x1={chartMinX}
-                    y1={bustY}
-                    x2={chartMaxX}
-                    y2={bustY}
-                    stroke="#FF4D6D"
-                    strokeWidth="1.25"
-                    strokeDasharray="3 3"
-                  />
-                  {idx === 0 ? (
-                    <g transform={`translate(${chartMaxX + 4}, ${bustY - 10})`}>
-                      <rect
-                        width="96"
-                        height="20"
-                        rx="6"
-                        fill="#260D17"
-                        stroke="#FF4D6D"
-                        strokeWidth="1"
-                      />
-                      <text
-                        x="48"
-                        y="13"
-                        textAnchor="middle"
-                        fill="#FF4D6D"
-                        fontSize="9"
-                        fontWeight="700"
-                        fontFamily="Roboto Mono, monospace"
-                      >
-                        BUST ${formatPrice(pos.bustPrice)}
-                      </text>
-                    </g>
-                  ) : null}
-                </g>
-              );
-            })}
-
-            {/* When no active position is open, show preview Entry & Bust pills on Y-axis */}
-            {openPositionsForSymbol.length === 0 ? (
-              <>
-                <g
-                  transform={`translate(${chartMaxX + 4}, ${Math.max(14, Math.min(220, lastCoord.y - 10))})`}
-                >
-                  <rect
-                    width="96"
-                    height="20"
-                    rx="6"
-                    fill="#161D33"
-                    stroke="#8A73FF"
-                    strokeWidth="1"
-                  />
-                  <text
-                    x="48"
-                    y="13"
-                    textAnchor="middle"
-                    fill="#E2DCFF"
-                    fontSize="9"
-                    fontWeight="700"
-                    fontFamily="Roboto Mono, monospace"
-                  >
-                    MARK ${formatPrice(activeTicker.price)}
-                  </text>
-                </g>
-                <g
-                  transform={`translate(${chartMaxX + 4}, ${
-                    side === "long" ? 222 : 16
-                  })`}
-                >
-                  <rect
-                    width="96"
-                    height="20"
-                    rx="6"
-                    fill="#260D17"
-                    stroke="#FF4D6D"
-                    strokeWidth="1"
-                  />
-                  <text
-                    x="48"
-                    y="13"
-                    textAnchor="middle"
-                    fill="#FF4D6D"
-                    fontSize="9"
-                    fontWeight="700"
-                    fontFamily="Roboto Mono, monospace"
-                  >
-                    EST BUST ${formatPrice(estBustPrice)}
-                  </text>
-                </g>
-              </>
-            ) : null}
-
-            {/* Pulsing Live Beacon Dot */}
-            <circle
-              cx={lastCoord.x}
-              cy={lastCoord.y}
-              r="11"
-              fill={priceFlash === "down" ? "rgba(255,77,109,0.22)" : "rgba(0,212,255,0.22)"}
-            >
-              <animate
-                attributeName="r"
-                values="5;14;5"
-                dur="1.6s"
-                repeatCount="indefinite"
-              />
-              <animate
-                attributeName="opacity"
-                values="0.8;0.1;0.8"
-                dur="1.6s"
-                repeatCount="indefinite"
-              />
-            </circle>
-            <circle
-              cx={lastCoord.x}
-              cy={lastCoord.y}
-              r="4.8"
-              fill={priceFlash === "down" ? "#FF4D6D" : "#00D4FF"}
-              stroke="#FFFFFF"
-              strokeWidth="1.5"
-            />
-          </svg>
+            </svg>
+          </div>
         </div>
 
         {/* Right 1000x Order Ticket */}
-        <div className="lg:col-span-4 rounded-2xl bg-[#161B2A] border border-white/[0.08] p-4 space-y-4">
-          {/* Long / Short Switch */}
-          <div className="grid grid-cols-2 gap-1.5 bg-[#0B0D14] p-1 rounded-xl border border-white/[0.06]">
+        <div className="lg:col-span-4 pp-panel rounded-2xl p-4 space-y-4">
+          <div className="pp-well grid grid-cols-2 gap-1.5 p-1 rounded-xl">
             <button
               type="button"
               onClick={() => {
                 playSfx("click");
                 setSide("long");
               }}
+              style={
+                side === "long"
+                  ? {
+                      backgroundColor: "var(--semantic-long)",
+                      color: "#06150E",
+                    }
+                  : undefined
+              }
               className={`py-2.5 rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                 side === "long"
-                  ? "bg-[#14B8A6] text-[#051815]"
-                  : "text-[#9AA4BF] hover:text-white"
+                  ? "shadow-sm"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
               <TrendingUp className="w-4 h-4" />
@@ -423,10 +463,18 @@ export default function FuturesArenaPage() {
                 playSfx("click");
                 setSide("short");
               }}
+              style={
+                side === "short"
+                  ? {
+                      backgroundColor: "var(--semantic-danger)",
+                      color: "#FFFFFF",
+                    }
+                  : undefined
+              }
               className={`py-2.5 rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                 side === "short"
-                  ? "bg-[#FF4D6D] text-white"
-                  : "text-[#9AA4BF] hover:text-white"
+                  ? "shadow-sm"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
               <TrendingDown className="w-4 h-4" />
@@ -434,11 +482,13 @@ export default function FuturesArenaPage() {
             </button>
           </div>
 
-          {/* Wager Collateral */}
           <div>
-            <div className="flex justify-between text-xs text-[#9AA4BF] mb-1">
+            <div className="flex justify-between text-xs text-[var(--text-secondary)] mb-1">
               <span>Wager Collateral (MON)</span>
-              <span className="font-mono-num text-[#F5A623]">
+              <span
+                style={{ color: "var(--semantic-gold)" }}
+                className="font-mono-num font-semibold"
+              >
                 {balanceMon.toFixed(2)} MON
               </span>
             </div>
@@ -447,15 +497,16 @@ export default function FuturesArenaPage() {
               min="1"
               value={collateral}
               onChange={(e) => setCollateral(e.target.value)}
-              className="w-full bg-[#0B0D14] border border-white/10 rounded-xl px-3 py-2.5 font-mono-num font-bold text-sm text-white focus:outline-none"
+              className="pp-well w-full rounded-xl px-3 py-2.5 font-mono-num font-bold text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--border-strong)]"
             />
           </div>
 
-          {/* 1x - 1000x Leverage Slider */}
           <div className="space-y-2">
             <div className="flex justify-between text-xs">
-              <span className="text-[#9AA4BF]">Multiplier Leverage</span>
-              <span className="font-mono-num font-extrabold text-sm text-[#00D4FF]">
+              <span className="text-[var(--text-secondary)]">
+                Multiplier Leverage
+              </span>
+              <span className="font-mono-num font-extrabold text-sm text-[var(--text-primary)]">
                 {leverage}x
               </span>
             </div>
@@ -478,8 +529,8 @@ export default function FuturesArenaPage() {
                   }}
                   className={`py-1 rounded-lg font-mono-num text-[11px] font-bold cursor-pointer ${
                     leverage === lv
-                      ? "bg-[#6E54FF] text-white"
-                      : "bg-[#0B0D14] text-[#9AA4BF] hover:text-white"
+                      ? "pp-btn-primary"
+                      : "pp-well text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   {lv}x
@@ -488,7 +539,6 @@ export default function FuturesArenaPage() {
             </div>
           </div>
 
-          {/* Rollbit Dual Fee Mode */}
           <div className="grid grid-cols-2 gap-1.5 text-[11px]">
             <button
               type="button"
@@ -496,14 +546,24 @@ export default function FuturesArenaPage() {
                 playSfx("click");
                 setFeeMode("pnl-cut");
               }}
+              style={
+                feeMode === "pnl-cut"
+                  ? {
+                      backgroundColor: "var(--bg-elevated)",
+                      borderColor: "var(--brand-primary)",
+                    }
+                  : undefined
+              }
               className={`p-2 rounded-xl border text-left cursor-pointer ${
                 feeMode === "pnl-cut"
-                  ? "bg-[#1C2336] border-[#8A73FF] text-white"
-                  : "bg-[#0B0D14] border-white/[0.06] text-[#9AA4BF]"
+                  ? "text-[var(--text-primary)]"
+                  : "pp-well text-[var(--text-secondary)]"
               }`}
             >
               <div className="font-bold">0% Entry/Exit Fee</div>
-              <div className="text-[10px] text-[#9AA4BF]">Share % of Win Only</div>
+              <div className="text-[10px] text-[var(--text-secondary)]">
+                Share % of Win Only
+              </div>
             </button>
             <button
               type="button"
@@ -511,28 +571,44 @@ export default function FuturesArenaPage() {
                 playSfx("click");
                 setFeeMode("flat");
               }}
+              style={
+                feeMode === "flat"
+                  ? {
+                      backgroundColor: "var(--bg-elevated)",
+                      borderColor: "var(--brand-primary)",
+                    }
+                  : undefined
+              }
               className={`p-2 rounded-xl border text-left cursor-pointer ${
                 feeMode === "flat"
-                  ? "bg-[#1C2336] border-[#8A73FF] text-white"
-                  : "bg-[#0B0D14] border-white/[0.06] text-[#9AA4BF]"
+                  ? "text-[var(--text-primary)]"
+                  : "pp-well text-[var(--text-secondary)]"
               }`}
             >
               <div className="font-bold">0.04% Flat Fee</div>
-              <div className="text-[10px] text-[#9AA4BF]">Keep 100% Upside</div>
+              <div className="text-[10px] text-[var(--text-secondary)]">
+                Keep 100% Upside
+              </div>
             </button>
           </div>
 
-          {/* Exact Bust Price Summary */}
-          <div className="p-3 rounded-xl bg-[#0B0D14] border border-white/[0.06] text-xs space-y-1">
+          <div className="pp-well p-3 rounded-xl text-xs space-y-1">
             <div className="flex justify-between">
-              <span className="text-[#9AA4BF]">Position Size</span>
-              <span className="font-mono-num font-bold text-white">
+              <span className="text-[var(--text-secondary)]">
+                Position Size
+              </span>
+              <span className="font-mono-num font-bold text-[var(--text-primary)]">
                 {((Number(collateral) || 0) * leverage).toLocaleString()} MON
               </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-[#9AA4BF]">Deterministic Bust Price</span>
-              <span className="font-mono-num font-bold text-[#FF4D6D]">
+              <span className="text-[var(--text-secondary)]">
+                Deterministic Bust Price
+              </span>
+              <span
+                style={{ color: "var(--semantic-danger)" }}
+                className="font-mono-num font-bold"
+              >
                 ${formatPrice(estBustPrice)}
               </span>
             </div>
@@ -541,11 +617,14 @@ export default function FuturesArenaPage() {
           <button
             type="button"
             onClick={handleOpenTrade}
-            className={`w-full py-3.5 rounded-xl font-display font-extrabold text-sm active:scale-[0.99] transition-all flex items-center justify-center gap-2 cursor-pointer ${
-              side === "long"
-                ? "bg-[#14B8A6] hover:bg-[#18CCB8] text-[#041512]"
-                : "bg-[#FF4D6D] hover:bg-[#FF637F] text-white"
-            }`}
+            style={{
+              backgroundColor:
+                side === "long"
+                  ? "var(--semantic-long)"
+                  : "var(--semantic-danger)",
+              color: side === "long" ? "#06150E" : "#FFFFFF",
+            }}
+            className="w-full py-3.5 rounded-xl font-display font-extrabold text-sm active:translate-y-[1px] shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_2px_0_rgba(0,0,0,0.65)] transition-all flex items-center justify-center gap-2 cursor-pointer"
           >
             <Flame className="w-4 h-4" />
             <span>
@@ -557,33 +636,161 @@ export default function FuturesArenaPage() {
             <button
               type="button"
               onClick={() => inspectReceipt(lastClosedReceipt)}
-              className="w-full p-2.5 rounded-xl bg-[#12B76A]/15 hover:bg-[#12B76A]/25 border border-[#12B76A]/35 text-[#12B76A] text-xs font-bold flex items-center justify-between cursor-pointer"
+              className="pp-receipt w-full p-2.5 rounded-xl text-xs font-bold flex items-center justify-between cursor-pointer"
             >
-              <span className="flex items-center gap-1.5">
+              <span
+                style={{ color: "var(--receipt-verified)" }}
+                className="flex items-center gap-1.5"
+              >
                 <ShieldCheck className="w-4 h-4" />
                 Settlement Proof {lastClosedReceipt.id}
               </span>
-              <span className="font-mono-num">Verify in WASM →</span>
+              <span className="font-mono-num text-[var(--receipt-fg)]">
+                Verify in WASM →
+              </span>
             </button>
           ) : null}
         </div>
       </div>
 
       {/* Active & Closed 1000x Positions Table */}
-      <div className="rounded-2xl bg-[#121622] border border-white/[0.08] p-4 space-y-3">
-        <h2 className="font-display font-bold text-sm text-white">
+      <div className="pp-panel rounded-2xl p-4 space-y-3">
+        <h2 className="font-display font-bold text-sm text-[var(--text-primary)]">
           Active &amp; Settled 1000x Positions
         </h2>
         {positions.length === 0 ? (
-          <div className="text-xs text-[#636D8A] py-4">
+          <div className="text-xs text-[var(--text-muted)] py-4">
             No 1000x positions yet — open a Long or Short trade above to test
             live PnL and MagnetarVM settlement proofs.
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="space-y-3">
+            {/* Mobile Position Cards (<640px) */}
+            <div className="sm:hidden space-y-2">
+              {positions.map((pos) => {
+                const mark =
+                  pos.status === "open"
+                    ? tickers[pos.symbol].price
+                    : (pos.exitPrice ?? pos.entryPrice);
+                const live = computeFuturesPnl({
+                  collateralMon: pos.collateralMon,
+                  entryPrice: pos.entryPrice,
+                  markPrice: mark,
+                  leverage: pos.leverage,
+                  side: pos.side,
+                  feeMode: pos.feeMode,
+                });
+                const pnl =
+                  pos.status === "open"
+                    ? live.netPnlMon
+                    : (pos.settledPnlMon ?? 0);
+
+                return (
+                  <div
+                    key={pos.id}
+                    className="pp-well rounded-xl p-3 space-y-2 text-xs"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-[var(--text-primary)]">
+                        <span
+                          style={{
+                            color:
+                              pos.side === "long"
+                                ? "var(--semantic-long)"
+                                : "var(--semantic-danger)",
+                          }}
+                        >
+                          {pos.leverage}x {pos.side.toUpperCase()}
+                        </span>{" "}
+                        {pos.symbol}
+                      </span>
+                      <span
+                        style={{
+                          color:
+                            pnl >= 0
+                              ? "var(--semantic-long)"
+                              : "var(--semantic-danger)",
+                        }}
+                        className="font-mono-num font-bold"
+                      >
+                        {pnl >= 0 ? "+" : ""}
+                        {pnl.toFixed(2)} MON ({live.roiPct.toFixed(1)}%)
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5 font-mono-num text-[11px] text-[var(--text-secondary)]">
+                      <div>
+                        <div className="text-[9px] uppercase text-[var(--text-muted)]">
+                          Entry
+                        </div>
+                        <div className="text-[var(--text-primary)]">
+                          ${formatPrice(pos.entryPrice)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[9px] uppercase text-[var(--text-muted)]">
+                          Mark
+                        </div>
+                        <div className="text-[var(--text-primary)]">
+                          ${formatPrice(mark)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[9px] uppercase text-[var(--text-muted)]">
+                          Bust
+                        </div>
+                        <div style={{ color: "var(--semantic-danger)" }}>
+                          ${formatPrice(pos.bustPrice)}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between pt-1 border-t border-[var(--border-subtle)]">
+                      <span
+                        style={{ color: "var(--semantic-gold)" }}
+                        className="font-mono-num text-[11px] font-semibold"
+                      >
+                        Collateral: {pos.collateralMon} MON
+                      </span>
+                      {pos.status === "open" ? (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const r = await closeFuturesPosition(pos.id);
+                            playSfx(
+                              pnl >= pos.collateralMon
+                                ? "bigwin"
+                                : pnl >= 0
+                                  ? "win"
+                                  : "crash",
+                              0.95,
+                            );
+                            if (r) setLastClosedReceipt(r);
+                          }}
+                          className="pp-btn-primary px-3 py-1.5 rounded-lg font-bold text-[11px] cursor-pointer"
+                        >
+                          Close &amp; Prove
+                        </button>
+                      ) : (
+                        <span
+                          style={{
+                            backgroundColor: "var(--semantic-verified-bg)",
+                            color: "var(--semantic-verified)",
+                          }}
+                          className="px-2 py-1 rounded font-mono-num text-[10px] font-bold"
+                        >
+                          ✓ {pos.receiptId}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop/Tablet Table (sm+) */}
+            <div className="hidden sm:block overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="text-[11px] text-[#636D8A] border-b border-white/[0.06]">
+                <tr className="text-[11px] text-[var(--text-muted)] border-b border-[var(--border-subtle)]">
                   <th className="py-2 pr-3">Market</th>
                   <th className="py-2 px-3">Collateral</th>
                   <th className="py-2 px-3">Entry</th>
@@ -593,7 +800,7 @@ export default function FuturesArenaPage() {
                   <th className="py-2 pl-3 text-right">Action / Proof</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/[0.05]">
+              <tbody className="divide-y divide-[var(--border-subtle)]">
                 {positions.map((pos) => {
                   const mark =
                     pos.status === "open"
@@ -614,19 +821,23 @@ export default function FuturesArenaPage() {
 
                   return (
                     <tr key={pos.id}>
-                      <td className="py-2.5 pr-3 font-bold">
+                      <td className="py-2.5 pr-3 font-bold text-[var(--text-primary)]">
                         <span
-                          className={
-                            pos.side === "long"
-                              ? "text-[#14B8A6]"
-                              : "text-[#FF4D6D]"
-                          }
+                          style={{
+                            color:
+                              pos.side === "long"
+                                ? "var(--semantic-long)"
+                                : "var(--semantic-danger)",
+                          }}
                         >
                           {pos.leverage}x {pos.side.toUpperCase()}
                         </span>{" "}
                         {pos.symbol}
                       </td>
-                      <td className="py-2.5 px-3 font-mono-num text-[#F5A623]">
+                      <td
+                        style={{ color: "var(--semantic-gold)" }}
+                        className="py-2.5 px-3 font-mono-num font-semibold"
+                      >
                         {pos.collateralMon} MON
                       </td>
                       <td className="py-2.5 px-3 font-mono-num">
@@ -635,13 +846,20 @@ export default function FuturesArenaPage() {
                       <td className="py-2.5 px-3 font-mono-num">
                         ${formatPrice(mark)}
                       </td>
-                      <td className="py-2.5 px-3 font-mono-num text-[#FF4D6D]">
+                      <td
+                        style={{ color: "var(--semantic-danger)" }}
+                        className="py-2.5 px-3 font-mono-num"
+                      >
                         ${formatPrice(pos.bustPrice)}
                       </td>
                       <td
-                        className={`py-2.5 px-3 font-mono-num font-bold ${
-                          pnl >= 0 ? "text-[#14B8A6]" : "text-[#FF4D6D]"
-                        }`}
+                        style={{
+                          color:
+                            pnl >= 0
+                              ? "var(--semantic-long)"
+                              : "var(--semantic-danger)",
+                        }}
+                        className="py-2.5 px-3 font-mono-num font-bold"
                       >
                         {pnl >= 0 ? "+" : ""}
                         {pnl.toFixed(2)} MON ({live.roiPct.toFixed(1)}%)
@@ -662,12 +880,18 @@ export default function FuturesArenaPage() {
                               );
                               if (r) setLastClosedReceipt(r);
                             }}
-                            className="px-3 py-1 rounded-lg bg-[#6E54FF] hover:bg-[#826BFF] text-white font-bold text-[11px] cursor-pointer"
+                            className="pp-btn-primary px-3 py-1 rounded-lg font-bold text-[11px] cursor-pointer"
                           >
                             Close &amp; Prove
                           </button>
                         ) : (
-                          <span className="px-2 py-1 rounded bg-[#12B76A]/15 text-[#12B76A] font-mono-num text-[11px] font-bold">
+                          <span
+                            style={{
+                              backgroundColor: "var(--semantic-verified-bg)",
+                              color: "var(--semantic-verified)",
+                            }}
+                            className="px-2 py-1 rounded font-mono-num text-[11px] font-bold"
+                          >
                             ✓ {pos.receiptId}
                           </span>
                         )}
@@ -677,6 +901,7 @@ export default function FuturesArenaPage() {
                 })}
               </tbody>
             </table>
+            </div>
           </div>
         )}
       </div>

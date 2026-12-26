@@ -454,6 +454,9 @@ function PlatformStateProvider({ children }: { children: React.ReactNode }) {
 
   // Compute real SHA-256 commitment of initial activeServerSeed on mount & probe proofplay-server
   useEffect(() => {
+    if (typeof window !== "undefined" && window.innerWidth < 1280) {
+      setRightDrawerOpen(false);
+    }
     let active = true;
     sha256Hex(activeServerSeed).then((h) => {
       if (active) setServerSeedHash(h);

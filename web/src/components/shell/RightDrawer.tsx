@@ -19,6 +19,7 @@ import {
   BrowserWasmVerifyResult,
   verifyMagnetarProofInBrowser,
 } from "@/lib/wasmVerifier";
+import { PlayerAvatar } from "@/components/ui/PlayerAvatar";
 
 export function RightDrawer() {
   const {
@@ -63,7 +64,7 @@ export function RightDrawer() {
         markReceiptWasmVerified(
           inspectedReceipt.id,
           res.verifyTimeMs,
-          res.committedDigestHex
+          res.committedDigestHex,
         );
       }
     } catch (err) {
@@ -86,21 +87,31 @@ export function RightDrawer() {
   };
 
   const filteredMessages = chatMessages.filter(
-    (m) => channel === "Global" || m.channel === channel
+    (m) => channel === "Global" || m.channel === channel,
   );
 
   return (
-    <aside className="w-full sm:w-[348px] shrink-0 bg-[#121622] border-l border-white/[0.07] h-[calc(100vh-60px)] sticky top-[60px] flex flex-col z-30 fixed sm:sticky right-0">
-      {/* Top Switcher: Trollbox vs ZK Proof Inspector */}
-      <div className="p-2.5 border-b border-white/[0.07] flex items-center justify-between gap-2 bg-[#0B0D14]/60">
-        <div className="grid grid-cols-2 flex-1 bg-[#0B0D14] p-1 rounded-xl border border-white/[0.06]">
+    <>
+      {/* Backdrop for mobile/tablet (<1280px) bottom-sheet / slide-over */}
+      <div
+        onClick={() => setRightDrawerOpen(false)}
+        className="fixed inset-0 z-40 bg-black/65 backdrop-blur-xs xl:hidden"
+      />
+      <aside className="fixed inset-x-0 bottom-0 max-h-[84dvh] rounded-t-2xl border-t border-[var(--border-strong)] sm:inset-x-auto sm:top-[60px] sm:bottom-0 sm:right-0 sm:max-h-none sm:rounded-none sm:border-t-0 sm:w-[356px] xl:sticky xl:top-[60px] xl:h-[calc(100dvh-60px)] shrink-0 bg-[var(--bg-surface)] sm:border-l sm:border-[var(--border-subtle)] flex flex-col z-50 xl:z-30 shadow-2xl xl:shadow-none">
+        {/* Mobile grab handle */}
+        <div className="sm:hidden flex justify-center pt-2 pb-0.5 bg-[var(--bg-well)] rounded-t-2xl">
+          <span className="w-10 h-1 rounded-full bg-[var(--border-strong)]" />
+        </div>
+      {/* Top Switcher: Trollbox vs Signature Round Receipt Inspector */}
+      <div className="p-2.5 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2 bg-[var(--bg-well)]">
+        <div className="grid grid-cols-2 flex-1 pp-surface p-1 rounded-lg">
           <button
             type="button"
             onClick={() => setRightDrawerTab("chat")}
-            className={`flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+            className={`flex items-center justify-center gap-1.5 py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer ${
               rightDrawerTab === "chat"
-                ? "bg-[#6E54FF] text-white"
-                : "text-[#9AA4BF] hover:text-white"
+                ? "bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-strong)]"
+                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
             <MessageSquare className="w-3.5 h-3.5" />
@@ -109,89 +120,90 @@ export function RightDrawer() {
           <button
             type="button"
             onClick={() => setRightDrawerTab("proof")}
-            className={`flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+            className={`flex items-center justify-center gap-1.5 py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer ${
               rightDrawerTab === "proof"
-                ? "bg-[#12B76A]/20 text-[#12B76A] border border-[#12B76A]/40"
-                : "text-[#9AA4BF] hover:text-white"
+                ? "bg-[var(--semantic-verified-bg)] text-[var(--semantic-verified)] border border-[var(--semantic-verified-border)]"
+                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
-            <ShieldCheck className="w-3.5 h-3.5 text-[#12B76A]" />
-            <span>ZK Inspector</span>
+            <ShieldCheck className="w-3.5 h-3.5 text-[var(--semantic-verified)]" />
+            <span>Round Receipt</span>
           </button>
         </div>
         <button
           type="button"
           onClick={() => setRightDrawerOpen(false)}
-          className="p-1.5 rounded-lg text-[#9AA4BF] hover:text-white hover:bg-white/5 cursor-pointer"
+          className="p-1.5 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer"
           title="Close Drawer"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
-      {/* TAB A: TROLLBOX LIVE CHAT */}
+      {/* TAB A: TROLLBOX LIVE CHAT WITH MBTI AVATARS */}
       {rightDrawerTab === "chat" ? (
         <div className="flex-1 flex flex-col min-h-0">
-          <div className="px-3 py-2 border-b border-white/[0.05] flex items-center gap-1.5 overflow-x-auto">
+          <div className="px-3 py-2 border-b border-[var(--border-subtle)] flex items-center gap-1.5 overflow-x-auto">
             {(["Global", "High Rollers", "Poker", "1000x"] as const).map(
               (ch) => (
                 <button
                   key={ch}
                   type="button"
                   onClick={() => setChannel(ch)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
                     channel === ch
-                      ? "bg-[#1C2336] text-white border border-white/15"
-                      : "text-[#636D8A] hover:text-white"
+                      ? "bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-strong)]"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   {ch}
                 </button>
-              )
+              ),
             )}
           </div>
 
-          <div className="flex-1 overflow-y-auto p-3 space-y-3">
+          <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
             {filteredMessages.map((msg) => (
               <div
                 key={msg.id}
-                className="p-2.5 rounded-xl bg-[#161B2A] border border-white/[0.05] space-y-1.5"
+                className="p-2.5 rounded-lg pp-panel space-y-1.5"
               >
                 <div className="flex items-center justify-between text-[11px]">
-                  <div className="flex items-center gap-1.5">
-                    <span className="px-1.5 py-0.5 rounded bg-[#6E54FF]/20 text-[#8A73FF] font-mono-num font-bold text-[10px]">
-                      VIP {msg.vipTier}
+                  <div className="flex items-center gap-2">
+                    <PlayerAvatar seed={msg.sender} size={22} />
+                    <span className="px-1.5 py-0.5 rounded bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--text-secondary)] font-mono-num font-bold text-[9px]">
+                      V{msg.vipTier}
                     </span>
-                    <span className="font-mono-num font-semibold text-white/90">
+                    <span className="font-mono-num font-semibold text-[var(--text-primary)]">
                       {msg.sender}
                     </span>
                   </div>
-                  <span className="text-[10px] text-[#636D8A]">
+                  <span className="text-[10px] font-mono-num text-[var(--text-muted)]">
                     {new Date(msg.timestamp).toLocaleTimeString([], {
                       hour: "2-digit",
                       minute: "2-digit",
                     })}
                   </span>
                 </div>
-                <p className="text-xs text-[#C7D0E8] leading-relaxed">
+                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                   {msg.text}
                 </p>
                 {msg.attachedReceipt ? (
                   <button
                     type="button"
                     onClick={() => inspectReceipt(msg.attachedReceipt!)}
-                    className="w-full mt-1 p-2 rounded-lg bg-[#0B0D14] border border-[#12B76A]/35 flex items-center justify-between text-left hover:bg-[#12B76A]/10 transition-colors cursor-pointer"
+                    className="w-full mt-1 p-2 rounded-md pp-well border border-[var(--semantic-verified-border)] flex items-center justify-between text-left hover:brightness-110 transition-all cursor-pointer"
                   >
                     <div>
-                      <div className="text-[11px] font-bold text-white">
+                      <div className="text-[11px] font-bold text-[var(--text-primary)]">
                         {msg.attachedReceipt.gameName} ·{" "}
                         {msg.attachedReceipt.multiplier.toFixed(2)}x
                       </div>
-                      <div className="text-[10px] font-mono-num text-[#F5A623]">
+                      <div className="text-[10px] font-mono-num text-[var(--semantic-gold)]">
                         Payout: {msg.attachedReceipt.payoutMon} MON
                       </div>
                     </div>
-                    <span className="px-2 py-1 rounded bg-[#12B76A]/15 text-[#12B76A] text-[10px] font-bold flex items-center gap-1">
+                    <span className="px-2 py-1 rounded bg-[var(--semantic-verified-bg)] text-[var(--semantic-verified)] text-[10px] font-bold flex items-center gap-1">
                       <ShieldCheck className="w-3 h-3" />
                       Verify
                     </span>
@@ -207,118 +219,135 @@ export function RightDrawer() {
               sendChatMessage(chatInput, channel);
               setChatInput("");
             }}
-            className="p-3 border-t border-white/[0.07] bg-[#0B0D14]/80 flex items-center gap-2"
+            className="p-3 pb-safe-sheet border-t border-[var(--border-subtle)] bg-[var(--bg-well)] flex items-center gap-2"
           >
             <input
               type="text"
               value={chatInput}
               onChange={(e) => setChatInput(e.target.value)}
               placeholder={`Message #${channel}...`}
-              className="flex-1 bg-[#161B2A] border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-[#636D8A] focus:outline-none focus:border-[#6E54FF]"
+              className="flex-1 bg-[var(--bg-panel)] border border-[var(--border-strong)] rounded-lg px-3 py-2 text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none focus:border-[var(--brand-accent)]"
             />
             <button
               type="submit"
-              className="p-2 rounded-xl bg-[#6E54FF] hover:bg-[#826BFF] text-white cursor-pointer"
+              className="p-2 rounded-lg pp-btn-primary cursor-pointer"
             >
               <Send className="w-3.5 h-3.5" />
             </button>
           </form>
         </div>
       ) : (
-        /* TAB B: IN-BROWSER DUAL-WASM ZK PROOF INSPECTOR */
-        <div className="flex-1 overflow-y-auto p-3.5 space-y-3.5">
+        /* TAB B: SIGNATURE IVORY / EMBOSSED ROUND RECEIPT & DUAL-WASM VERIFIER */
+        <div className="flex-1 overflow-y-auto p-3.5 pb-safe-sheet space-y-3.5">
           {!inspectedReceipt ? (
-            <div className="text-center py-12 text-xs text-[#9AA4BF]">
-              Select any bet, poker hand, or 1000x trade to verify its zero-knowledge proof inside your browser.
+            <div className="text-center py-12 text-xs text-[var(--text-secondary)]">
+              Select any bet, poker hand, or 1000x trade to audit its cryptographic Round Receipt in your browser.
             </div>
           ) : (
             <>
-              {/* Receipt Summary Header */}
-              <div className="p-3.5 rounded-2xl bg-gradient-to-br from-[#1A2032] to-[#131826] border border-[#12B76A]/35 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="px-2 py-0.5 rounded-md bg-[#12B76A]/15 text-[#12B76A] border border-[#12B76A]/30 text-[10px] font-bold flex items-center gap-1">
-                    <ShieldCheck className="w-3 h-3" />
-                    120-BIT ZK RECEIPT
+              {/* Signature Ivory Paper / Embossed Round Receipt Card */}
+              <div className="p-3.5 rounded-lg pp-receipt space-y-2.5">
+                <div className="flex items-center justify-between pb-2 border-b border-[var(--receipt-border)]">
+                  <span
+                    className="font-mono-num text-[10px] font-bold tracking-wider uppercase flex items-center gap-1"
+                    style={{ color: "var(--receipt-verified)" }}
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    ROUND RECEIPT · 120B ZK
                   </span>
-                  <span className="font-mono-num text-[11px] text-[#9AA4BF]">
-                    {inspectedReceipt.id}
+                  <span
+                    className="font-mono-num text-[11px] font-bold"
+                    style={{ color: "var(--receipt-muted)" }}
+                  >
+                    #{inspectedReceipt.id}
                   </span>
                 </div>
 
-                <div className="font-display font-bold text-sm text-white">
-                  {inspectedReceipt.gameName}
+                <div>
+                  <div className="font-display font-extrabold text-base">
+                    {inspectedReceipt.gameName}
+                  </div>
+                  <p
+                    className="text-[11px] leading-relaxed mt-0.5"
+                    style={{ color: "var(--receipt-muted)" }}
+                  >
+                    {inspectedReceipt.summaryDetail}
+                  </p>
                 </div>
-                <p className="text-[11px] text-[#9AA4BF] leading-relaxed">
-                  {inspectedReceipt.summaryDetail}
-                </p>
 
-                <div className="grid grid-cols-3 gap-1.5 pt-1 text-[11px]">
-                  <div className="p-2 rounded-lg bg-[#0B0D14]">
-                    <div className="text-[#636D8A] text-[10px]">Wager</div>
-                    <div className="font-mono-num font-bold text-[#F5A623]">
+                {/* Perforated Ledger Summary Row */}
+                <div
+                  className="grid grid-cols-3 gap-1.5 p-2 rounded-md text-[11px]"
+                  style={{ backgroundColor: "var(--receipt-well)" }}
+                >
+                  <div>
+                    <div
+                      className="text-[9px] font-mono-num uppercase"
+                      style={{ color: "var(--receipt-muted)" }}
+                    >
+                      Wager
+                    </div>
+                    <div
+                      className="font-mono-num font-bold"
+                      style={{ color: "var(--receipt-gold)" }}
+                    >
                       {inspectedReceipt.wagerMon} MON
                     </div>
                   </div>
-                  <div className="p-2 rounded-lg bg-[#0B0D14]">
-                    <div className="text-[#636D8A] text-[10px]">Payout</div>
-                    <div className="font-mono-num font-bold text-[#F5A623]">
+                  <div>
+                    <div
+                      className="text-[9px] font-mono-num uppercase"
+                      style={{ color: "var(--receipt-muted)" }}
+                    >
+                      Payout
+                    </div>
+                    <div
+                      className="font-mono-num font-bold"
+                      style={{ color: "var(--receipt-gold)" }}
+                    >
                       {inspectedReceipt.payoutMon} MON
                     </div>
                   </div>
-                  <div className="p-2 rounded-lg bg-[#0B0D14]">
-                    <div className="text-[#636D8A] text-[10px]">ZK Prove</div>
-                    <div className="font-mono-num font-bold text-[#12B76A]">
+                  <div>
+                    <div
+                      className="text-[9px] font-mono-num uppercase"
+                      style={{ color: "var(--receipt-muted)" }}
+                    >
+                      ZK Prove
+                    </div>
+                    <div
+                      className="font-mono-num font-bold"
+                      style={{ color: "var(--receipt-verified)" }}
+                    >
                       {inspectedReceipt.proveTimeMs} ms
                     </div>
                   </div>
                 </div>
-              </div>
 
-              {/* 3-Layer Trust Pipeline */}
-              <div className="p-3 rounded-xl bg-[#0B0D14] border border-white/[0.07] space-y-2 text-xs">
-                <div className="text-[10px] font-bold tracking-wider text-[#636D8A] uppercase">
-                  Cryptographic Statement Binding
-                </div>
-                <div className="space-y-1.5 text-[11px]">
-                  <div className="flex justify-between gap-2">
-                    <span className="text-[#9AA4BF]">Engine</span>
-                    <span className="font-mono-num text-white">
-                      {inspectedReceipt.proofSource === "poker-mental-protocol"
-                        ? "poker_protocol + Magnetar RV64IM"
-                        : "MagnetarVM GF(2^128) + SHA-256"}
-                    </span>
+                {/* Statement Ledger Lines */}
+                <div className="space-y-1 pt-1 font-mono-num text-[11px]">
+                  <div className="flex justify-between">
+                    <span style={{ color: "var(--receipt-muted)" }}>SHUFFLE / VRF</span>
+                    <b style={{ color: "var(--receipt-verified)" }}>VERIFIED</b>
                   </div>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-[#9AA4BF]">ROM Digest</span>
-                    <span className="font-mono-num text-white/90">
-                      {inspectedReceipt.romDigest.slice(0, 10)}...
-                      {inspectedReceipt.romDigest.slice(-6)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-[#9AA4BF]">Seed Commit (Hidden)</span>
-                    <span className="font-mono-num text-[#12B76A]">
-                      {inspectedReceipt.committedServerSeedHash.slice(0, 10)}...
+                  <div className="flex justify-between">
+                    <span style={{ color: "var(--receipt-muted)" }}>SEED COMMIT</span>
+                    <span>
+                      {inspectedReceipt.committedServerSeedHash.slice(0, 8)}…
                       {inspectedReceipt.committedServerSeedHash.slice(-6)}
                     </span>
                   </div>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-[#9AA4BF]">Client Seed / Nonce</span>
-                    <span className="font-mono-num text-white/90">
-                      {inspectedReceipt.clientSeed} #{inspectedReceipt.nonce}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-[#9AA4BF]">SYS_COMMIT Output</span>
-                    <span className="font-mono-num text-[#00D4FF]">
-                      {inspectedReceipt.publicOutputsDigest.slice(0, 10)}...
+                  <div className="flex justify-between">
+                    <span style={{ color: "var(--receipt-muted)" }}>SYS_COMMIT</span>
+                    <span>
+                      {inspectedReceipt.publicOutputsDigest.slice(0, 8)}…
                       {inspectedReceipt.publicOutputsDigest.slice(-6)}
                     </span>
                   </div>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-[#9AA4BF]">Monad Checkpoint</span>
-                    <span className="font-mono-num text-[#8A73FF] flex items-center gap-1">
-                      Epoch #{inspectedReceipt.monadEpochHeight ?? 142}
+                  <div className="flex justify-between pt-1 border-t border-[var(--receipt-border)]">
+                    <span style={{ color: "var(--receipt-muted)" }}>MONAD ANCHOR</span>
+                    <span className="inline-flex items-center gap-1 font-bold">
+                      EPOCH #{inspectedReceipt.monadEpochHeight ?? 142}
                       <ExternalLink className="w-3 h-3" />
                     </span>
                   </div>
@@ -331,7 +360,7 @@ export function RightDrawer() {
                   type="button"
                   disabled={verifying}
                   onClick={() => runBrowserWasmVerify(false)}
-                  className="w-full py-2.5 px-3 rounded-xl bg-[#12B76A] hover:bg-[#15C976] text-[#07130D] font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-[0_0_20px_rgba(18,183,106,0.3)] cursor-pointer disabled:opacity-50"
+                  className="w-full py-2.5 px-3 rounded-lg pp-btn-primary font-bold text-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                 >
                   {verifying ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -341,7 +370,7 @@ export function RightDrawer() {
                   <span>
                     {verifying
                       ? "Running magnetar_verifier.wasm..."
-                      : "Verify Locally in Browser (275 KiB WASM)"}
+                      : "Verify Locally in Browser (366 KiB WASM)"}
                   </span>
                 </button>
 
@@ -350,8 +379,8 @@ export function RightDrawer() {
                     type="button"
                     disabled={verifying}
                     onClick={() => runBrowserWasmVerify(true)}
-                    className="py-2 px-2.5 rounded-xl bg-[#1C2336] hover:bg-[#252E46] border border-[#FF4D6D]/35 text-[11px] font-semibold text-[#FF4D6D] flex items-center justify-center gap-1.5 cursor-pointer"
-                    title="Flips 1 bit inside the 524 KiB ZK proof to verify WASM cryptographic soundness"
+                    className="py-2 px-2.5 rounded-lg pp-btn-secondary border-[var(--semantic-danger)]/45 text-[11px] font-semibold text-[var(--semantic-danger)] flex items-center justify-center gap-1.5 cursor-pointer"
+                    title="Flips 1 bit inside the ZK proof to verify WASM cryptographic soundness"
                   >
                     <AlertTriangle className="w-3.5 h-3.5" />
                     <span>1-Bit Tamper Test</span>
@@ -363,14 +392,14 @@ export function RightDrawer() {
                       sendChatMessage(
                         `Verified ${inspectedReceipt.gameName} (${inspectedReceipt.multiplier.toFixed(2)}x) locally via WASM!`,
                         "Global",
-                        inspectedReceipt
+                        inspectedReceipt,
                       );
                       setRightDrawerTab("chat");
                     }}
-                    className="py-2 px-2.5 rounded-xl bg-[#1C2336] hover:bg-[#252E46] border border-white/10 text-[11px] font-semibold text-white flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="py-2 px-2.5 rounded-lg pp-btn-secondary text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                   >
-                    <Share2 className="w-3.5 h-3.5 text-[#8A73FF]" />
-                    <span>Share to Chat</span>
+                    <Share2 className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                    <span>Share Receipt</span>
                   </button>
                 </div>
               </div>
@@ -378,18 +407,18 @@ export function RightDrawer() {
               {/* Live WASM Execution Output Terminal */}
               {activeResult ? (
                 <div
-                  className={`p-3 rounded-xl border space-y-2.5 ${
+                  className={`p-3 rounded-lg border space-y-2 ${
                     activeResult.ok
-                      ? "bg-[#12B76A]/[0.09] border-[#12B76A]/40"
-                      : "bg-[#FF4D6D]/[0.09] border-[#FF4D6D]/45"
+                      ? "bg-[var(--semantic-verified-bg)] border-[var(--semantic-verified-border)]"
+                      : "bg-[var(--semantic-danger)]/12 border-[var(--semantic-danger)]/45"
                   }`}
                 >
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-1.5 text-xs font-bold">
                       {activeResult.ok ? (
                         <>
-                          <CheckCircle2 className="w-4 h-4 text-[#12B76A]" />
-                          <span className="text-[#12B76A]">
+                          <CheckCircle2 className="w-4 h-4 text-[var(--semantic-verified)]" />
+                          <span className="text-[var(--semantic-verified)]">
                             {activeResult.dualWasmExecuted
                               ? "DUAL-WASM VERIFIED"
                               : "WASM VERIFIED"}{" "}
@@ -398,19 +427,19 @@ export function RightDrawer() {
                         </>
                       ) : (
                         <>
-                          <ShieldAlert className="w-4 h-4 text-[#FF4D6D]" />
-                          <span className="text-[#FF4D6D]">
+                          <ShieldAlert className="w-4 h-4 text-[var(--semantic-danger)]" />
+                          <span className="text-[var(--semantic-danger)]">
                             TAMPER REJECTED ({activeResult.verifyTimeMs} ms)
                           </span>
                         </>
                       )}
                     </div>
-                    <span className="font-mono-num text-[10px] text-[#9AA4BF]">
+                    <span className="font-mono-num text-[10px] text-[var(--text-secondary)]">
                       code={activeResult.statusCode}
                     </span>
                   </div>
 
-                  <div className="text-[11px] font-mono-num text-white/90 bg-[#0B0D14]/80 px-2.5 py-1.5 rounded-lg">
+                  <div className="text-[11px] font-mono-num text-[var(--text-primary)] pp-well px-2.5 py-1.5 rounded">
                     {activeResult.statusText}
                   </div>
 
@@ -418,18 +447,20 @@ export function RightDrawer() {
                     {activeResult.steps.map((st) => (
                       <div
                         key={st.label}
-                        className="p-2 rounded-lg bg-[#0B0D14]/70 border border-white/[0.05] text-[11px]"
+                        className="p-2 rounded pp-well text-[11px]"
                       >
                         <div className="flex items-center justify-between font-semibold">
                           <span
                             className={
-                              st.passed ? "text-[#12B76A]" : "text-[#FF4D6D]"
+                              st.passed
+                                ? "text-[var(--semantic-verified)]"
+                                : "text-[var(--semantic-danger)]"
                             }
                           >
                             {st.passed ? "✓" : "✕"} {st.label}
                           </span>
                         </div>
-                        <div className="text-[10px] text-[#9AA4BF] font-mono-num mt-0.5">
+                        <div className="text-[10px] text-[var(--text-secondary)] font-mono-num mt-0.5">
                           {st.detail}
                         </div>
                       </div>
@@ -442,5 +473,6 @@ export function RightDrawer() {
         </div>
       )}
     </aside>
+    </>
   );
 }

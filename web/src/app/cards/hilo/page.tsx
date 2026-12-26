@@ -10,6 +10,7 @@ import {
   Spade,
   Sparkles,
 } from "lucide-react";
+import { BrandLogo } from "@/components/ui/BrandLogo";
 import {
   parseCardSpec,
   PlayingCard,
@@ -39,7 +40,6 @@ const SUITS: Suit[] = ["♠", "♥", "♦", "♣"];
 const FULL_DECK: string[] = RANKS.flatMap((r) => SUITS.map((s) => `${r}${s}`));
 const MAX_SKIPS = 3;
 
-/** Ace = 1 (Low), 2..10 = face value, J = 11, Q = 12, K = 13 (High) */
 function rankValue(card: string): number {
   const parsed = parseCardSpec(card);
   if (!parsed) return 7;
@@ -54,25 +54,16 @@ interface HiLoOdds {
   loProbPct: number;
   hiMult: number;
   loMult: number;
-  /** Whether a "hi" guess wins on nextValue */
   evalHi: (nextVal: number) => boolean;
-  /** Whether a "lo" guess wins on nextValue */
   evalLo: (nextVal: number) => boolean;
 }
 
-/**
- * Exact 99% RTP HiLo probabilities & multipliers:
- * - Ace (1, lowest): Higher (> A, 12/13) vs Same (= A, 1/13)
- * - King (13, highest): Same (= K, 1/13) vs Lower (< K, 12/13)
- * - 2..Q: Higher or Same (>= v) vs Lower or Same (<= v)
- */
 function computeHiLoOdds(card: string): HiLoOdds {
   const v = rankValue(card);
 
   if (v === 1) {
-    // Ace is lowest (1)
-    const hiCount = 12; // 2..K
-    const loCount = 1; // A
+    const hiCount = 12;
+    const loCount = 1;
     return {
       hiLabel: "Higher (2–K)",
       loLabel: "Same (Ace)",
@@ -86,9 +77,8 @@ function computeHiLoOdds(card: string): HiLoOdds {
   }
 
   if (v === 13) {
-    // King is highest (13)
-    const hiCount = 1; // K
-    const loCount = 12; // A..Q
+    const hiCount = 1;
+    const loCount = 12;
     return {
       hiLabel: "Same (King)",
       loLabel: "Lower (A–Q)",
@@ -101,8 +91,8 @@ function computeHiLoOdds(card: string): HiLoOdds {
     };
   }
 
-  const hiCount = 14 - v; // v..13
-  const loCount = v; // 1..v
+  const hiCount = 14 - v;
+  const loCount = v;
   return {
     hiLabel: "Higher or Same",
     loLabel: "Lower or Same",
@@ -159,20 +149,18 @@ export default function HiLoGamePage() {
 
   const odds = useMemo(() => computeHiLoOdds(currentCard), [currentCard]);
 
-  /** Deterministic card draw from HMAC-SHA256 infinite shoe */
   const drawDeterministicCard = async (
     nonceVal: number,
-    stepIdx: number
+    stepIdx: number,
   ): Promise<string> => {
     const h = await hmacSha256Bytes(
       activeServerSeed,
-      `hilo:${clientSeed}:${nonceVal}:${stepIdx}`
+      `hilo:${clientSeed}:${nonceVal}:${stepIdx}`,
     );
     const idx = ((h[0] << 8) | h[1]) % FULL_DECK.length;
     return FULL_DECK[idx];
   };
 
-  /** Smooth 3D card flip transition helper */
   const flipToCard = (nextCard: string, onFlipped?: () => void) => {
     setIsFlipping(true);
     playSfx("card");
@@ -305,7 +293,7 @@ export default function HiLoGamePage() {
 
     const payout = Math.min(
       activeBet + kellyMaxPayoutMon,
-      Number((activeBet * streakMult).toFixed(4))
+      Number((activeBet * streakMult).toFixed(4)),
     );
     playSfx(streakMult >= 4 ? "bigwin" : "win");
     setPhase("settled");
@@ -331,7 +319,7 @@ export default function HiLoGamePage() {
   const parsedWager = Number(wager);
   const potentialCashout = Math.min(
     activeBet + kellyMaxPayoutMon,
-    Number((activeBet * streakMult).toFixed(2))
+    Number((activeBet * streakMult).toFixed(2)),
   );
 
   return (
@@ -362,39 +350,50 @@ export default function HiLoGamePage() {
       {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div className="flex items-center gap-2 flex-wrap">
-          <Spade className="w-5 h-5 text-[#8A73FF]" />
-          <h1 className="font-display font-extrabold text-xl text-white">
+          <Spade className="w-5 h-5 text-[var(--brand-accent)]" />
+          <h1 className="font-display font-extrabold text-xl text-[var(--text-primary)]">
             ZK HiLo
           </h1>
-          <span className="px-2 py-0.5 rounded bg-[#12B76A]/15 border border-[#12B76A]/35 text-[#12B76A] text-[10px] font-bold">
+          <span
+            style={{
+              backgroundColor: "var(--semantic-verified-bg)",
+              borderColor: "var(--semantic-verified-border)",
+              color: "var(--semantic-verified)",
+            }}
+            className="px-2 py-0.5 rounded border text-[10px] font-bold"
+          >
             poker_protocol HMAC-SHA256 Shoe
           </span>
         </div>
 
         <div className="flex items-center gap-2 text-xs font-mono-num">
-          <span className="px-2.5 py-1 rounded-lg bg-[#161B2A] border border-white/[0.07] text-[#9AA4BF]">
-            A = <b className="text-white">1 Low</b> · K ={" "}
-            <b className="text-white">13 High</b>
+          <span className="pp-panel px-2.5 py-1 rounded-lg text-[var(--text-secondary)]">
+            A = <b className="text-[var(--text-primary)]">1 Low</b> · K ={" "}
+            <b className="text-[var(--text-primary)]">13 High</b>
           </span>
-          <span className="px-2.5 py-1 rounded-lg bg-[#161B2A] border border-white/[0.07] text-[#9AA4BF]">
+          <span className="pp-panel px-2.5 py-1 rounded-lg text-[var(--text-secondary)]">
             Streak:{" "}
-            <b className="text-[#00D4FF]">{streakMult.toFixed(2)}x</b>
+            <b className="text-[var(--brand-accent)]">
+              {streakMult.toFixed(2)}x
+            </b>
           </span>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* Left Control Panel */}
-        <div className="lg:col-span-4 rounded-2xl bg-[#161B2A] border border-white/[0.08] p-4 space-y-4">
-          {/* Wager */}
+        {/* Left Control Panel (Below stage on mobile) */}
+        <div className="order-2 lg:order-1 lg:col-span-4 pp-panel rounded-2xl p-4 space-y-4">
           <div>
-            <div className="flex justify-between text-xs text-[#9AA4BF] mb-1.5">
+            <div className="flex justify-between text-xs text-[var(--text-secondary)] mb-1.5">
               <span>Wager (MON)</span>
-              <span className="font-mono-num text-[#F5A623]">
+              <span
+                style={{ color: "var(--semantic-gold)" }}
+                className="font-mono-num font-semibold"
+              >
                 {balanceMon.toFixed(2)} MON
               </span>
             </div>
-            <div className="flex items-center gap-1.5 bg-[#0B0D14] border border-white/10 rounded-xl px-3 py-2">
+            <div className="pp-well flex items-center gap-1.5 rounded-xl px-3 py-2">
               <input
                 type="number"
                 min="0.5"
@@ -402,7 +401,7 @@ export default function HiLoGamePage() {
                 disabled={phase === "playing"}
                 value={wager}
                 onChange={(e) => setWager(e.target.value)}
-                className="w-full bg-transparent font-mono-num font-bold text-sm text-white focus:outline-none disabled:opacity-55"
+                className="w-full bg-transparent font-mono-num font-bold text-sm text-[var(--text-primary)] focus:outline-none disabled:opacity-55"
               />
               <button
                 type="button"
@@ -411,7 +410,7 @@ export default function HiLoGamePage() {
                   playSfx("click");
                   setWager(String(Math.max(1, Number(wager) / 2).toFixed(1)));
                 }}
-                className="px-2 py-1 rounded bg-[#1C2336] text-[11px] font-bold text-[#9AA4BF] hover:text-white cursor-pointer disabled:opacity-40"
+                className="pp-btn-secondary px-2 py-1 rounded text-[11px] font-bold cursor-pointer disabled:opacity-40"
               >
                 1/2
               </button>
@@ -421,10 +420,10 @@ export default function HiLoGamePage() {
                 onClick={() => {
                   playSfx("click");
                   setWager(
-                    String(Math.min(balanceMon, Number(wager) * 2).toFixed(1))
+                    String(Math.min(balanceMon, Number(wager) * 2).toFixed(1)),
                   );
                 }}
-                className="px-2 py-1 rounded bg-[#1C2336] text-[11px] font-bold text-[#9AA4BF] hover:text-white cursor-pointer disabled:opacity-40"
+                className="pp-btn-secondary px-2 py-1 rounded text-[11px] font-bold cursor-pointer disabled:opacity-40"
               >
                 2x
               </button>
@@ -433,88 +432,102 @@ export default function HiLoGamePage() {
 
           {phase === "playing" ? (
             <div className="space-y-2.5">
-              {/* Higher / Same Button */}
               <button
                 type="button"
                 disabled={isFlipping}
                 onClick={() => handleGuess("hi")}
-                className="w-full p-3 rounded-xl bg-[#00D4FF]/14 hover:bg-[#00D4FF]/22 border border-[#00D4FF]/50 transition-all flex items-center justify-between cursor-pointer disabled:opacity-50"
+                className="pp-tile-key w-full p-3 rounded-xl flex items-center justify-between cursor-pointer disabled:opacity-50"
               >
                 <div className="flex items-center gap-2 text-left">
-                  <div className="w-8 h-8 rounded-lg bg-[#00D4FF]/20 flex items-center justify-center text-[#00D4FF]">
+                  <div
+                    style={{
+                      backgroundColor: "var(--semantic-verified-bg)",
+                      color: "var(--semantic-verified)",
+                    }}
+                    className="w-8 h-8 rounded-lg flex items-center justify-center"
+                  >
                     <ArrowUp className="w-4 h-4" />
                   </div>
                   <div>
-                    <div className="text-xs font-extrabold text-white">
+                    <div className="text-xs font-extrabold text-[var(--text-primary)]">
                       {odds.hiLabel}
                     </div>
-                    <div className="font-mono-num text-[11px] text-[#00D4FF]">
+                    <div
+                      style={{ color: "var(--semantic-verified)" }}
+                      className="font-mono-num text-[11px]"
+                    >
                       {odds.hiProbPct.toFixed(1)}% Win Chance
                     </div>
                   </div>
                 </div>
                 <div className="text-right font-mono-num">
-                  <div className="text-sm font-extrabold text-white">
+                  <div className="text-sm font-extrabold text-[var(--text-primary)]">
                     {odds.hiMult.toFixed(2)}x
                   </div>
-                  <div className="text-[10px] text-[#9AA4BF]">
+                  <div className="text-[10px] text-[var(--text-secondary)]">
                     → {(streakMult * odds.hiMult).toFixed(2)}x
                   </div>
                 </div>
               </button>
 
-              {/* Lower / Same Button */}
               <button
                 type="button"
                 disabled={isFlipping}
                 onClick={() => handleGuess("lo")}
-                className="w-full p-3 rounded-xl bg-[#6E54FF]/16 hover:bg-[#6E54FF]/26 border border-[#8A73FF]/55 transition-all flex items-center justify-between cursor-pointer disabled:opacity-50"
+                className="pp-tile-key w-full p-3 rounded-xl flex items-center justify-between cursor-pointer disabled:opacity-50"
               >
                 <div className="flex items-center gap-2 text-left">
-                  <div className="w-8 h-8 rounded-lg bg-[#6E54FF]/25 flex items-center justify-center text-[#8A73FF]">
+                  <div
+                    style={{
+                      backgroundColor: "var(--semantic-gold-bg)",
+                      color: "var(--semantic-gold)",
+                    }}
+                    className="w-8 h-8 rounded-lg flex items-center justify-center"
+                  >
                     <ArrowDown className="w-4 h-4" />
                   </div>
                   <div>
-                    <div className="text-xs font-extrabold text-white">
+                    <div className="text-xs font-extrabold text-[var(--text-primary)]">
                       {odds.loLabel}
                     </div>
-                    <div className="font-mono-num text-[11px] text-[#8A73FF]">
+                    <div
+                      style={{ color: "var(--semantic-gold)" }}
+                      className="font-mono-num text-[11px]"
+                    >
                       {odds.loProbPct.toFixed(1)}% Win Chance
                     </div>
                   </div>
                 </div>
                 <div className="text-right font-mono-num">
-                  <div className="text-sm font-extrabold text-white">
+                  <div className="text-sm font-extrabold text-[var(--text-primary)]">
                     {odds.loMult.toFixed(2)}x
                   </div>
-                  <div className="text-[10px] text-[#9AA4BF]">
+                  <div className="text-[10px] text-[var(--text-secondary)]">
                     → {(streakMult * odds.loMult).toFixed(2)}x
                   </div>
                 </div>
               </button>
 
-              {/* Skip Card */}
               <button
                 type="button"
                 disabled={skipsRemaining <= 0 || isFlipping}
                 onClick={handleSkip}
-                className="w-full py-2.5 px-3 rounded-xl bg-[#1C2336] hover:bg-[#26304A] border border-white/[0.08] text-xs font-bold text-white flex items-center justify-between disabled:opacity-40 cursor-pointer transition-colors"
+                className="pp-btn-secondary w-full py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-between disabled:opacity-40 cursor-pointer"
               >
                 <span className="flex items-center gap-1.5">
-                  <FastForward className="w-3.5 h-3.5 text-[#9AA4BF]" />
+                  <FastForward className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
                   <span>Skip Card (Free)</span>
                 </span>
-                <span className="font-mono-num text-[11px] text-[#00D4FF]">
+                <span className="font-mono-num text-[11px] text-[var(--brand-accent)]">
                   {skipsRemaining} / {MAX_SKIPS} left
                 </span>
               </button>
 
-              {/* Cash Out */}
               <button
                 type="button"
                 disabled={correctCount === 0 || isFlipping}
                 onClick={handleCashout}
-                className="w-full py-3.5 rounded-xl bg-[#F5A623] hover:bg-[#FFB739] text-[#0B0D14] font-display font-extrabold text-sm shadow-[0_0_22px_rgba(245,166,35,0.38)] disabled:opacity-35 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                className="pp-btn-gold w-full py-3.5 rounded-xl font-display font-extrabold text-sm disabled:opacity-35 flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Coins className="w-4 h-4" />
                 <span>
@@ -526,22 +539,22 @@ export default function HiLoGamePage() {
             </div>
           ) : (
             <div className="space-y-2.5">
-              <div className="p-3 rounded-xl bg-[#0B0D14] border border-white/[0.06] space-y-1 text-xs text-[#9AA4BF]">
+              <div className="pp-well p-3 rounded-xl space-y-1 text-xs text-[var(--text-secondary)]">
                 <div className="flex justify-between">
                   <span>Free Card Skips</span>
-                  <span className="font-mono-num text-white font-bold">
+                  <span className="font-mono-num text-[var(--text-primary)] font-bold">
                     Up to {MAX_SKIPS} / Round
                   </span>
                 </div>
                 <div className="flex justify-between">
                   <span>Rank Order</span>
-                  <span className="font-mono-num text-[#00D4FF] font-bold">
+                  <span className="font-mono-num text-[var(--brand-accent)] font-bold">
                     A (1) → K (13)
                   </span>
                 </div>
                 <div className="flex justify-between">
                   <span>House Edge</span>
-                  <span className="font-mono-num text-white font-bold">
+                  <span className="font-mono-num text-[var(--text-primary)] font-bold">
                     1.00% (99% RTP)
                   </span>
                 </div>
@@ -555,9 +568,10 @@ export default function HiLoGamePage() {
                   parsedWager <= 0 ||
                   parsedWager > balanceMon
                 }
-                className="w-full py-3.5 rounded-xl bg-[#6E54FF] hover:bg-[#826BFF] text-white font-display font-extrabold text-base shadow-[0_0_24px_rgba(110,84,255,0.42)] disabled:opacity-40 transition-all cursor-pointer"
+                className="pp-btn-primary w-full py-3.5 rounded-xl font-display font-extrabold text-base disabled:opacity-40 cursor-pointer"
               >
-                Deal Opening Card ({Number.isFinite(parsedWager) ? parsedWager : 0} MON)
+                Deal Opening Card (
+                {Number.isFinite(parsedWager) ? parsedWager : 0} MON)
               </button>
             </div>
           )}
@@ -566,71 +580,90 @@ export default function HiLoGamePage() {
             <button
               type="button"
               onClick={() => inspectReceipt(lastReceipt)}
-              className="w-full p-2.5 rounded-xl bg-[#12B76A]/15 hover:bg-[#12B76A]/25 border border-[#12B76A]/35 text-[#12B76A] text-xs font-bold flex items-center justify-between cursor-pointer transition-colors"
+              className="pp-receipt w-full p-2.5 rounded-xl text-xs font-bold flex items-center justify-between cursor-pointer"
             >
-              <span className="flex items-center gap-1.5">
+              <span
+                style={{ color: "var(--receipt-verified)" }}
+                className="flex items-center gap-1.5"
+              >
                 <ShieldCheck className="w-4 h-4" />
                 ZK Proof {lastReceipt.id}
               </span>
-              <span className="font-mono-num">Verify in WASM →</span>
+              <span className="font-mono-num text-[var(--receipt-fg)]">
+                Verify in WASM →
+              </span>
             </button>
           ) : null}
         </div>
 
-        {/* Right Table Arena */}
-        <div className="lg:col-span-8 rounded-2xl bg-[radial-gradient(ellipse_at_top,_#1C243D_0%,_#121622_62%,_#0B0D14_100%)] border border-white/[0.08] p-5 sm:p-6 flex flex-col justify-between min-h-[430px] gap-6">
-          {/* Top KPI Ribbon */}
-          <div className="grid grid-cols-3 gap-2.5">
-            <div className="rounded-xl bg-[#0B0D14]/75 border border-white/[0.07] px-3 py-2.5">
-              <div className="text-[10px] uppercase text-[#636D8A] font-bold">
+        {/* Right Felt Table Arena (On top on mobile) */}
+        <div className="order-1 lg:order-2 lg:col-span-8 pp-felt-stage relative rounded-3xl p-4 sm:p-6 flex flex-col justify-between min-h-[340px] sm:min-h-[430px] gap-4 sm:gap-6 overflow-hidden">
+          <BrandLogo
+            variant="emboss"
+            size={150}
+            className="text-[#F3F0E7] opacity-[0.04] absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none"
+          />
+
+          <div className="grid grid-cols-3 gap-2.5 relative z-10">
+            <div className="pp-well rounded-xl px-3 py-2.5">
+              <div className="text-[10px] uppercase text-[var(--text-muted)] font-bold">
                 Compounding Streak
               </div>
-              <div className="font-mono-num font-extrabold text-base text-[#00D4FF]">
+              <div className="font-mono-num font-extrabold text-base text-[var(--brand-accent)]">
                 {streakMult.toFixed(2)}x
               </div>
             </div>
-            <div className="rounded-xl bg-[#0B0D14]/75 border border-white/[0.07] px-3 py-2.5">
-              <div className="text-[10px] uppercase text-[#636D8A] font-bold">
+            <div className="pp-well rounded-xl px-3 py-2.5">
+              <div className="text-[10px] uppercase text-[var(--text-muted)] font-bold">
                 Current Payout
               </div>
-              <div className="font-mono-num font-extrabold text-base text-[#F5A623]">
+              <div
+                style={{ color: "var(--semantic-gold)" }}
+                className="font-mono-num font-extrabold text-base"
+              >
                 {phase === "playing"
                   ? `${potentialCashout.toFixed(2)} MON`
                   : "0.00 MON"}
               </div>
             </div>
-            <div className="rounded-xl bg-[#0B0D14]/75 border border-white/[0.07] px-3 py-2.5">
-              <div className="text-[10px] uppercase text-[#636D8A] font-bold">
+            <div className="pp-well rounded-xl px-3 py-2.5">
+              <div className="text-[10px] uppercase text-[var(--text-muted)] font-bold">
                 Cards Cleared
               </div>
-              <div className="font-mono-num font-extrabold text-base text-white">
+              <div className="font-mono-num font-extrabold text-base text-[var(--text-primary)]">
                 {correctCount}{" "}
-                <span className="text-xs text-[#636D8A]">
+                <span className="text-xs text-[var(--text-muted)]">
                   · {skipsRemaining} skips
                 </span>
               </div>
             </div>
           </div>
 
-          {/* Center Card Pedestal with Side Odds Wings */}
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-6 py-2">
-            {/* Low Anchor */}
-            <div className="hidden sm:flex flex-col items-center gap-1.5 w-28 text-center opacity-85">
-              <div className="px-2.5 py-1 rounded-lg bg-[#6E54FF]/15 border border-[#8A73FF]/35 text-[10px] font-bold text-[#8A73FF]">
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-6 py-2 relative z-10">
+            <div className="hidden sm:flex flex-col items-center gap-1.5 w-28 text-center opacity-90">
+              <div
+                style={{
+                  backgroundColor: "var(--semantic-gold-bg)",
+                  borderColor: "var(--semantic-gold-border)",
+                  color: "var(--semantic-gold)",
+                }}
+                className="px-2.5 py-1 rounded-lg border text-[10px] font-bold"
+              >
                 LOWEST · A (1)
               </div>
-              <div className="font-mono-num text-xs font-bold text-white">
+              <div className="font-mono-num text-xs font-bold text-[#F3F0E7]">
                 {odds.loLabel}
               </div>
-              <div className="font-mono-num text-sm font-extrabold text-[#8A73FF]">
+              <div
+                style={{ color: "var(--semantic-gold-bright)" }}
+                className="font-mono-num text-sm font-extrabold"
+              >
                 {odds.loProbPct.toFixed(1)}% · {odds.loMult.toFixed(2)}x
               </div>
             </div>
 
-            {/* 3D Flipping Center PlayingCard */}
             <div className="flex flex-col items-center gap-3">
               <div className="relative">
-                {/* Stacked Deck Shadow Effect */}
                 <div className="absolute -left-2 -top-1.5 opacity-35 rotate-[-5deg] pointer-events-none">
                   <PlayingCard faceDown size="lg" />
                 </div>
@@ -638,7 +671,6 @@ export default function HiLoGamePage() {
                   <PlayingCard faceDown size="lg" />
                 </div>
 
-                {/* Main 3D Flipping Card */}
                 <div className="hilo-card-stage relative z-10">
                   <div
                     className={`hilo-card-inner ${
@@ -651,10 +683,10 @@ export default function HiLoGamePage() {
                         size="lg"
                         className={`scale-110 ${
                           statusBanner.kind === "loss"
-                            ? "ring-2 ring-[#FF4D6D] shadow-[0_0_24px_rgba(255,77,109,0.5)]"
+                            ? "ring-2 ring-[#D94841]"
                             : statusBanner.kind === "win"
-                              ? "ring-2 ring-[#00D4FF] shadow-[0_0_24px_rgba(0,212,255,0.45)]"
-                              : "shadow-[0_14px_32px_rgba(0,0,0,0.65)]"
+                              ? "ring-2 ring-[#18A66A]"
+                              : ""
                         }`}
                       />
                     </div>
@@ -665,37 +697,78 @@ export default function HiLoGamePage() {
                 </div>
               </div>
 
-              <div className="mt-2 px-3.5 py-1 rounded-full bg-[#0B0D14]/85 border border-white/10 text-[11px] font-mono-num text-[#9AA4BF]">
+              <div className="pp-well mt-2 px-3.5 py-1 rounded-full text-[11px] font-mono-num text-[var(--text-secondary)]">
                 Current Value:{" "}
-                <b className="text-white">
+                <b className="text-[var(--text-primary)]">
                   {currentCard} (Rank {rankValue(currentCard)} / 13)
                 </b>
               </div>
+
+              {/* Mobile Compact Odds Summary Strip (<640px) */}
+              <div className="sm:hidden grid grid-cols-2 gap-2 w-full pt-1 text-[11px] font-mono-num">
+                <div className="pp-well px-2.5 py-1.5 rounded-lg text-center">
+                  <span style={{ color: "var(--semantic-gold)" }} className="font-bold">
+                    ↓ {odds.loMult.toFixed(2)}x
+                  </span>{" "}
+                  <span className="text-[var(--text-secondary)]">
+                    ({odds.loProbPct.toFixed(0)}%)
+                  </span>
+                </div>
+                <div className="pp-well px-2.5 py-1.5 rounded-lg text-center">
+                  <span style={{ color: "var(--semantic-verified)" }} className="font-bold">
+                    ↑ {odds.hiMult.toFixed(2)}x
+                  </span>{" "}
+                  <span className="text-[var(--text-secondary)]">
+                    ({odds.hiProbPct.toFixed(0)}%)
+                  </span>
+                </div>
+              </div>
             </div>
 
-            {/* High Anchor */}
-            <div className="hidden sm:flex flex-col items-center gap-1.5 w-28 text-center opacity-85">
-              <div className="px-2.5 py-1 rounded-lg bg-[#00D4FF]/15 border border-[#00D4FF]/35 text-[10px] font-bold text-[#00D4FF]">
+            <div className="hidden sm:flex flex-col items-center gap-1.5 w-28 text-center opacity-90">
+              <div
+                style={{
+                  backgroundColor: "var(--semantic-verified-bg)",
+                  borderColor: "var(--semantic-verified-border)",
+                  color: "var(--semantic-verified)",
+                }}
+                className="px-2.5 py-1 rounded-lg border text-[10px] font-bold"
+              >
                 HIGHEST · K (13)
               </div>
-              <div className="font-mono-num text-xs font-bold text-white">
+              <div className="font-mono-num text-xs font-bold text-[#F3F0E7]">
                 {odds.hiLabel}
               </div>
-              <div className="font-mono-num text-sm font-extrabold text-[#00D4FF]">
+              <div
+                style={{ color: "var(--semantic-verified)" }}
+                className="font-mono-num text-sm font-extrabold"
+              >
                 {odds.hiProbPct.toFixed(1)}% · {odds.hiMult.toFixed(2)}x
               </div>
             </div>
           </div>
 
-          {/* Status Banner */}
-          <div className="flex justify-center">
+          <div className="flex justify-center relative z-10">
             <div
-              className={`px-4 py-1.5 rounded-full border text-xs font-bold flex items-center gap-1.5 ${
+              style={
                 statusBanner.kind === "win"
-                  ? "bg-[#00D4FF]/14 border-[#00D4FF]/45 text-[#00D4FF]"
+                  ? {
+                      backgroundColor: "var(--semantic-verified-bg)",
+                      borderColor: "var(--semantic-verified-border)",
+                      color: "var(--semantic-verified)",
+                    }
                   : statusBanner.kind === "loss"
-                    ? "bg-[#FF4D6D]/15 border-[#FF4D6D]/45 text-[#FF4D6D]"
-                    : "bg-[#0B0D14]/85 border-white/15 text-white"
+                    ? {
+                        backgroundColor: "rgba(217,72,65,0.16)",
+                        borderColor: "rgba(217,72,65,0.45)",
+                        color: "var(--semantic-danger)",
+                      }
+                    : undefined
+              }
+              className={`px-4 py-1.5 rounded-full border text-xs font-bold flex items-center gap-1.5 ${
+                statusBanner.kind === "neutral"
+                  ? "pp-well text-[var(--text-primary)]"
+                  : ""
               }`}
             >
               <Sparkles className="w-3.5 h-3.5 shrink-0" />
@@ -703,9 +776,8 @@ export default function HiLoGamePage() {
             </div>
           </div>
 
-          {/* Bottom History Ribbon of Mini PlayingCard size="xs" */}
-          <div className="rounded-xl bg-[#0B0D14]/80 border border-white/[0.07] p-3">
-            <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#636D8A] mb-2">
+          <div className="pp-well rounded-xl p-3 relative z-10">
+            <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-2">
               <span>Revealed Shoe Chain</span>
               <span className="font-mono-num">
                 {ribbon.length} Card{ribbon.length === 1 ? "" : "s"} Drawn
@@ -722,23 +794,32 @@ export default function HiLoGamePage() {
                     size="xs"
                     className={
                       entry.tag === "MISS"
-                        ? "ring-2 ring-[#FF4D6D]"
+                        ? "ring-2 ring-[#D94841]"
                         : entry.tag === "WIN"
-                          ? "ring-1 ring-[#00D4FF]/70"
+                          ? "ring-1 ring-[#18A66A]"
                           : entry.tag === "SKIP"
                             ? "opacity-60"
                             : ""
                     }
                   />
                   <span
+                    style={
+                      entry.tag === "WIN"
+                        ? {
+                            backgroundColor: "var(--semantic-verified-bg)",
+                            color: "var(--semantic-verified)",
+                          }
+                        : entry.tag === "MISS"
+                          ? {
+                              backgroundColor: "rgba(217,72,65,0.2)",
+                              color: "var(--semantic-danger)",
+                            }
+                          : undefined
+                    }
                     className={`px-1.5 py-0.5 rounded font-mono-num text-[9px] font-bold ${
-                      entry.tag === "START"
-                        ? "bg-white/10 text-[#9AA4BF]"
-                        : entry.tag === "SKIP"
-                          ? "bg-[#1C2336] text-[#9AA4BF]"
-                          : entry.tag === "WIN"
-                            ? "bg-[#00D4FF]/15 text-[#00D4FF]"
-                            : "bg-[#FF4D6D]/20 text-[#FF4D6D]"
+                      entry.tag === "START" || entry.tag === "SKIP"
+                        ? "bg-white/10 text-[var(--text-secondary)]"
+                        : ""
                     }`}
                   >
                     {entry.tag === "START"

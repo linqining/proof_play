@@ -47,7 +47,6 @@ export default function DiceGamePage() {
   ]);
   const [lastReceipt, setLastReceipt] = useState<ProofReceipt | null>(null);
 
-  // Auto-roll state
   const [autoBets, setAutoBets] = useState<string>("10");
   const [stopProfit, setStopProfit] = useState<string>("50");
   const [stopLoss, setStopLoss] = useState<string>("50");
@@ -134,7 +133,10 @@ export default function DiceGamePage() {
 
   const startAutoRoll = async () => {
     const bet = Number(wager);
-    const total = Math.max(1, Math.min(200, Math.floor(Number(autoBets) || 10)));
+    const total = Math.max(
+      1,
+      Math.min(200, Math.floor(Number(autoBets) || 10)),
+    );
     const profitCap = Number(stopProfit) || 0;
     const lossCap = Number(stopLoss) || 0;
     if (!Number.isFinite(bet) || bet <= 0 || bet > balanceRef.current) return;
@@ -184,7 +186,6 @@ export default function DiceGamePage() {
     };
   }, []);
 
-  // Spacebar rapid roll in Manual mode
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (mode !== "manual" || autoRunning) return;
@@ -207,29 +208,44 @@ export default function DiceGamePage() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [mode, autoRunning, executeRoll]);
 
-  const pillLeftPct = lastRoll !== null ? Math.min(96, Math.max(4, lastRoll)) : 50;
+  const pillLeftPct =
+    lastRoll !== null ? Math.min(96, Math.max(4, lastRoll)) : 50;
 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div className="flex items-center gap-2">
-          <Dice5 className="w-5 h-5 text-[#14B8A6]" />
-          <h1 className="font-display font-extrabold text-xl text-white">
+          <Dice5 className="w-5 h-5 text-[var(--brand-accent)]" />
+          <h1 className="font-display font-extrabold text-xl text-[var(--text-primary)]">
             Precision ZK Dice
           </h1>
-          <span className="px-2 py-0.5 rounded bg-[#12B76A]/15 border border-[#12B76A]/35 text-[#12B76A] text-[10px] font-bold">
+          <span
+            style={{
+              backgroundColor: "var(--semantic-verified-bg)",
+              borderColor: "var(--semantic-verified-border)",
+              color: "var(--semantic-verified)",
+            }}
+            className="px-2 py-0.5 rounded border text-[10px] font-bold"
+          >
             99.0% RTP · Zero Seed-Leak ZK
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full">
           {rollHistory.map((item, i) => (
             <span
               key={i}
-              className={`px-2.5 py-1 rounded-lg font-mono-num text-xs font-bold border ${
+              style={
                 item.won
-                  ? "bg-[#14B8A6]/15 text-[#14B8A6] border-[#14B8A6]/35"
-                  : "bg-[#161B2A] text-[#636D8A] border-white/[0.06]"
+                  ? {
+                      backgroundColor: "var(--semantic-verified-bg)",
+                      borderColor: "var(--semantic-verified-border)",
+                      color: "var(--semantic-verified)",
+                    }
+                  : undefined
+              }
+              className={`px-2.5 py-1 rounded-lg font-mono-num text-xs font-bold border ${
+                item.won ? "" : "pp-panel text-[var(--text-muted)]"
               }`}
             >
               {item.value.toFixed(2)}
@@ -240,9 +256,8 @@ export default function DiceGamePage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Left Bet Controls */}
-        <div className="lg:col-span-4 rounded-2xl bg-[#161B2A] border border-white/[0.08] p-4 space-y-4">
-          {/* Manual / Auto Tab Switch */}
-          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#0B0D14] border border-white/[0.06]">
+        <div className="order-2 lg:order-1 lg:col-span-4 pp-panel rounded-2xl p-4 space-y-4">
+          <div className="pp-well grid grid-cols-2 gap-1 p-1 rounded-xl">
             {(["manual", "auto"] as const).map((m) => (
               <button
                 key={m}
@@ -252,10 +267,10 @@ export default function DiceGamePage() {
                   playSfx("click");
                   setMode(m);
                 }}
-                className={`py-2 rounded-lg text-xs font-bold uppercase transition-colors cursor-pointer ${
+                className={`py-2 rounded-lg text-xs font-bold uppercase cursor-pointer ${
                   mode === m
-                    ? "bg-[#6E54FF] text-white shadow-[0_0_12px_rgba(110,84,255,0.35)]"
-                    : "text-[#9AA4BF] hover:text-white"
+                    ? "pp-btn-primary"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 {m}
@@ -264,13 +279,16 @@ export default function DiceGamePage() {
           </div>
 
           <div>
-            <div className="flex justify-between text-xs text-[#9AA4BF] mb-1.5">
+            <div className="flex justify-between text-xs text-[var(--text-secondary)] mb-1.5">
               <span>Wager (MON)</span>
-              <span className="font-mono-num text-[#F5A623]">
+              <span
+                style={{ color: "var(--semantic-gold)" }}
+                className="font-mono-num font-semibold"
+              >
                 {balanceMon.toFixed(2)} MON
               </span>
             </div>
-            <div className="flex items-center gap-1.5 bg-[#0B0D14] border border-white/10 rounded-xl px-3 py-2">
+            <div className="pp-well flex items-center gap-1.5 rounded-xl px-3 py-2">
               <input
                 type="number"
                 min="0.5"
@@ -278,7 +296,7 @@ export default function DiceGamePage() {
                 disabled={autoRunning}
                 value={wager}
                 onChange={(e) => setWager(e.target.value)}
-                className="w-full bg-transparent font-mono-num font-bold text-sm text-white focus:outline-none"
+                className="w-full bg-transparent font-mono-num font-bold text-sm text-[var(--text-primary)] focus:outline-none"
               />
               <button
                 type="button"
@@ -286,7 +304,7 @@ export default function DiceGamePage() {
                 onClick={() =>
                   setWager(String(Math.max(1, Number(wager) / 2).toFixed(1)))
                 }
-                className="px-2 py-1 rounded bg-[#1C2336] text-[11px] font-bold text-[#9AA4BF] hover:text-white cursor-pointer"
+                className="pp-btn-secondary px-2 py-1 rounded text-[11px] font-bold cursor-pointer"
               >
                 1/2
               </button>
@@ -298,7 +316,7 @@ export default function DiceGamePage() {
                     String(Math.min(balanceMon, Number(wager) * 2).toFixed(1)),
                   )
                 }
-                className="px-2 py-1 rounded bg-[#1C2336] text-[11px] font-bold text-[#9AA4BF] hover:text-white cursor-pointer"
+                className="pp-btn-secondary px-2 py-1 rounded text-[11px] font-bold cursor-pointer"
               >
                 2x
               </button>
@@ -306,9 +324,9 @@ export default function DiceGamePage() {
           </div>
 
           {mode === "auto" ? (
-            <div className="space-y-2.5 p-3 rounded-xl bg-[#0B0D14] border border-white/[0.06]">
+            <div className="pp-well space-y-2.5 p-3 rounded-xl">
               <div>
-                <label className="block text-[11px] text-[#9AA4BF] mb-1">
+                <label className="block text-[11px] text-[var(--text-secondary)] mb-1">
                   Number of Bets (max 200)
                 </label>
                 <input
@@ -318,12 +336,15 @@ export default function DiceGamePage() {
                   disabled={autoRunning}
                   value={autoBets}
                   onChange={(e) => setAutoBets(e.target.value)}
-                  className="w-full bg-[#161B2A] border border-white/10 rounded-lg px-2.5 py-1.5 font-mono-num text-xs font-bold text-white focus:outline-none"
+                  className="pp-panel w-full rounded-lg px-2.5 py-1.5 font-mono-num text-xs font-bold text-[var(--text-primary)] focus:outline-none"
                 />
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[11px] text-[#14B8A6] mb-1">
+                  <label
+                    style={{ color: "var(--semantic-long)" }}
+                    className="block text-[11px] mb-1"
+                  >
                     Stop on Profit (MON)
                   </label>
                   <input
@@ -332,11 +353,14 @@ export default function DiceGamePage() {
                     disabled={autoRunning}
                     value={stopProfit}
                     onChange={(e) => setStopProfit(e.target.value)}
-                    className="w-full bg-[#161B2A] border border-white/10 rounded-lg px-2.5 py-1.5 font-mono-num text-xs font-bold text-white focus:outline-none"
+                    className="pp-panel w-full rounded-lg px-2.5 py-1.5 font-mono-num text-xs font-bold text-[var(--text-primary)] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] text-[#FF4D6D] mb-1">
+                  <label
+                    style={{ color: "var(--semantic-danger)" }}
+                    className="block text-[11px] mb-1"
+                  >
                     Stop on Loss (MON)
                   </label>
                   <input
@@ -345,21 +369,23 @@ export default function DiceGamePage() {
                     disabled={autoRunning}
                     value={stopLoss}
                     onChange={(e) => setStopLoss(e.target.value)}
-                    className="w-full bg-[#161B2A] border border-white/10 rounded-lg px-2.5 py-1.5 font-mono-num text-xs font-bold text-white focus:outline-none"
+                    className="pp-panel w-full rounded-lg px-2.5 py-1.5 font-mono-num text-xs font-bold text-[var(--text-primary)] focus:outline-none"
                   />
                 </div>
               </div>
               {autoProgress.total > 0 ? (
-                <div className="pt-1.5 border-t border-white/[0.06] flex items-center justify-between text-[11px] font-mono-num">
-                  <span className="text-[#9AA4BF]">
+                <div className="pt-1.5 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px] font-mono-num">
+                  <span className="text-[var(--text-secondary)]">
                     Bets: {autoProgress.done}/{autoProgress.total}
                   </span>
                   <span
-                    className={
-                      autoProgress.netMon >= 0
-                        ? "text-[#14B8A6] font-bold"
-                        : "text-[#FF4D6D] font-bold"
-                    }
+                    style={{
+                      color:
+                        autoProgress.netMon >= 0
+                          ? "var(--semantic-long)"
+                          : "var(--semantic-danger)",
+                    }}
+                    className="font-bold"
                   >
                     {autoProgress.netMon >= 0 ? "+" : ""}
                     {autoProgress.netMon.toFixed(2)} MON
@@ -367,15 +393,20 @@ export default function DiceGamePage() {
                 </div>
               ) : null}
               {autoProgress.reason ? (
-                <div className="text-[10px] text-[#00D4FF] font-medium">
+                <div className="text-[10px] text-[var(--brand-accent)] font-medium">
                   {autoProgress.reason}
                 </div>
               ) : null}
             </div>
           ) : (
-            <div className="p-3 rounded-xl bg-[#0B0D14] border border-white/[0.06] space-y-1">
-              <div className="text-xs text-[#9AA4BF]">Profit on Win</div>
-              <div className="font-mono-num font-bold text-base text-[#F5A623]">
+            <div className="pp-well p-3 rounded-xl space-y-1">
+              <div className="text-xs text-[var(--text-secondary)]">
+                Profit on Win
+              </div>
+              <div
+                style={{ color: "var(--semantic-gold)" }}
+                className="font-mono-num font-bold text-base"
+              >
                 +{Math.max(0, Number(wager) * (multiplier - 1)).toFixed(3)} MON
               </div>
             </div>
@@ -386,11 +417,11 @@ export default function DiceGamePage() {
               type="button"
               disabled={rolling}
               onClick={executeRoll}
-              className="w-full py-3.5 rounded-xl bg-[#6E54FF] hover:bg-[#826BFF] active:scale-[0.99] text-white font-display font-extrabold text-base shadow-[0_0_24px_rgba(110,84,255,0.4)] flex items-center justify-center gap-2 transition-all cursor-pointer"
+              className="pp-btn-primary w-full py-3.5 rounded-xl font-display font-extrabold text-base flex items-center justify-center gap-2 cursor-pointer"
             >
               <Zap className="w-4 h-4" />
               <span>Roll Provable Dice</span>
-              <kbd className="px-1.5 py-0.5 rounded bg-white/15 text-[10px] font-mono-num">
+              <kbd className="px-1.5 py-0.5 rounded bg-black/15 text-[10px] font-mono-num">
                 Space
               </kbd>
             </button>
@@ -398,16 +429,22 @@ export default function DiceGamePage() {
             <button
               type="button"
               onClick={stopAutoRoll}
-              className="w-full py-3.5 rounded-xl bg-[#FF4D6D] hover:bg-[#FF637F] text-white font-display font-extrabold text-base flex items-center justify-center gap-2 cursor-pointer"
+              style={{
+                backgroundColor: "var(--semantic-danger)",
+                color: "#FFFFFF",
+              }}
+              className="w-full py-3.5 rounded-xl font-display font-extrabold text-base flex items-center justify-center gap-2 cursor-pointer"
             >
               <Square className="w-4 h-4 fill-current" />
-              <span>Stop Auto-Roll ({autoProgress.done}/{autoProgress.total})</span>
+              <span>
+                Stop Auto-Roll ({autoProgress.done}/{autoProgress.total})
+              </span>
             </button>
           ) : (
             <button
               type="button"
               onClick={startAutoRoll}
-              className="w-full py-3.5 rounded-xl bg-[#6E54FF] hover:bg-[#826BFF] text-white font-display font-extrabold text-base shadow-[0_0_24px_rgba(110,84,255,0.4)] flex items-center justify-center gap-2 cursor-pointer"
+              className="pp-btn-primary w-full py-3.5 rounded-xl font-display font-extrabold text-base flex items-center justify-center gap-2 cursor-pointer"
             >
               <Play className="w-4 h-4 fill-current" />
               <span>Start Auto-Roll</span>
@@ -418,76 +455,88 @@ export default function DiceGamePage() {
             <button
               type="button"
               onClick={() => inspectReceipt(lastReceipt)}
-              className="w-full p-2.5 rounded-xl bg-[#12B76A]/15 hover:bg-[#12B76A]/25 border border-[#12B76A]/35 text-[#12B76A] text-xs font-bold flex items-center justify-between cursor-pointer"
+              className="pp-receipt w-full p-2.5 rounded-xl text-xs font-bold flex items-center justify-between cursor-pointer"
             >
-              <span className="flex items-center gap-1.5">
+              <span
+                style={{ color: "var(--receipt-verified)" }}
+                className="flex items-center gap-1.5"
+              >
                 <ShieldCheck className="w-4 h-4" />
                 ZK Proof {lastReceipt.id}
               </span>
-              <span className="font-mono-num">Verify in WASM →</span>
+              <span className="font-mono-num text-[var(--receipt-fg)]">
+                Verify in WASM →
+              </span>
             </button>
           ) : null}
         </div>
 
-        {/* Right Interactive Slider Track */}
+        {/* Right Interactive Machined Slider Track */}
         <div
-          className={`lg:col-span-8 rounded-2xl bg-[#121622] border p-6 flex flex-col justify-between space-y-8 transition-all duration-300 ${
+          style={
             flashKey > 0
-              ? lastWon
-                ? "border-[#14B8A6]/55 shadow-[inset_0_0_48px_rgba(20,184,166,0.12)]"
-                : "border-[#FF4D6D]/50 shadow-[inset_0_0_48px_rgba(255,77,109,0.12)]"
-              : "border-white/[0.08]"
-          }`}
+              ? {
+                  borderColor: lastWon
+                    ? "var(--semantic-verified-border)"
+                    : "rgba(217,72,65,0.5)",
+                }
+              : undefined
+          }
+          className="order-1 lg:order-2 lg:col-span-8 pp-panel pp-ledger-grid rounded-2xl p-4 sm:p-6 flex flex-col justify-between space-y-5 sm:space-y-8 transition-all duration-300"
         >
           <div className="text-center pt-3 relative">
-            <div className="text-xs font-mono-num uppercase tracking-widest text-[#636D8A]">
+            <div className="text-xs font-mono-num uppercase tracking-widest text-[var(--text-muted)]">
               HMAC-SHA256 Roll Result
             </div>
             <div
               key={flashKey}
-              className={`font-display font-extrabold text-6xl font-mono-num mt-1 transition-colors ${
-                lastWon
-                  ? "text-[#14B8A6] drop-shadow-[0_0_22px_rgba(20,184,166,0.45)]"
-                  : "text-[#FF4D6D] drop-shadow-[0_0_22px_rgba(255,77,109,0.45)]"
-              }`}
+              style={{
+                color: lastWon
+                  ? "var(--semantic-long)"
+                  : "var(--semantic-danger)",
+              }}
+              className="font-display font-extrabold text-5xl sm:text-6xl font-mono-num mt-1 transition-colors"
             >
               {lastRoll !== null ? lastRoll.toFixed(2) : "—"}
             </div>
           </div>
 
-          {/* Neon Slider Bar with Animated Floating Result Pill */}
           <div className="space-y-3 px-2 pt-8">
             <div className="relative">
-              {/* Sliding Result Indicator Pill */}
               {lastRoll !== null ? (
                 <div
                   className="absolute -top-11 -translate-x-1/2 transition-all duration-300 ease-out pointer-events-none z-10"
                   style={{ left: `${pillLeftPct}%` }}
                 >
                   <div
-                    className={`px-2.5 py-1 rounded-lg font-mono-num text-xs font-extrabold shadow-lg border whitespace-nowrap ${
-                      lastWon
-                        ? "bg-[#14B8A6] text-[#041512] border-white/40 shadow-[0_0_16px_rgba(20,184,166,0.6)]"
-                        : "bg-[#FF4D6D] text-white border-white/30 shadow-[0_0_16px_rgba(255,77,109,0.6)]"
-                    }`}
+                    style={{
+                      backgroundColor: lastWon
+                        ? "var(--semantic-long)"
+                        : "var(--semantic-danger)",
+                      color: lastWon ? "#06150E" : "#FFFFFF",
+                    }}
+                    className="px-2.5 py-1 rounded-lg font-mono-num text-xs font-extrabold shadow-lg border border-white/25 whitespace-nowrap"
                   >
                     {lastRoll.toFixed(2)}
                   </div>
                   <div
-                    className={`w-2 h-2 rotate-45 mx-auto -mt-1 ${
-                      lastWon ? "bg-[#14B8A6]" : "bg-[#FF4D6D]"
-                    }`}
+                    style={{
+                      backgroundColor: lastWon
+                        ? "var(--semantic-long)"
+                        : "var(--semantic-danger)",
+                    }}
+                    className="w-2 h-2 rotate-45 mx-auto -mt-1"
                   />
                 </div>
               ) : null}
 
-              <div className="relative h-5 rounded-full bg-[#0B0D14] border border-white/10 overflow-hidden">
+              <div className="pp-well relative h-5 rounded-full overflow-hidden">
                 <div
                   className="absolute inset-y-0 left-0 transition-all duration-150"
                   style={{
                     width: `${target}%`,
                     backgroundColor:
-                      condition === "under" ? "#14B8A6" : "#FF4D6D",
+                      condition === "under" ? "#18A66A" : "#D94841",
                   }}
                 />
                 <div
@@ -495,12 +544,12 @@ export default function DiceGamePage() {
                   style={{
                     width: `${100 - target}%`,
                     backgroundColor:
-                      condition === "over" ? "#14B8A6" : "#FF4D6D",
+                      condition === "over" ? "#18A66A" : "#D94841",
                   }}
                 />
                 {lastRoll !== null ? (
                   <div
-                    className="absolute top-0 bottom-0 w-1.5 bg-white shadow-[0_0_12px_#fff] transition-all duration-300 ease-out"
+                    className="absolute top-0 bottom-0 w-1.5 bg-[#F3F0E7] shadow-md transition-all duration-300 ease-out"
                     style={{ left: `calc(${lastRoll}% - 3px)` }}
                   />
                 ) : null}
@@ -520,7 +569,7 @@ export default function DiceGamePage() {
               }}
               className="w-full cursor-pointer"
             />
-            <div className="flex justify-between text-[11px] font-mono-num text-[#636D8A]">
+            <div className="flex justify-between text-[11px] font-mono-num text-[var(--text-muted)]">
               <span>0</span>
               <span>25</span>
               <span>50</span>
@@ -529,11 +578,12 @@ export default function DiceGamePage() {
             </div>
           </div>
 
-          {/* Bottom Stats Trio */}
-          <div className="grid grid-cols-3 gap-3">
-            <div className="p-3 rounded-xl bg-[#0B0D14] border border-white/[0.07]">
-              <div className="text-[11px] text-[#9AA4BF]">Multiplier</div>
-              <div className="font-mono-num font-bold text-base text-[#00D4FF] mt-0.5">
+          <div className="grid grid-cols-3 gap-2 sm:gap-3">
+            <div className="pp-well p-2.5 sm:p-3 rounded-xl">
+              <div className="text-[10px] sm:text-[11px] text-[var(--text-secondary)]">
+                Multiplier
+              </div>
+              <div className="font-mono-num font-bold text-xs sm:text-base text-[var(--text-primary)] mt-0.5 truncate">
                 {multiplier.toFixed(4)}x
               </div>
             </div>
@@ -544,19 +594,21 @@ export default function DiceGamePage() {
                 playSfx("click");
                 setCondition((c) => (c === "over" ? "under" : "over"));
               }}
-              className="p-3 rounded-xl bg-[#0B0D14] hover:bg-[#1A2032] border border-white/10 text-left transition-colors cursor-pointer"
+              className="pp-well hover:border-[var(--border-strong)] p-2.5 sm:p-3 rounded-xl text-left transition-colors cursor-pointer"
             >
-              <div className="text-[11px] text-[#9AA4BF] flex items-center justify-between">
+              <div className="text-[10px] sm:text-[11px] text-[var(--text-secondary)] flex items-center justify-between">
                 <span>Roll {condition === "over" ? "Over" : "Under"}</span>
-                <ArrowLeftRight className="w-3.5 h-3.5 text-[#8A73FF]" />
+                <ArrowLeftRight className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[var(--brand-accent)] shrink-0" />
               </div>
-              <div className="font-mono-num font-bold text-base text-white mt-0.5">
+              <div className="font-mono-num font-bold text-xs sm:text-base text-[var(--text-primary)] mt-0.5">
                 {target.toFixed(2)}
               </div>
             </button>
-            <div className="p-3 rounded-xl bg-[#0B0D14] border border-white/[0.07]">
-              <div className="text-[11px] text-[#9AA4BF]">Win Chance</div>
-              <div className="font-mono-num font-bold text-base text-white mt-0.5">
+            <div className="pp-well p-2.5 sm:p-3 rounded-xl">
+              <div className="text-[10px] sm:text-[11px] text-[var(--text-secondary)]">
+                Win Chance
+              </div>
+              <div className="font-mono-num font-bold text-xs sm:text-base text-[var(--text-primary)] mt-0.5">
                 {winChance.toFixed(2)}%
               </div>
             </div>

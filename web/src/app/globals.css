@@ -50,42 +50,157 @@
   src: url("/fonts/RobotoMono-500.woff2") format("woff2");
 }
 
-:root {
-  --bg-obsidian: #0b0d14;
-  --bg-surface: #121622;
-  --bg-panel: #161b2a;
-  --bg-elevated: #1c2336;
-  --bg-hover: #232c44;
-  --border-subtle: rgba(255, 255, 255, 0.07);
-  --border-strong: rgba(255, 255, 255, 0.14);
+/* ============================================================================
+ * T1 (DEFAULT MASTERBRAND): Proof Ink & Ivory Ledger (墨玉账簿 × 象牙金工)
+ * Zero AI-purple. 70% warm forest-carbon ledger frame + 30% tactile felt & ivory receipt.
+ * ============================================================================ */
+:root,
+[data-theme="ink-ledger"] {
+  --bg-canvas: #0b0e0d;
+  --bg-surface: #101513;
+  --bg-panel: #151c19;
+  --bg-elevated: #1c2521;
+  --bg-hover: #24302b;
+  --bg-well: #070908;
 
-  --text-primary: #f5f7ff;
-  --text-secondary: #9aa4bf;
-  --text-muted: #636d8a;
+  --tile-top: #212b27;
+  --tile-bot: #151c19;
 
-  /* Monad Brand Primary */
-  --brand-monad: #6e54ff;
-  --brand-monad-bright: #8a73ff;
-  --accent-cyan: #00d4ff;
+  --border-subtle: rgba(243, 240, 231, 0.08);
+  --border-strong: rgba(243, 240, 231, 0.16);
+  --specular-top: rgba(255, 255, 255, 0.06);
+
+  --text-primary: #f3f0e7;
+  --text-secondary: #9ba69f;
+  --text-muted: #66736c;
+
+  /* Masterbrand Primary CTA: Warm Ivory Keycap (#F3F0E7) with Deep Ink Type */
+  --brand-primary: #f3f0e7;
+  --brand-primary-hover: #ffffff;
+  --brand-primary-fg: #0b0e0d;
+  --brand-primary-edge: #ffffff;
+  --brand-accent: #18a66a;
+  --brand-signal: #d49a2a;
+
+  /* Signature Ivory Paper ZK Round Receipt */
+  --receipt-bg: #f3f0e7;
+  --receipt-fg: #101512;
+  --receipt-muted: #4a554e;
+  --receipt-well: #e6e1d3;
+  --receipt-border: rgba(16, 21, 18, 0.14);
+  --receipt-verified: #0e7a4e;
+  --receipt-gold: #9a6910;
+
+  /* Physical Casino Felt & Double-Stitched Rail */
+  --rail-outer: #1d2622;
+  --rail-inner: #2b3832;
+  --felt-center: #123828;
+  --felt-edge: #0a2117;
 
   /* STRICT SEMANTIC DISCIPLINE */
-  /* #12B76A is STRICTLY reserved for cryptographic ZK verification */
-  --semantic-verified: #12b76a;
-  --semantic-verified-bg: rgba(18, 183, 106, 0.13);
-  --semantic-verified-border: rgba(18, 183, 106, 0.35);
+  --semantic-verified: #18a66a;
+  --semantic-verified-bg: rgba(24, 166, 106, 0.14);
+  --semantic-verified-border: rgba(24, 166, 106, 0.38);
 
-  /* #F5A623 is STRICTLY reserved for real monetary value (MON / USDC / Vault TVL / 1000 chips) */
-  --semantic-gold: #f5a623;
-  --semantic-gold-bg: rgba(245, 166, 35, 0.14);
-  --semantic-gold-border: rgba(245, 166, 35, 0.36);
+  --semantic-gold: #d49a2a;
+  --semantic-gold-bright: #e7b247;
+  --semantic-gold-bg: rgba(212, 154, 42, 0.14);
+  --semantic-gold-border: rgba(212, 154, 42, 0.38);
 
-  /* Trading Long / Short & Hazard accents */
-  --semantic-long: #14b8a6;
-  --semantic-danger: #ff4d6d;
+  --semantic-long: #18a66a;
+  --semantic-danger: #d94841;
 
   --font-display: "Outfit", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "Roboto Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+/* ============================================================================
+ * T2 (TOP-BAR SWITCHABLE): Obsidian & Signal Amber (黑曜石 × 电光琥珀 · Rollbit 风)
+ * Pure neutral obsidian metal + industrial amber physical action keys.
+ * ============================================================================ */
+[data-theme="obsidian-amber"] {
+  --bg-canvas: #0a0b0e;
+  --bg-surface: #111318;
+  --bg-panel: #161920;
+  --bg-elevated: #1e222b;
+  --bg-hover: #272c37;
+  --bg-well: #060709;
+
+  --tile-top: #232732;
+  --tile-bot: #171a22;
+
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --specular-top: rgba(255, 255, 255, 0.07);
+
+  --text-primary: #f4f5f7;
+  --text-secondary: #9ca3b0;
+  --text-muted: #676f7e;
+
+  --brand-primary: #f59e0b;
+  --brand-primary-hover: #fbbf24;
+  --brand-primary-fg: #0a0b0e;
+  --brand-primary-edge: #fde68a;
+  --brand-accent: #f59e0b;
+  --brand-signal: #fbbf24;
+
+  --receipt-bg: #191d25;
+  --receipt-fg: #f4f5f7;
+  --receipt-muted: #9ca3b0;
+  --receipt-well: #101318;
+  --receipt-border: rgba(255, 255, 255, 0.11);
+  --receipt-verified: #22c55e;
+  --receipt-gold: #fbbf24;
+
+  --rail-outer: #1d2028;
+  --rail-inner: #2c313d;
+  --felt-center: #172822;
+  --felt-edge: #0d1714;
+}
+
+/* ============================================================================
+ * T3 (TOP-BAR SWITCHABLE): Petrol Slate & Electric Mint (深海岩板 × 竞技翠绿 · Stake 风)
+ * Deep maritime petrol slate + crisp electric mint action keys.
+ * ============================================================================ */
+[data-theme="petrol-emerald"] {
+  --bg-canvas: #0b141a;
+  --bg-surface: #0f1c24;
+  --bg-panel: #14242f;
+  --bg-elevated: #1b303e;
+  --bg-hover: #233d4e;
+  --bg-well: #070d12;
+
+  --tile-top: #1f3646;
+  --tile-bot: #152631;
+
+  --border-subtle: rgba(226, 241, 255, 0.08);
+  --border-strong: rgba(226, 241, 255, 0.16);
+  --specular-top: rgba(255, 255, 255, 0.07);
+
+  --text-primary: #f1f6f9;
+  --text-secondary: #93aab9;
+  --text-muted: #5f7888;
+
+  --brand-primary: #1ee388;
+  --brand-primary-hover: #46f0a0;
+  --brand-primary-fg: #06150e;
+  --brand-primary-edge: #86f8c2;
+  --brand-accent: #1ee388;
+  --brand-signal: #eab308;
+
+  --receipt-bg: #172a36;
+  --receipt-fg: #f1f6f9;
+  --receipt-muted: #93aab9;
+  --receipt-well: #0d1921;
+  --receipt-border: rgba(255, 255, 255, 0.11);
+  --receipt-verified: #1ee388;
+  --receipt-gold: #facc15;
+
+  --rail-outer: #162834;
+  --rail-inner: #223b4b;
+  --felt-center: #103934;
+  --felt-edge: #09221f;
 }
 
 * {
@@ -94,15 +209,62 @@
 
 html,
 body {
-  background-color: var(--bg-obsidian);
+  background-color: var(--bg-canvas);
   color: var(--text-primary);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+  overflow-x: clip;
+  transition: background-color 0.18s ease, color 0.18s ease;
+}
+
+button,
+a,
+input,
+select,
+[role="button"] {
+  touch-action: manipulation;
+}
+
+/* Prevent iOS Safari involuntary zoom on numeric/text inputs (<640px) */
+@media (max-width: 639px) {
+  input[type="text"],
+  input[type="number"] {
+    font-size: 16px;
+  }
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.pb-safe-nav {
+  padding-bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
+}
+
+.pb-safe-sheet {
+  padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+}
+
+.pp-emblem-well {
+  background: radial-gradient(
+    circle at 50% 35%,
+    var(--bg-elevated) 0%,
+    var(--bg-well) 100%
+  );
+  border: 1px solid var(--border-subtle);
+  box-shadow:
+    inset 0 1px 0 var(--specular-top),
+    0 4px 12px rgba(0, 0, 0, 0.35);
 }
 
 .font-display {
   font-family: var(--font-display);
+  letter-spacing: -0.025em;
 }
 
 .font-mono-num {
@@ -110,51 +272,174 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Custom sleek dark scrollbars for Rollbit-grade high-density panels */
+/* ============================================================================
+ * THREE-LAYER PHYSICAL MATERIAL SYSTEM
+ * ============================================================================ */
+
+/* Layer A: Architectural Ledger Panels & Recessed Instrument Wells */
+.pp-surface {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: inset 0 1px 0 var(--specular-top);
+}
+
+.pp-panel {
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  box-shadow:
+    inset 0 1px 0 var(--specular-top),
+    0 8px 24px rgba(0, 0, 0, 0.28);
+}
+
+.pp-ledger-grid {
+  background-image:
+    linear-gradient(to right, rgba(243, 240, 231, 0.028) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(243, 240, 231, 0.028) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.pp-well {
+  background-color: var(--bg-well);
+  border: 1px solid var(--border-subtle);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.65);
+}
+
+/* Machined Hardware Primary CTA (Zero Purple Neon Slop) */
+.pp-btn-primary {
+  background-color: var(--brand-primary);
+  color: var(--brand-primary-fg);
+  border: 1px solid rgba(0, 0, 0, 0.2);
+  box-shadow:
+    inset 0 1px 0 var(--brand-primary-edge),
+    0 2px 0 rgba(0, 0, 0, 0.72),
+    0 6px 16px rgba(0, 0, 0, 0.32);
+  transition: transform 0.1s ease, background-color 0.14s ease, opacity 0.14s ease;
+}
+.pp-btn-primary:hover:not(:disabled) {
+  background-color: var(--brand-primary-hover);
+}
+.pp-btn-primary:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow:
+    inset 0 1px 0 var(--brand-primary-edge),
+    0 1px 0 rgba(0, 0, 0, 0.72);
+}
+
+.pp-btn-secondary {
+  background: linear-gradient(180deg, var(--bg-elevated) 0%, var(--bg-panel) 100%);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  box-shadow:
+    inset 0 1px 0 var(--specular-top),
+    0 2px 0 rgba(0, 0, 0, 0.55);
+  transition: transform 0.1s ease, border-color 0.14s ease, background 0.14s ease;
+}
+.pp-btn-secondary:hover:not(:disabled) {
+  background: linear-gradient(180deg, var(--bg-hover) 0%, var(--bg-elevated) 100%);
+}
+.pp-btn-secondary:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.pp-btn-gold {
+  background: linear-gradient(180deg, var(--semantic-gold-bright) 0%, var(--semantic-gold) 100%);
+  color: #0b0e0d;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 2px 0 rgba(0, 0, 0, 0.65);
+  transition: transform 0.1s ease, filter 0.14s ease;
+}
+.pp-btn-gold:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+.pp-btn-gold:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+/* Layer B: Signature Ivory / Embossed ZK Round Receipt */
+.pp-receipt {
+  background-color: var(--receipt-bg);
+  color: var(--receipt-fg);
+  border: 1px solid var(--receipt-border);
+  border-left: 4px solid var(--semantic-verified);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.36);
+}
+
+/* Layer C: Mechanical Keycap Tile & Stitched Casino Felt Stage */
+.pp-tile-key {
+  background: linear-gradient(180deg, var(--tile-top) 0%, var(--tile-bot) 100%);
+  border: 1px solid var(--border-strong);
+  box-shadow:
+    0 3px 0 var(--bg-well),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  transition: transform 0.12s ease, border-color 0.14s ease, box-shadow 0.12s ease;
+}
+.pp-tile-key:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: var(--text-secondary);
+}
+.pp-tile-key:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow:
+    0 1px 0 var(--bg-well),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.pp-felt-stage {
+  background:
+    radial-gradient(ellipse at 50% 42%, var(--felt-center) 0%, var(--felt-edge) 100%);
+  border: 8px solid var(--rail-outer);
+  box-shadow:
+    inset 0 0 0 2px var(--rail-inner),
+    inset 0 12px 36px rgba(0, 0, 0, 0.58),
+    0 18px 44px rgba(0, 0, 0, 0.55);
+}
+
+/* Custom sleek scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: var(--bg-obsidian);
+  background: var(--bg-canvas);
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(243, 240, 231, 0.14);
   border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.24);
+  background: rgba(243, 240, 231, 0.28);
 }
 
-/* Authentic 5-band Playing Card Craftsmanship (ported from ProofPlay pips.js) */
+/* Authentic 5-band Playing Card Craftsmanship */
 .pp-card {
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(155deg, #ffffff 0%, #f1f3f9 100%);
-  border: 1px solid rgba(15, 23, 42, 0.22);
-  border-radius: 10px;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  background: linear-gradient(155deg, #fbfaf6 0%, #ebe7dc 100%);
+  border: 1px solid rgba(16, 21, 18, 0.26);
+  border-radius: 9px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.48), inset 0 1px 0 #ffffff;
   user-select: none;
-  color: #14122b;
+  color: #101512;
   overflow: hidden;
 }
 .pp-card.is-red {
-  color: #e11d48;
+  color: #c82829;
 }
 .pp-card-back {
   background:
-    radial-gradient(circle at 30% 25%, rgba(110, 84, 255, 0.55), transparent 60%),
     repeating-linear-gradient(
       45deg,
-      #1a1738 0px,
-      #1a1738 4px,
-      #262152 4px,
-      #262152 8px
+      #131917 0px,
+      #131917 4px,
+      #1a2320 4px,
+      #1a2320 8px
     );
-  border: 2px solid rgba(255, 255, 255, 0.85);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  border: 2px solid #e7e2d5;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.48);
 }
 
 @keyframes marquee-scroll {
@@ -178,11 +463,11 @@ body {
 /* Tactile Micro-Animation Keyframes */
 @keyframes pp-flip-in {
   0% {
-    transform: perspective(600px) rotateY(-88deg) scale(0.82);
+    transform: perspective(600px) rotateY(-88deg) scale(0.84);
     opacity: 0.2;
   }
   65% {
-    transform: perspective(600px) rotateY(10deg) scale(1.06);
+    transform: perspective(600px) rotateY(8deg) scale(1.04);
     opacity: 1;
   }
   100% {
@@ -195,37 +480,34 @@ body {
   0%, 100% {
     transform: translate3d(0, 0, 0);
   }
-  14% {
-    transform: translate3d(-7px, -2px, 0) rotate(-0.8deg);
+  16% {
+    transform: translate3d(-6px, -2px, 0);
   }
-  28% {
-    transform: translate3d(7px, 2px, 0) rotate(0.8deg);
+  32% {
+    transform: translate3d(6px, 2px, 0);
   }
-  42% {
-    transform: translate3d(-5px, 2px, 0) rotate(-0.5deg);
+  48% {
+    transform: translate3d(-4px, 1px, 0);
   }
-  57% {
-    transform: translate3d(5px, -2px, 0) rotate(0.5deg);
+  64% {
+    transform: translate3d(4px, -1px, 0);
   }
-  72% {
-    transform: translate3d(-3px, 1px, 0);
-  }
-  86% {
-    transform: translate3d(2px, -1px, 0);
+  80% {
+    transform: translate3d(-2px, 0, 0);
   }
 }
 
 @keyframes pp-win-burst {
   0% {
-    transform: scale(0.72);
-    opacity: 0.95;
+    transform: scale(0.75);
+    opacity: 0.9;
   }
-  55% {
-    transform: scale(1.18);
-    opacity: 0.55;
+  60% {
+    transform: scale(1.16);
+    opacity: 0.45;
   }
   100% {
-    transform: scale(1.55);
+    transform: scale(1.48);
     opacity: 0;
   }
 }
@@ -235,13 +517,10 @@ body {
     transform: perspective(900px) rotateY(0deg) translateY(0px) scale(1);
   }
   25% {
-    transform: perspective(900px) rotateY(360deg) translateY(-18px) scale(1.08);
+    transform: perspective(900px) rotateY(360deg) translateY(-16px) scale(1.07);
   }
   55% {
-    transform: perspective(900px) rotateY(720deg) translateY(-10px) scale(1.04);
-  }
-  85% {
-    transform: perspective(900px) rotateY(1080deg) translateY(2px) scale(0.98);
+    transform: perspective(900px) rotateY(720deg) translateY(-8px) scale(1.03);
   }
   100% {
     transform: perspective(900px) rotateY(1080deg) translateY(0px) scale(1);
@@ -250,11 +529,11 @@ body {
 
 @keyframes pp-deal-in {
   0% {
-    transform: translate3d(0, -18px, 0) scale(0.84) rotate(-6deg);
+    transform: translate3d(0, -16px, 0) scale(0.86) rotate(-4deg);
     opacity: 0;
   }
   70% {
-    transform: translate3d(0, 2px, 0) scale(1.03) rotate(1deg);
+    transform: translate3d(0, 2px, 0) scale(1.02) rotate(0.5deg);
     opacity: 1;
   }
   100% {
@@ -266,29 +545,29 @@ body {
 @keyframes pp-pulse-ring {
   0% {
     transform: scale(0.88);
-    opacity: 0.75;
+    opacity: 0.7;
   }
   70% {
-    transform: scale(1.42);
+    transform: scale(1.38);
     opacity: 0.15;
   }
   100% {
-    transform: scale(1.65);
+    transform: scale(1.6);
     opacity: 0;
   }
 }
 
 @keyframes pp-float-up {
   0% {
-    transform: translate3d(0, 8px, 0) scale(0.92);
+    transform: translate3d(0, 8px, 0) scale(0.94);
     opacity: 0;
   }
-  18% {
-    transform: translate3d(0, 0px, 0) scale(1.03);
+  20% {
+    transform: translate3d(0, 0px, 0) scale(1.02);
     opacity: 1;
   }
   100% {
-    transform: translate3d(0, -34px, 0) scale(0.98);
+    transform: translate3d(0, -32px, 0) scale(0.98);
     opacity: 0;
   }
 }
@@ -303,35 +582,28 @@ body {
 }
 
 .animate-pp-flip-in {
-  animation: pp-flip-in 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: pp-flip-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-
 .animate-pp-shake {
-  animation: pp-shake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+  animation: pp-shake 0.4s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
 }
-
 .animate-pp-win-burst {
-  animation: pp-win-burst 0.62s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: pp-win-burst 0.58s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
-
 .animate-pp-coin-spin {
   animation: pp-coin-spin 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
   transform-style: preserve-3d;
 }
-
 .animate-pp-deal-in {
-  animation: pp-deal-in 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: pp-deal-in 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-
 .animate-pp-pulse-ring {
   animation: pp-pulse-ring 1.6s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
 }
-
 .animate-pp-float-up {
-  animation: pp-float-up 1.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: pp-float-up 1.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-/* Interactive Bento Card Hover Shine */
 .pp-shine-card {
   position: relative;
   overflow: hidden;
@@ -340,21 +612,21 @@ body {
   content: "";
   position: absolute;
   inset: 0;
-  width: 48%;
+  width: 46%;
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(255, 255, 255, 0.12) 50%,
+    rgba(243, 240, 231, 0.09) 50%,
     transparent 100%
   );
   transform: translateX(-160%) skewX(-22deg);
   pointer-events: none;
 }
 .pp-shine-card:hover::after {
-  animation: pp-shine-sweep 0.78s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: pp-shine-sweep 0.72s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Sleek Custom Range Slider Styling */
+/* Machined Range Slider (Zero AI Purple) */
 input[type="range"] {
   -webkit-appearance: none;
   appearance: none;
@@ -364,7 +636,7 @@ input[type="range"] {
 input[type="range"]::-webkit-slider-runnable-track {
   height: 6px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(243, 240, 231, 0.13);
 }
 input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
@@ -373,34 +645,29 @@ input[type="range"]::-webkit-slider-thumb {
   height: 18px;
   margin-top: -6px;
   border-radius: 999px;
-  background: linear-gradient(145deg, #ffffff 0%, #dcd4ff 100%);
-  border: 2px solid #6e54ff;
-  box-shadow: 0 0 12px rgba(110, 84, 255, 0.6), 0 2px 6px rgba(0, 0, 0, 0.45);
-  transition: transform 0.14s ease, box-shadow 0.14s ease;
+  background: #f3f0e7;
+  border: 2.5px solid var(--brand-accent);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+  transition: transform 0.12s ease;
 }
 input[type="range"]::-webkit-slider-thumb:hover {
-  transform: scale(1.14);
-  box-shadow: 0 0 16px rgba(138, 115, 255, 0.85), 0 2px 8px rgba(0, 0, 0, 0.55);
+  transform: scale(1.12);
 }
 input[type="range"]::-moz-range-track {
   height: 6px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(243, 240, 231, 0.13);
 }
 input[type="range"]::-moz-range-thumb {
   width: 18px;
   height: 18px;
   border-radius: 999px;
-  background: linear-gradient(145deg, #ffffff 0%, #dcd4ff 100%);
-  border: 2px solid #6e54ff;
-  box-shadow: 0 0 12px rgba(110, 84, 255, 0.6), 0 2px 6px rgba(0, 0, 0, 0.45);
-  transition: transform 0.14s ease, box-shadow 0.14s ease;
+  background: #f3f0e7;
+  border: 2.5px solid var(--brand-accent);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
 }
 input[type="range"]:focus-visible {
   outline: none;
-}
-input[type="range"]:focus-visible::-webkit-slider-thumb {
-  box-shadow: 0 0 0 4px rgba(110, 84, 255, 0.35), 0 0 14px rgba(110, 84, 255, 0.8);
 }
 
 @media (prefers-reduced-motion: reduce) {

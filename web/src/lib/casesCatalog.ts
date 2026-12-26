@@ -1,4 +1,9 @@
-export type CaseRarity = "Common" | "Uncommon" | "Rare" | "Epic" | "Mythic Gold";
+export type CaseRarity =
+  | "Common"
+  | "Uncommon"
+  | "Rare"
+  | "Epic"
+  | "Mythic Gold";
 
 export type CaseItemIcon =
   | "sparkles"
@@ -48,50 +53,50 @@ export interface RarityStyle {
 }
 
 /**
- * Strict Semantic Color Discipline:
- * - #12B76A is NEVER used here (reserved strictly for ZK verification badges).
- * - #F5A623 is reserved for Mythic Gold / real MON values.
+ * Strict Semantic Color Discipline (Zero AI Purple):
+ * - #18A66A is NEVER used here (reserved strictly for ZK/WASM verification badges).
+ * - #D49A2A is reserved for Mythic Gold / real MON values.
  */
 export const RARITY_STYLES: Record<CaseRarity, RarityStyle> = {
   Common: {
     label: "Common",
-    color: "#9AA4BF",
-    bg: "rgba(154, 164, 191, 0.08)",
-    border: "rgba(154, 164, 191, 0.25)",
-    glow: "0 0 18px rgba(154, 164, 191, 0.16)",
-    badgeBg: "rgba(154, 164, 191, 0.14)",
+    color: "#9BA69F",
+    bg: "rgba(155, 166, 159, 0.08)",
+    border: "rgba(155, 166, 159, 0.25)",
+    glow: "0 8px 20px rgba(0, 0, 0, 0.35)",
+    badgeBg: "rgba(155, 166, 159, 0.14)",
   },
   Uncommon: {
     label: "Uncommon",
-    color: "#14B8A6",
-    bg: "rgba(20, 184, 166, 0.10)",
-    border: "rgba(20, 184, 166, 0.35)",
-    glow: "0 0 22px rgba(20, 184, 166, 0.24)",
-    badgeBg: "rgba(20, 184, 166, 0.16)",
+    color: "#5C9E84",
+    bg: "rgba(92, 158, 132, 0.11)",
+    border: "rgba(92, 158, 132, 0.36)",
+    glow: "0 10px 24px rgba(92, 158, 132, 0.2)",
+    badgeBg: "rgba(92, 158, 132, 0.18)",
   },
   Rare: {
     label: "Rare",
-    color: "#00D4FF",
-    bg: "rgba(0, 212, 255, 0.11)",
-    border: "rgba(0, 212, 255, 0.42)",
-    glow: "0 0 24px rgba(0, 212, 255, 0.30)",
-    badgeBg: "rgba(0, 212, 255, 0.16)",
+    color: "#4D94B8",
+    bg: "rgba(77, 148, 184, 0.12)",
+    border: "rgba(77, 148, 184, 0.42)",
+    glow: "0 10px 26px rgba(77, 148, 184, 0.24)",
+    badgeBg: "rgba(77, 148, 184, 0.18)",
   },
   Epic: {
     label: "Epic",
-    color: "#8A73FF",
-    bg: "rgba(110, 84, 255, 0.14)",
-    border: "rgba(138, 115, 255, 0.50)",
-    glow: "0 0 28px rgba(110, 84, 255, 0.38)",
-    badgeBg: "rgba(110, 84, 255, 0.20)",
+    color: "#D96B43",
+    bg: "rgba(217, 107, 67, 0.14)",
+    border: "rgba(217, 107, 67, 0.50)",
+    glow: "0 12px 28px rgba(217, 107, 67, 0.28)",
+    badgeBg: "rgba(217, 107, 67, 0.20)",
   },
   "Mythic Gold": {
     label: "Mythic Gold",
-    color: "#F5A623",
-    bg: "rgba(245, 166, 35, 0.16)",
-    border: "rgba(245, 166, 35, 0.65)",
-    glow: "0 0 34px rgba(245, 166, 35, 0.45)",
-    badgeBg: "rgba(245, 166, 35, 0.22)",
+    color: "#D49A2A",
+    bg: "rgba(212, 154, 42, 0.16)",
+    border: "rgba(212, 154, 42, 0.65)",
+    glow: "0 14px 32px rgba(212, 154, 42, 0.32)",
+    badgeBg: "rgba(212, 154, 42, 0.24)",
   },
 };
 
@@ -102,7 +107,7 @@ export const CASES_CATALOG: CaseDefinition[] = [
     tagline: "Low-variance entry vault with 12.5x Genesis Monad Crown top hit",
     priceMon: 10,
     badge: "12.5x TOP",
-    accentHex: "#00D4FF",
+    accentHex: "#4D94B8",
     items: [
       {
         id: "ms-dust",
@@ -174,15 +179,15 @@ export const CASES_CATALOG: CaseDefinition[] = [
   },
   {
     id: "obsidian-gpu-vault",
-    name: "Obsidian GPU Vault",
+    name: "Carbon GPU Vault",
     tagline: "Prover-grade silicon & Magnetar compute racks up to 9.0x",
     priceMon: 50,
     badge: "9.0x TOP",
-    accentHex: "#6E54FF",
+    accentHex: "#D96B43",
     items: [
       {
         id: "gpu-pad",
-        name: "Obsidian Thermal Array",
+        name: "Carbon Thermal Array",
         subtitle: "Cryo Heatsink Plate",
         rarity: "Common",
         weightBps: 4000,
@@ -254,11 +259,11 @@ export const CASES_CATALOG: CaseDefinition[] = [
     tagline: "High-volatility whale crate featuring the 20,000 MON 100x Relic",
     priceMon: 200,
     badge: "100x MYTHIC",
-    accentHex: "#F5A623",
+    accentHex: "#D49A2A",
     items: [
       {
         id: "whale-keycard",
-        name: "Obsidian Keycard",
+        name: "Proof Ledger Keycard",
         subtitle: "VIP Lounge Pass",
         rarity: "Common",
         weightBps: 4800,
@@ -330,13 +335,9 @@ export function getCaseById(id: CaseDefinition["id"]): CaseDefinition {
   return CASES_CATALOG.find((c) => c.id === id) ?? CASES_CATALOG[0];
 }
 
-/**
- * Deterministic selection given integer rollBps in [0, 9999].
- * Drop rates sum strictly to 10_000 bps (100.00%).
- */
 export function pickCaseItemFromRoll(
   caseDef: CaseDefinition,
-  rollBps: number
+  rollBps: number,
 ): CaseItem {
   const clamped = Math.max(0, Math.min(9999, Math.floor(rollBps)));
   let acc = 0;
@@ -349,11 +350,10 @@ export function pickCaseItemFromRoll(
   return caseDef.items[caseDef.items.length - 1];
 }
 
-/** Exact expected return-to-player percentage (e.g. 95.6) */
 export function computeCaseRtpPct(caseDef: CaseDefinition): number {
   const evMon = caseDef.items.reduce(
     (sum, item) => sum + (item.weightBps / 10000) * item.valueMon,
-    0
+    0,
   );
   return Number(((evMon / caseDef.priceMon) * 100).toFixed(2));
 }

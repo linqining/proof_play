@@ -1,6 +1,12 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Gem,
   Grid3X3,
@@ -77,7 +83,7 @@ export default function KenoGamePage() {
 
   const payoutRow = useMemo(
     () => (picks.length > 0 ? getKenoPayoutRow(risk, picks.length) : []),
-    [picks.length, risk]
+    [picks.length, risk],
   );
 
   const maxRowMult = payoutRow.length > 0 ? payoutRow[payoutRow.length - 1] : 0;
@@ -200,7 +206,6 @@ export default function KenoGamePage() {
       return;
     }
 
-    // Sequential staggered 10-ball draw (~90ms per ball) with ascending gem pitch on hits
     let runningHits = 0;
     drawnBalls.forEach((ball, idx) => {
       const timer = setTimeout(() => {
@@ -250,20 +255,29 @@ export default function KenoGamePage() {
       {/* Top Header */}
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div className="flex items-center gap-2.5 flex-wrap">
-          <div className="w-8 h-8 rounded-xl bg-[#6E54FF]/20 border border-[#6E54FF]/45 flex items-center justify-center">
-            <Grid3X3 className="w-4 h-4 text-[#8A73FF]" />
+          <div className="pp-panel w-8 h-8 rounded-xl flex items-center justify-center">
+            <Grid3X3 className="w-4 h-4 text-[var(--brand-accent)]" />
           </div>
-          <h1 className="font-display font-extrabold text-xl text-white">
+          <h1 className="font-display font-extrabold text-xl text-[var(--text-primary)]">
             ZK Keno
           </h1>
-          <span className="px-2 py-0.5 rounded bg-[#12B76A]/15 border border-[#12B76A]/35 text-[#12B76A] text-[10px] font-bold">
+          <span
+            style={{
+              backgroundColor: "var(--semantic-verified-bg)",
+              borderColor: "var(--semantic-verified-border)",
+              color: "var(--semantic-verified)",
+            }}
+            className="px-2 py-0.5 rounded border text-[10px] font-bold"
+          >
             40-Tile · 10-Ball Fisher-Yates · Zero Seed-Leak ZK
           </span>
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="px-2.5 py-1 rounded-lg bg-[#161B2A] border border-white/[0.08] font-mono-num text-xs text-[#9AA4BF]">
-            Picks: <b className="text-white">{picks.length}</b>/{KENO_MAX_PICKS}
+          <span className="pp-panel px-2.5 py-1 rounded-lg font-mono-num text-xs text-[var(--text-secondary)]">
+            Picks:{" "}
+            <b className="text-[var(--text-primary)]">{picks.length}</b>/
+            {KENO_MAX_PICKS}
           </span>
           <button
             type="button"
@@ -272,10 +286,10 @@ export default function KenoGamePage() {
               playSfx("click");
               setInstantMode((v) => !v);
             }}
-            className={`px-2.5 py-1 rounded-lg text-xs font-bold border flex items-center gap-1 cursor-pointer ${
+            className={`px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer ${
               instantMode
-                ? "bg-[#6E54FF]/20 border-[#6E54FF] text-[#8A73FF]"
-                : "bg-[#161B2A] border-white/[0.08] text-[#9AA4BF] hover:text-white"
+                ? "pp-btn-primary"
+                : "pp-panel text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
             <Zap className="w-3.5 h-3.5" />
@@ -286,16 +300,18 @@ export default function KenoGamePage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Left Bet Controls */}
-        <div className="lg:col-span-4 rounded-2xl bg-[#161B2A] border border-white/[0.08] p-4 space-y-4">
-          {/* Wager */}
+        <div className="order-2 lg:order-1 lg:col-span-4 pp-panel rounded-2xl p-4 space-y-4">
           <div>
-            <div className="flex justify-between text-xs text-[#9AA4BF] mb-1.5">
+            <div className="flex justify-between text-xs text-[var(--text-secondary)] mb-1.5">
               <span>Wager (MON)</span>
-              <span className="font-mono-num text-[#F5A623]">
+              <span
+                style={{ color: "var(--semantic-gold)" }}
+                className="font-mono-num font-semibold"
+              >
                 {balanceMon.toFixed(2)} MON
               </span>
             </div>
-            <div className="flex items-center gap-1.5 bg-[#0B0D14] border border-white/10 rounded-xl px-3 py-2">
+            <div className="pp-well flex items-center gap-1.5 rounded-xl px-3 py-2">
               <input
                 type="number"
                 min="0.5"
@@ -303,13 +319,13 @@ export default function KenoGamePage() {
                 disabled={drawing}
                 value={wager}
                 onChange={(e) => setWager(e.target.value)}
-                className="w-full bg-transparent font-mono-num font-bold text-sm text-white focus:outline-none"
+                className="w-full bg-transparent font-mono-num font-bold text-sm text-[var(--text-primary)] focus:outline-none"
               />
               <button
                 type="button"
                 disabled={drawing}
                 onClick={() => adjustWager((cur) => cur / 2)}
-                className="px-2 py-1 rounded bg-[#1C2336] text-[11px] font-bold text-[#9AA4BF] hover:text-white cursor-pointer"
+                className="pp-btn-secondary px-2 py-1 rounded text-[11px] font-bold cursor-pointer"
               >
                 1/2
               </button>
@@ -317,7 +333,7 @@ export default function KenoGamePage() {
                 type="button"
                 disabled={drawing}
                 onClick={() => adjustWager((cur) => cur * 2)}
-                className="px-2 py-1 rounded bg-[#1C2336] text-[11px] font-bold text-[#9AA4BF] hover:text-white cursor-pointer"
+                className="pp-btn-secondary px-2 py-1 rounded text-[11px] font-bold cursor-pointer"
               >
                 2x
               </button>
@@ -325,18 +341,18 @@ export default function KenoGamePage() {
                 type="button"
                 disabled={drawing}
                 onClick={() => adjustWager(() => balanceMon)}
-                className="px-2 py-1 rounded bg-[#1C2336] text-[11px] font-bold text-[#F5A623] hover:text-white cursor-pointer"
+                style={{ color: "var(--semantic-gold)" }}
+                className="pp-btn-secondary px-2 py-1 rounded text-[11px] font-bold cursor-pointer"
               >
                 Max
               </button>
             </div>
           </div>
 
-          {/* Risk Selector */}
           <div>
-            <div className="flex justify-between text-xs text-[#9AA4BF] mb-1.5">
+            <div className="flex justify-between text-xs text-[var(--text-secondary)] mb-1.5">
               <span>Risk Level</span>
-              <span className="font-mono-num text-[#00D4FF] font-bold">
+              <span className="font-mono-num text-[var(--brand-accent)] font-bold">
                 Max {maxRowMult}x
               </span>
             </div>
@@ -350,10 +366,10 @@ export default function KenoGamePage() {
                     playSfx("click");
                     setRisk(r);
                   }}
-                  className={`py-2 rounded-xl text-xs font-bold uppercase border transition-colors cursor-pointer ${
+                  className={`py-2 rounded-xl text-xs font-bold uppercase cursor-pointer ${
                     risk === r
-                      ? "bg-[#6E54FF] border-[#8A73FF] text-white shadow-[0_0_12px_rgba(110,84,255,0.35)]"
-                      : "bg-[#0B0D14] border-white/[0.06] text-[#9AA4BF] hover:text-white"
+                      ? "pp-btn-primary"
+                      : "pp-well text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   {r}
@@ -362,37 +378,41 @@ export default function KenoGamePage() {
             </div>
           </div>
 
-          {/* Auto Pick & Clear Buttons */}
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               disabled={drawing}
               onClick={handleAutoPick}
-              className="py-2.5 rounded-xl bg-[#1C2336] hover:bg-[#26304A] disabled:opacity-45 border border-white/[0.08] text-xs font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer"
+              className="pp-btn-secondary py-2.5 rounded-xl disabled:opacity-45 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <Wand2 className="w-3.5 h-3.5 text-[#00D4FF]" />
+              <Wand2 className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
               <span>Auto Pick</span>
             </button>
             <button
               type="button"
               disabled={drawing || picks.length === 0}
               onClick={handleClear}
-              className="py-2.5 rounded-xl bg-[#0B0D14] hover:bg-[#1C2336] disabled:opacity-40 border border-white/[0.08] text-xs font-bold text-[#9AA4BF] hover:text-white flex items-center justify-center gap-1.5 cursor-pointer"
+              className="pp-well hover:border-[var(--border-strong)] py-2.5 rounded-xl disabled:opacity-40 text-xs font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <Trash2 className="w-3.5 h-3.5 text-[#FF4D6D]" />
+              <Trash2
+                style={{ color: "var(--semantic-danger)" }}
+                className="w-3.5 h-3.5"
+              />
               <span>Clear</span>
             </button>
           </div>
 
-          {/* Live Status Summary Box */}
-          <div className="p-3 rounded-xl bg-[#0B0D14] border border-white/[0.06] flex items-center justify-between">
+          <div className="pp-well p-3 rounded-xl flex items-center justify-between">
             <div>
-              <div className="text-[11px] text-[#9AA4BF]">
+              <div className="text-[11px] text-[var(--text-secondary)]">
                 {hasDrawProgress
                   ? `Live Hits (${revealedBalls.length}/${KENO_DRAW_COUNT} drawn)`
                   : "Max Potential Win"}
               </div>
-              <div className="font-mono-num font-bold text-base text-[#F5A623] mt-0.5">
+              <div
+                style={{ color: "var(--semantic-gold)" }}
+                className="font-mono-num font-bold text-base mt-0.5"
+              >
                 {lastSummary
                   ? `${lastSummary.payoutMon.toFixed(3)} MON`
                   : hasDrawProgress
@@ -402,15 +422,19 @@ export default function KenoGamePage() {
             </div>
             {lastSummary ? (
               <div className="text-right">
-                <div className="text-[11px] text-[#9AA4BF]">Multiplier</div>
+                <div className="text-[11px] text-[var(--text-secondary)]">
+                  Multiplier
+                </div>
                 <div
-                  className={`font-mono-num font-extrabold text-base mt-0.5 ${
-                    lastSummary.multiplier >= 10
-                      ? "text-[#F5A623]"
-                      : lastSummary.multiplier > 0
-                        ? "text-[#00D4FF]"
-                        : "text-[#FF4D6D]"
-                  }`}
+                  style={{
+                    color:
+                      lastSummary.multiplier >= 10
+                        ? "var(--semantic-gold)"
+                        : lastSummary.multiplier > 0
+                          ? "var(--semantic-verified)"
+                          : "var(--semantic-danger)",
+                  }}
+                  className="font-mono-num font-extrabold text-base mt-0.5"
                 >
                   {lastSummary.multiplier}x
                 </div>
@@ -418,7 +442,6 @@ export default function KenoGamePage() {
             ) : null}
           </div>
 
-          {/* Primary Play Button */}
           <button
             type="button"
             disabled={
@@ -428,7 +451,7 @@ export default function KenoGamePage() {
               numericWager > balanceMon
             }
             onClick={executeDraw}
-            className="w-full py-3.5 rounded-xl bg-[#6E54FF] hover:bg-[#826BFF] disabled:opacity-45 text-white font-display font-extrabold text-base shadow-[0_0_24px_rgba(110,84,255,0.4)] flex items-center justify-center gap-2 cursor-pointer transition-colors"
+            className="pp-btn-primary w-full py-3.5 rounded-xl disabled:opacity-45 font-display font-extrabold text-base flex items-center justify-center gap-2 cursor-pointer"
           >
             <Sparkles className="w-4 h-4" />
             <span>
@@ -444,26 +467,31 @@ export default function KenoGamePage() {
             <button
               type="button"
               onClick={() => inspectReceipt(lastReceipt)}
-              className="w-full p-2.5 rounded-xl bg-[#12B76A]/15 hover:bg-[#12B76A]/25 border border-[#12B76A]/35 text-[#12B76A] text-xs font-bold flex items-center justify-between cursor-pointer"
+              className="pp-receipt w-full p-2.5 rounded-xl text-xs font-bold flex items-center justify-between cursor-pointer"
             >
-              <span className="flex items-center gap-1.5">
+              <span
+                style={{ color: "var(--receipt-verified)" }}
+                className="flex items-center gap-1.5"
+              >
                 <ShieldCheck className="w-4 h-4" />
                 ZK Proof {lastReceipt.id}
               </span>
-              <span className="font-mono-num">Verify in WASM →</span>
+              <span className="font-mono-num text-[var(--receipt-fg)]">
+                Verify in WASM →
+              </span>
             </button>
           ) : null}
         </div>
 
-        {/* Right 8x5 Interactive Neon Grid + Dynamic Payout Bar */}
-        <div className="lg:col-span-8 rounded-2xl bg-[#121622] border border-white/[0.08] p-4 sm:p-6 flex flex-col justify-between gap-5">
-          {/* 8x5 Grid (1..40) */}
-          <div className="grid grid-cols-8 gap-2 sm:gap-2.5">
+        {/* Right 5x8 (Mobile) / 8x5 (Desktop) Tactile Beveled Keycap Grid + Dynamic Payout Bar */}
+        <div className="order-1 lg:order-2 lg:col-span-8 pp-panel pp-ledger-grid rounded-2xl p-3.5 sm:p-6 flex flex-col justify-between gap-4 sm:gap-5">
+          <div className="grid grid-cols-5 sm:grid-cols-8 gap-1.5 sm:gap-2.5">
             {TILE_NUMBERS.map((num) => {
               const isPicked = pickSet.has(num);
               const isDrawn = revealedSet.has(num);
               const isMatch = isPicked && isDrawn;
-              const isGoldMatch = isMatch && liveHits >= Math.max(4, picks.length - 1);
+              const isGoldMatch =
+                isMatch && liveHits >= Math.max(4, picks.length - 1);
 
               return (
                 <button
@@ -472,25 +500,39 @@ export default function KenoGamePage() {
                   disabled={drawing}
                   onClick={() => toggleTile(num)}
                   aria-label={`Keno tile ${num}`}
-                  className={`relative aspect-square rounded-xl border font-mono-num font-extrabold text-sm sm:text-base flex flex-col items-center justify-center transition-all duration-150 select-none cursor-pointer ${
+                  style={
                     isMatch
                       ? isGoldMatch
-                        ? "bg-[#F5A623]/25 border-[#F5A623] text-[#F5A623] shadow-[0_0_22px_rgba(245,166,35,0.5)] keno-gem-pop"
-                        : "bg-[#00D4FF]/22 border-[#00D4FF] text-[#00D4FF] shadow-[0_0_20px_rgba(0,212,255,0.45)] keno-gem-pop"
+                        ? {
+                            backgroundColor: "var(--semantic-gold-bg)",
+                            borderColor: "var(--semantic-gold)",
+                            color: "var(--semantic-gold)",
+                          }
+                        : {
+                            backgroundColor: "var(--semantic-verified-bg)",
+                            borderColor: "var(--semantic-verified)",
+                            color: "var(--semantic-verified)",
+                          }
+                      : isDrawn && !isPicked
+                        ? {
+                            borderColor: "rgba(217,72,65,0.5)",
+                            color: "var(--semantic-danger)",
+                          }
+                        : undefined
+                  }
+                  className={`relative aspect-square rounded-xl border font-mono-num font-extrabold text-sm sm:text-base flex flex-col items-center justify-center select-none cursor-pointer ${
+                    isMatch
+                      ? "keno-gem-pop shadow-md"
                       : isPicked
-                        ? "bg-[#6E54FF] border-[#8A73FF] text-white shadow-[0_0_16px_rgba(110,84,255,0.45)] -translate-y-0.5"
+                        ? "pp-btn-primary -translate-y-0.5"
                         : isDrawn
-                          ? "bg-[#0B0D14] border-[#FF4D6D]/50 text-[#FF4D6D] shadow-[inset_0_0_12px_rgba(255,77,109,0.2)]"
-                          : "bg-[#1C2336] hover:bg-[#26304A] border-white/[0.08] text-[#9AA4BF] hover:text-white hover:-translate-y-0.5"
+                          ? "pp-well"
+                          : "pp-tile-key text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   {isMatch ? (
                     <>
-                      <Gem
-                        className={`w-4 h-4 sm:w-5 sm:h-5 mb-0.5 ${
-                          isGoldMatch ? "text-[#F5A623]" : "text-[#00D4FF]"
-                        }`}
-                      />
+                      <Gem className="w-4 h-4 sm:w-5 sm:h-5 mb-0.5" />
                       <span className="text-[11px] sm:text-xs leading-none">
                         {num}
                       </span>
@@ -499,7 +541,10 @@ export default function KenoGamePage() {
                     <span>{num}</span>
                   )}
                   {isDrawn && !isPicked ? (
-                    <span className="absolute bottom-1 w-1.5 h-1.5 rounded-full bg-[#FF4D6D]" />
+                    <span
+                      style={{ backgroundColor: "var(--semantic-danger)" }}
+                      className="absolute bottom-1 w-1.5 h-1.5 rounded-full"
+                    />
                   ) : null}
                 </button>
               );
@@ -509,35 +554,38 @@ export default function KenoGamePage() {
           {/* Dynamic Hit-Count Multiplier Payout Bar */}
           <div className="space-y-2">
             {picks.length === 0 ? (
-              <div className="p-4 rounded-xl bg-[#0B0D14] border border-white/[0.07] text-center text-xs text-[#636D8A] font-mono-num">
-                Select 1 to 10 numbers on the 8x5 board to preview live hit-count multipliers
+              <div className="pp-well p-4 rounded-xl text-center text-xs text-[var(--text-muted)] font-mono-num">
+                Select 1 to 10 numbers on the 8x5 board to preview live
+                hit-count multipliers
               </div>
             ) : (
               <>
-                <div className="flex items-center justify-between text-[11px] font-mono-num text-[#9AA4BF]">
+                <div className="flex items-center justify-between text-[11px] font-mono-num text-[var(--text-secondary)]">
                   <span>
-                    Hit-Count Payout Ladder ({risk.toUpperCase()} Risk · {picks.length}{" "}
-                    Picks)
+                    Hit-Count Payout Ladder ({risk.toUpperCase()} Risk ·{" "}
+                    {picks.length} Picks)
                   </span>
                   {hasDrawProgress ? (
-                    <span className="text-[#00D4FF] font-bold">
+                    <span className="text-[var(--brand-accent)] font-bold">
                       Current: {liveHits} {liveHits === 1 ? "Hit" : "Hits"} (
                       {getKenoMultiplier(risk, picks.length, liveHits)}x)
                     </span>
                   ) : null}
                 </div>
 
-                <div
-                  className="grid gap-1.5"
-                  style={{
-                    gridTemplateColumns: `repeat(${payoutRow.length}, minmax(0, 1fr))`,
-                  }}
-                >
+                <div className="overflow-x-auto no-scrollbar pb-0.5">
+                  <div
+                    className="grid gap-1.5 min-w-max sm:min-w-0"
+                    style={{
+                      gridTemplateColumns: `repeat(${payoutRow.length}, minmax(48px, 1fr))`,
+                    }}
+                  >
                   {payoutRow.map((mult, hitCount) => {
-                    const isActiveHit = hasDrawProgress && liveHits === hitCount;
+                    const isActiveHit =
+                      hasDrawProgress && liveHits === hitCount;
                     const prob = computeKenoHitProbabilityPct(
                       picks.length,
-                      hitCount
+                      hitCount,
                     );
                     const isJackpot = mult >= 50;
 
@@ -545,30 +593,47 @@ export default function KenoGamePage() {
                       <div
                         key={hitCount}
                         title={`${hitCount} Hits · ${mult}x · Chance ${prob.toFixed(3)}%`}
-                        className={`rounded-xl px-1.5 py-2 border text-center transition-all duration-150 ${
+                        style={
                           isActiveHit
                             ? mult > 0
                               ? isJackpot
-                                ? "bg-[#F5A623]/25 border-[#F5A623] ring-1 ring-[#F5A623] shadow-[0_0_18px_rgba(245,166,35,0.45)] -translate-y-0.5"
-                                : "bg-[#00D4FF]/20 border-[#00D4FF] ring-1 ring-[#00D4FF] shadow-[0_0_16px_rgba(0,212,255,0.4)] -translate-y-0.5"
-                              : "bg-[#FF4D6D]/15 border-[#FF4D6D]/60"
-                            : "bg-[#0B0D14] border-white/[0.07]"
+                                ? {
+                                    backgroundColor: "var(--semantic-gold-bg)",
+                                    borderColor: "var(--semantic-gold)",
+                                  }
+                                : {
+                                    backgroundColor:
+                                      "var(--semantic-verified-bg)",
+                                    borderColor: "var(--semantic-verified)",
+                                  }
+                              : {
+                                  backgroundColor: "rgba(217,72,65,0.16)",
+                                  borderColor: "var(--semantic-danger)",
+                                }
+                            : undefined
+                        }
+                        className={`rounded-xl px-1.5 py-2 border text-center transition-all duration-150 ${
+                          isActiveHit ? "-translate-y-0.5" : "pp-well"
                         }`}
                       >
                         <div
-                          className={`font-mono-num font-extrabold text-[11px] sm:text-xs truncate ${
-                            mult === 0
-                              ? "text-[#636D8A]"
-                              : isJackpot
-                                ? "text-[#F5A623]"
-                                : "text-[#00D4FF]"
-                          }`}
+                          style={{
+                            color:
+                              mult === 0
+                                ? "var(--text-muted)"
+                                : isJackpot
+                                  ? "var(--semantic-gold)"
+                                  : "var(--text-primary)",
+                          }}
+                          className="font-mono-num font-extrabold text-[11px] sm:text-xs truncate"
                         >
                           {mult}x
                         </div>
                         <div
                           className={`text-[10px] font-mono-num mt-0.5 ${
-                            isActiveHit ? "text-white font-bold" : "text-[#9AA4BF]"
+                            isActiveHit
+                              ? "text-[var(--text-primary)] font-bold"
+                              : "text-[var(--text-secondary)]"
                           }`}
                         >
                           {hitCount}x
@@ -576,6 +641,7 @@ export default function KenoGamePage() {
                       </div>
                     );
                   })}
+                  </div>
                 </div>
               </>
             )}

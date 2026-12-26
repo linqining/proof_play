@@ -3,29 +3,28 @@
 import React from "react";
 import Link from "next/link";
 import {
-  ArrowUpDown,
   ArrowUpRight,
-  Bomb,
-  Building2,
-  Coins,
   Cpu,
-  Dice5,
-  Disc,
   Flame,
-  Layers,
-  LayoutGrid,
-  Package,
-  Rocket,
   ShieldCheck,
   Spade,
-  TrendingUp,
   Vault,
   Zap,
 } from "lucide-react";
 import { usePlatform } from "@/context/PlatformContext";
-import { PlayingCard } from "@/components/ui/PlayingCard";
+import { BrandLogo } from "@/components/ui/BrandLogo";
+import { ChipStack3D } from "@/components/ui/ChipStack3D";
+import { GameArtwork } from "@/components/ui/GameArtwork";
 
 const ORIGINALS_CARDS = [
+  {
+    key: "mines",
+    title: "Mental Mines",
+    subtitle: "Gls254 Dual-Blind Shuffle · DLEQ Reveal",
+    href: "/originals/mines",
+    tag: "GLS254 MPC",
+    maxWin: "99% RTP",
+  },
   {
     key: "crash",
     title: "Crash",
@@ -33,28 +32,6 @@ const ORIGINALS_CARDS = [
     href: "/originals/crash",
     tag: "MULTIPLAYER",
     maxWin: "10,000x",
-    accent: "from-[#6E54FF]/35 via-[#181F36] to-[#121622]",
-    icon: TrendingUp,
-  },
-  {
-    key: "mines",
-    title: "Mines",
-    subtitle: "5×5 ZK Hidden Board · Instant Cashout",
-    href: "/originals/mines",
-    tag: "MOST PLAYED",
-    maxWin: "99% RTP",
-    accent: "from-[#00D4FF]/25 via-[#181F36] to-[#121622]",
-    icon: Bomb,
-  },
-  {
-    key: "dice",
-    title: "Dice",
-    subtitle: "Sub-15ms Precision Roll · Auto-Burst",
-    href: "/originals/dice",
-    tag: "99% RTP",
-    maxWin: "99.00x",
-    accent: "from-[#14B8A6]/25 via-[#181F36] to-[#121622]",
-    icon: Dice5,
   },
   {
     key: "plinko",
@@ -63,28 +40,30 @@ const ORIGINALS_CARDS = [
     href: "/originals/plinko",
     tag: "1000X",
     maxWin: "1,000x",
-    accent: "from-[#FF4D6D]/25 via-[#181F36] to-[#121622]",
-    icon: Layers,
+  },
+  {
+    key: "dice",
+    title: "Dice",
+    subtitle: "Sub-15ms Precision Roll · Auto-Burst",
+    href: "/originals/dice",
+    tag: "99% RTP",
+    maxWin: "99.00x",
   },
   {
     key: "coinflip",
     title: "Coinflip",
-    subtitle: "3D Metallic Streak Duel",
+    subtitle: "3D Brass & Carbon Streak Duel",
     href: "/originals/coinflip",
     tag: "STREAK",
     maxWin: "Unlimited",
-    accent: "from-[#F5A623]/22 via-[#181F36] to-[#121622]",
-    icon: Coins,
   },
   {
     key: "roulette",
     title: "X-Roulette",
-    subtitle: "15-Slot Red / Black / 14x Gold Reel",
+    subtitle: "15-Slot Crimson / Ink / 14x Brass Reel",
     href: "/originals/roulette",
     tag: "14X",
     maxWin: "14.00x",
-    accent: "from-[#E11D48]/30 via-[#181F36] to-[#121622]",
-    icon: Disc,
   },
   {
     key: "limbo",
@@ -93,38 +72,30 @@ const ORIGINALS_CARDS = [
     href: "/originals/limbo",
     tag: "10000X",
     maxWin: "10,000x",
-    accent: "from-[#8A73FF]/30 via-[#181F36] to-[#121622]",
-    icon: Rocket,
   },
   {
     key: "keno",
     title: "Keno",
     subtitle: "Pick 1–10 Numbers · 40-Tile Risk Grid",
     href: "/originals/keno",
-    tag: "RISK TIERS",
+    tag: "40-TILE",
     maxWin: "1,000x",
-    accent: "from-[#06B6D4]/25 via-[#181F36] to-[#121622]",
-    icon: LayoutGrid,
   },
   {
     key: "towers",
     title: "Towers",
     subtitle: "9-Floor ZK Climb · Easy / Med / Hard",
     href: "/originals/towers",
-    tag: "CLIMB",
+    tag: "9 FLOORS",
     maxWin: "500x+",
-    accent: "from-[#A855F7]/28 via-[#181F36] to-[#121622]",
-    icon: Building2,
   },
   {
     key: "cases",
     title: "ZK Cases",
     subtitle: "Provably Fair Loot Reels · Mythic Drops",
     href: "/originals/cases",
-    tag: "NEW",
+    tag: "LOOT REEL",
     maxWin: "250x",
-    accent: "from-[#6E54FF]/30 via-[#251A48] to-[#121622]",
-    icon: Package,
   },
 ];
 
@@ -136,8 +107,7 @@ const CARD_GAMES_CARDS = [
     href: "/cards/poker/monad-main",
     tag: "9-MAX PVP",
     meta: "Blinds 5 / 10 MON",
-    accent: "from-[#6E54FF]/30 via-[#161D33] to-[#121622]",
-    icon: Spade,
+    chipAmount: 250,
   },
   {
     key: "blackjack",
@@ -146,8 +116,7 @@ const CARD_GAMES_CARDS = [
     href: "/cards/blackjack",
     tag: "3:2 PAYOUT",
     meta: "99.5% Optimal RTP",
-    accent: "from-[#00D4FF]/24 via-[#161D33] to-[#121622]",
-    icon: Spade,
+    chipAmount: 100,
   },
   {
     key: "hilo",
@@ -156,8 +125,7 @@ const CARD_GAMES_CARDS = [
     href: "/cards/hilo",
     tag: "STREAK",
     meta: "Cashout Anytime",
-    accent: "from-[#14B8A6]/24 via-[#161D33] to-[#121622]",
-    icon: ArrowUpDown,
+    chipAmount: 25,
   },
 ];
 
@@ -174,13 +142,25 @@ export default function LobbyPage() {
     setDepositModalOpen,
   } = usePlatform();
 
+  const [lobbyFilter, setLobbyFilter] = React.useState<
+    "all" | "originals" | "cards" | "futures"
+  >("all");
+  const latestReceipt = receipts[0];
+
   return (
     <div className="space-y-6">
-      {/* Live ZK Proof Marquee Strip */}
-      <div className="rounded-xl bg-[#121622] border border-white/[0.07] py-2 px-3 overflow-hidden flex items-center gap-3">
-        <span className="shrink-0 px-2 py-0.5 rounded-md bg-[#12B76A]/15 border border-[#12B76A]/35 text-[#12B76A] text-[10px] font-bold flex items-center gap-1">
+      {/* Live ZK Proof Ledger Ticker */}
+      <div className="pp-surface rounded-xl py-2 px-3 overflow-hidden flex items-center gap-3">
+        <span
+          style={{
+            backgroundColor: "var(--semantic-verified-bg)",
+            borderColor: "var(--semantic-verified-border)",
+            color: "var(--semantic-verified)",
+          }}
+          className="shrink-0 px-2.5 py-0.5 rounded-md border text-[10px] font-mono-num font-bold tracking-wider flex items-center gap-1.5"
+        >
           <ShieldCheck className="w-3 h-3" />
-          LIVE ZK STREAM
+          LIVE ZK LEDGER
         </span>
         <div className="overflow-hidden flex-1">
           <div className="animate-proof-marquee gap-2.5">
@@ -189,16 +169,24 @@ export default function LobbyPage() {
                 key={`${r.id}-${idx}`}
                 type="button"
                 onClick={() => inspectReceipt(r)}
-                className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#0B0D14] hover:bg-[#1C2336] border border-white/[0.07] text-[11px] whitespace-nowrap transition-colors cursor-pointer mr-2"
+                className="pp-well inline-flex items-center gap-2 px-2.5 py-1 rounded-lg hover:border-[var(--border-strong)] text-[11px] whitespace-nowrap transition-colors cursor-pointer mr-2"
               >
-                <span className="font-semibold text-white">{r.gameName}</span>
-                <span className="font-mono-num text-[#00D4FF] font-bold">
+                <span className="font-semibold text-[var(--text-primary)]">
+                  {r.gameName}
+                </span>
+                <span className="font-mono-num text-[var(--text-secondary)] font-bold">
                   {r.multiplier.toFixed(2)}x
                 </span>
-                <span className="font-mono-num text-[#F5A623]">
+                <span
+                  style={{ color: "var(--semantic-gold)" }}
+                  className="font-mono-num font-semibold"
+                >
                   {r.payoutMon.toFixed(1)} MON
                 </span>
-                <span className="text-[#12B76A] font-mono-num font-bold">
+                <span
+                  style={{ color: "var(--semantic-verified)" }}
+                  className="font-mono-num font-bold"
+                >
                   ✓ {r.proveTimeMs}ms
                 </span>
               </button>
@@ -207,124 +195,211 @@ export default function LobbyPage() {
         </div>
       </div>
 
-      {/* Hero Bento Banner */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-        <div className="xl:col-span-8 rounded-2xl bg-gradient-to-br from-[#231C52] via-[#151A2C] to-[#111522] border border-[#6E54FF]/35 p-6 sm:p-7 flex flex-col justify-between relative overflow-hidden">
-          <div className="space-y-3 max-w-2xl 2xl:pr-44 relative z-10">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#0B0D14]/80 border border-[#12B76A]/40 text-xs">
-              <ShieldCheck className="w-3.5 h-3.5 text-[#12B76A]" />
-              <span className="text-[#12B76A] font-bold">
-                MagnetarVM 120-bit ZK + poker_protocol
-              </span>
-              <span className="text-[#9AA4BF]">· Settled on Monad</span>
+      {/* Hero Editorial Ledger + House Solvency */}
+      <div className="grid grid-cols-1 2xl:grid-cols-12 gap-4">
+        <div className="2xl:col-span-8 pp-panel pp-ledger-grid rounded-2xl p-6 sm:p-7 flex flex-col justify-between relative overflow-hidden">
+          <BrandLogo
+            variant="emboss"
+            size={180}
+            className="text-[var(--text-primary)] opacity-[0.03] absolute -right-6 -bottom-8 pointer-events-none"
+          />
+
+          <div className="grid grid-cols-1 2xl:grid-cols-12 gap-6 items-start relative z-10">
+            <div className="2xl:col-span-7 space-y-3.5">
+              <div className="pp-well inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs">
+                <ShieldCheck
+                  style={{ color: "var(--semantic-verified)" }}
+                  className="w-3.5 h-3.5"
+                />
+                <span
+                  style={{ color: "var(--semantic-verified)" }}
+                  className="font-bold"
+                >
+                  MagnetarVM 120-bit ZK + poker_protocol
+                </span>
+                <span className="text-[var(--text-secondary)]">
+                  · Anti-Abort Bonded
+                </span>
+              </div>
+
+              <h1 className="font-display font-extrabold text-2xl sm:text-4xl tracking-tight text-[var(--text-primary)] leading-[1.1]">
+                The game proves itself.{" "}
+                <span
+                  style={{ color: "var(--brand-accent)" }}
+                  className="block sm:inline"
+                >
+                  Every round, proven.
+                </span>
+              </h1>
+
+              <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed max-w-xl">
+                Zero black-box servers and zero abort censorship. Active boards
+                stay encrypted via{" "}
+                <span className="font-mono-num text-[var(--text-primary)] font-semibold">
+                  Gls254Curve MPC
+                </span>{" "}
+                while every payout, 9-max poker hand, and 1000x liquidation
+                verifies inside your browser in{" "}
+                <span
+                  style={{ color: "var(--semantic-verified)" }}
+                  className="font-mono-num font-semibold"
+                >
+                  ~140ms
+                </span>{" "}
+                via{" "}
+                <span className="font-mono-num text-[var(--text-primary)]">
+                  magnetar_verifier.wasm
+                </span>
+                .
+              </p>
             </div>
 
-            <h1 className="font-display font-extrabold text-2xl sm:text-4xl tracking-tight text-white leading-[1.12]">
-              Every Bet, Poker Hand & 1000x Trade —{" "}
-              <span className="bg-gradient-to-r from-[#9F8BFF] via-[#00D4FF] to-[#12B76A] bg-clip-text text-transparent">
-                Mathematically Proven.
-              </span>
-            </h1>
-
-            <p className="text-xs sm:text-sm text-[#B4BED8] leading-relaxed max-w-xl">
-              Zero black-box servers. Active seeds stay 120-bit ZK hidden while
-              every payout, 9-max card shuffle, and 1000x liquidation verifies
-              inside your browser in{" "}
-              <span className="font-mono-num text-white font-semibold">
-                ~140ms
-              </span>{" "}
-              via{" "}
-              <span className="font-mono-num text-[#12B76A]">
-                magnetar_verifier.wasm
-              </span>
-              .
-            </p>
+            {/* Signature Warm Ivory Paper ZK Receipt Preview */}
+            {latestReceipt ? (
+              <div className="2xl:col-span-5">
+                <button
+                  type="button"
+                  onClick={() => inspectReceipt(latestReceipt)}
+                  className="pp-receipt w-full rounded-xl p-3.5 text-left space-y-2 transition-transform hover:-translate-y-0.5 cursor-pointer"
+                >
+                  <div className="flex items-center justify-between border-b border-[var(--receipt-border)] pb-2">
+                    <span className="font-mono-num text-[10px] font-bold uppercase tracking-wider text-[var(--receipt-muted)]">
+                      ZK ROUND RECEIPT · {latestReceipt.id}
+                    </span>
+                    <span
+                      style={{ color: "var(--receipt-verified)" }}
+                      className="font-mono-num text-[10px] font-bold flex items-center gap-1"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      120-BIT VERIFIED
+                    </span>
+                  </div>
+                  <div className="flex items-baseline justify-between">
+                    <div>
+                      <div className="font-display font-extrabold text-sm text-[var(--receipt-fg)]">
+                        {latestReceipt.gameName}
+                      </div>
+                      <div className="font-mono-num text-[10px] text-[var(--receipt-muted)]">
+                        {latestReceipt.summaryDetail}
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <div
+                        style={{ color: "var(--receipt-gold)" }}
+                        className="font-mono-num font-extrabold text-sm"
+                      >
+                        {latestReceipt.payoutMon.toFixed(2)} MON
+                      </div>
+                      <div className="font-mono-num text-[10px] text-[var(--receipt-muted)]">
+                        Prove {latestReceipt.proveTimeMs}ms · Audit →
+                      </div>
+                    </div>
+                  </div>
+                </button>
+              </div>
+            ) : null}
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 pt-6 relative z-10">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5 pt-5 sm:pt-6 relative z-10">
             <Link
               href="/originals/mines"
-              className="px-5 py-2.5 rounded-xl bg-[#6E54FF] hover:bg-[#826BFF] text-white font-bold text-xs sm:text-sm shadow-[0_0_24px_rgba(110,84,255,0.45)] transition-all flex items-center gap-2"
+              className="col-span-2 sm:w-auto pp-btn-primary px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2"
             >
               <Zap className="w-4 h-4" />
-              <span>Play ZK Originals</span>
+              <span>Play Mental Mines</span>
             </Link>
             <Link
               href="/cards/poker/monad-main"
-              className="px-4 py-2.5 rounded-xl bg-[#1C2336] hover:bg-[#26304A] border border-white/15 text-white font-bold text-xs sm:text-sm transition-colors flex items-center gap-2"
+              className="pp-btn-secondary px-3.5 sm:px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 sm:gap-2"
             >
-              <Spade className="w-4 h-4 text-[#00D4FF]" />
-              <span>9-Max Mental Poker</span>
+              <Spade className="w-4 h-4 text-[var(--brand-accent)] shrink-0" />
+              <span className="truncate">9-Max Poker</span>
             </Link>
             <Link
               href="/futures"
-              className="px-4 py-2.5 rounded-xl bg-[#1C2336] hover:bg-[#26304A] border border-white/15 text-white font-bold text-xs sm:text-sm transition-colors flex items-center gap-2"
+              className="pp-btn-secondary px-3.5 sm:px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 sm:gap-2"
             >
-              <Flame className="w-4 h-4 text-[#FF4D6D]" />
-              <span>1000x Arena</span>
+              <Flame
+                style={{ color: "var(--semantic-danger)" }}
+                className="w-4 h-4 shrink-0"
+              />
+              <span className="truncate">1000x Arena</span>
             </Link>
             <button
               type="button"
               onClick={() => setDepositModalOpen(true)}
-              className="px-4 py-2.5 rounded-xl bg-[#F5A623]/15 hover:bg-[#F5A623]/25 border border-[#F5A623]/40 text-[#F5A623] font-bold text-xs sm:text-sm transition-colors cursor-pointer"
+              className="col-span-2 sm:w-auto pp-btn-gold px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm cursor-pointer"
             >
-              + Instant Monad Deposit
+              + Deposit MON
             </button>
-          </div>
-
-          {/* Decorative Floating Royal Flush Preview (non-overlapping on wide viewports) */}
-          <div className="hidden 2xl:flex items-center gap-1.5 absolute right-6 top-6 opacity-90 pointer-events-none">
-            <PlayingCard card="A♠" size="sm" className="-rotate-6" />
-            <PlayingCard card="K♠" size="sm" className="-rotate-2" />
-            <PlayingCard card="Q♥" size="sm" highlighted className="rotate-3" />
           </div>
         </div>
 
-        {/* Right KPI & House Vault Snapshot Card */}
-        <div className="xl:col-span-4 rounded-2xl bg-[#121622] border border-white/[0.08] p-5 flex flex-col justify-between space-y-4">
+        {/* Right KPI & House Solvency Ledger */}
+        <div className="2xl:col-span-4 pp-panel rounded-2xl p-5 flex flex-col justify-between space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Vault className="w-4 h-4 text-[#F5A623]" />
-              <span className="font-display font-bold text-sm text-white">
-                House Vault & Solvency
+              <Vault
+                style={{ color: "var(--semantic-gold)" }}
+                className="w-4 h-4"
+              />
+              <span className="font-display font-bold text-sm text-[var(--text-primary)]">
+                House Solvency Ledger
               </span>
             </div>
             <Link
               href="/vault"
-              className="text-xs font-semibold text-[#8A73FF] hover:underline flex items-center gap-0.5"
+              className="text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-0.5 transition-colors"
             >
               Stake ppLP <ArrowUpRight className="w-3.5 h-3.5" />
             </Link>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
-            <div className="p-3 rounded-xl bg-[#0B0D14] border border-[#F5A623]/25">
-              <div className="text-[11px] text-[#9AA4BF]">House Bankroll</div>
-              <div className="font-mono-num font-bold text-base text-[#F5A623] mt-0.5">
-                {vaultTvlMon.toLocaleString()} MON
+          <div className="grid grid-cols-2 sm:grid-cols-4 2xl:grid-cols-2 gap-2.5">
+            <div
+              style={{ borderColor: "var(--semantic-gold-border)" }}
+              className="pp-well p-3 rounded-xl border"
+            >
+              <div className="text-[11px] text-[var(--text-secondary)]">
+                House Bankroll
               </div>
-              <div className="text-[10px] font-mono-num text-[#14B8A6] mt-0.5">
+              <div
+                style={{ color: "var(--semantic-gold)" }}
+                className="font-mono-num font-bold text-sm sm:text-base mt-0.5 truncate"
+              >
+                {Math.round(vaultTvlMon).toLocaleString()} MON
+              </div>
+              <div
+                style={{ color: "var(--semantic-verified)" }}
+                className="text-[10px] font-mono-num mt-0.5"
+              >
                 {vaultApy}% Real Yield APY
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-[#0B0D14] border border-white/[0.06]">
-              <div className="text-[11px] text-[#9AA4BF]">Kelly Max Win/Bet</div>
-              <div className="font-mono-num font-bold text-base text-white mt-0.5">
-                {kellyMaxPayoutMon.toLocaleString()} MON
+            <div className="pp-well p-3 rounded-xl">
+              <div className="text-[11px] text-[var(--text-secondary)]">
+                Kelly Max Win/Bet
               </div>
-              <div className="text-[10px] text-[#636D8A] mt-0.5">
+              <div className="font-mono-num font-bold text-sm sm:text-base text-[var(--text-primary)] mt-0.5 truncate">
+                {Math.round(kellyMaxPayoutMon).toLocaleString()} MON
+              </div>
+              <div className="text-[10px] text-[var(--text-muted)] mt-0.5">
                 1.5% Vault Cap in zkVM
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-[#0B0D14] border border-white/[0.06]">
-              <div className="text-[11px] text-[#9AA4BF]">Total ZK Volume</div>
-              <div className="font-mono-num font-bold text-sm text-white mt-0.5">
+            <div className="pp-well p-3 rounded-xl">
+              <div className="text-[11px] text-[var(--text-secondary)]">
+                Total ZK Volume
+              </div>
+              <div className="font-mono-num font-bold text-sm text-[var(--text-primary)] mt-0.5">
                 {(totalVolumeMon / 1_000_000).toFixed(2)}M MON
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-[#0B0D14] border border-white/[0.06]">
-              <div className="text-[11px] text-[#9AA4BF]">$PPLAY Burned</div>
-              <div className="font-mono-num font-bold text-sm text-white mt-0.5">
+            <div className="pp-well p-3 rounded-xl">
+              <div className="text-[11px] text-[var(--text-secondary)]">
+                $PPLAY Retired
+              </div>
+              <div className="font-mono-num font-bold text-sm text-[var(--text-primary)] mt-0.5">
                 {Math.round(pplayBurned).toLocaleString()}
               </div>
             </div>
@@ -332,7 +407,12 @@ export default function LobbyPage() {
 
           <Link
             href="/fairness"
-            className="w-full py-2.5 px-3 rounded-xl bg-[#12B76A]/15 hover:bg-[#12B76A]/25 border border-[#12B76A]/35 text-[#12B76A] text-xs font-bold flex items-center justify-center gap-2 transition-colors"
+            style={{
+              backgroundColor: "var(--semantic-verified-bg)",
+              borderColor: "var(--semantic-verified-border)",
+              color: "var(--semantic-verified)",
+            }}
+            className="w-full py-2.5 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 hover:brightness-110 transition-all"
           >
             <Cpu className="w-4 h-4" />
             <span>Open Browser Dual-WASM Verifier Lab</span>
@@ -340,144 +420,210 @@ export default function LobbyPage() {
         </div>
       </div>
 
-      {/* Section 1: Provably Fair Originals (10 Games Bento Grid) */}
-      <section className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="font-display font-bold text-lg text-white">
-              ProofPlay Originals{" "}
-              <span className="text-xs font-mono-num text-[#8A73FF] align-middle ml-1">
-                10 GAMES
-              </span>
-            </h2>
-            <p className="text-xs text-[#9AA4BF]">
-              Instant soft-confirm gameplay · Active seed hidden via MagnetarVM{" "}
-              <code className="text-[#00D4FF]">SYS_HINT</code>
-            </p>
-          </div>
-          <span className="px-2.5 py-1 rounded-lg bg-[#12B76A]/15 border border-[#12B76A]/30 text-[#12B76A] text-[11px] font-bold">
-            ~65ms CPU ZK Proof / Bet
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
-          {ORIGINALS_CARDS.map((g) => {
-            const Icon = g.icon;
+      {/* Tactile Category Filter Rail (Mobile & Desktop) */}
+      <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+        <div className="inline-flex items-center gap-1 pp-surface p-1 rounded-xl shrink-0">
+          {(
+            [
+              { id: "all", label: "All Arenas (14)" },
+              { id: "originals", label: "Originals (10)" },
+              { id: "cards", label: "Encrypted Cards (3)" },
+              { id: "futures", label: "1000x Perps" },
+            ] as const
+          ).map((f) => {
+            const active = lobbyFilter === f.id;
             return (
-              <Link
-                key={g.key}
-                href={g.href}
-                className={`pp-shine-card group rounded-2xl bg-gradient-to-br ${g.accent} border border-white/[0.08] hover:border-[#6E54FF]/65 p-4 flex flex-col justify-between min-h-[156px] transition-all duration-200 hover:-translate-y-1 hover:shadow-[0_12px_30px_rgba(110,84,255,0.2)]`}
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setLobbyFilter(f.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+                  active
+                    ? "pp-btn-primary"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
               >
-                <div className="flex items-center justify-between">
-                  <span className="px-2 py-0.5 rounded bg-[#0B0D14]/75 text-[10px] font-mono-num font-bold text-[#00D4FF]">
-                    {g.tag}
-                  </span>
-                  <Icon className="w-5 h-5 text-white/80 group-hover:text-[#8A73FF] group-hover:scale-110 transition-all" />
-                </div>
-
-                <div className="space-y-1 my-3">
-                  <div className="font-display font-extrabold text-lg text-white flex items-center justify-between">
-                    <span>{g.title}</span>
-                    <ArrowUpRight className="w-4 h-4 text-[#8A73FF] opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all" />
-                  </div>
-                  <p className="text-[11px] text-[#9AA4BF] leading-snug">
-                    {g.subtitle}
-                  </p>
-                </div>
-
-                <div className="flex items-center justify-between text-[11px] pt-2 border-t border-white/[0.06]">
-                  <span className="font-mono-num text-white/90 font-semibold">
-                    Max {g.maxWin}
-                  </span>
-                  <span className="text-[#12B76A] font-bold">ZK ✓</span>
-                </div>
-              </Link>
+                {f.label}
+              </button>
             );
           })}
         </div>
-      </section>
 
-      {/* Section 1.5: Encrypted Card Games Bento (3 Games) */}
+        <span
+          style={{
+            backgroundColor: "var(--semantic-verified-bg)",
+            borderColor: "var(--semantic-verified-border)",
+            color: "var(--semantic-verified)",
+          }}
+          className="hidden sm:inline-flex px-2.5 py-1 rounded-lg border text-[11px] font-mono-num font-bold shrink-0"
+        >
+          ✓ ~65ms ZK Proof / Bet
+        </span>
+      </div>
+
+      {/* Section 1: Provably Fair Originals (2-Col Mobile / 5-Col Desktop Tactile Emblem Cards) */}
+      {lobbyFilter === "all" || lobbyFilter === "originals" ? (
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="font-display font-bold text-lg text-white">
-              ZK Encrypted Card Games{" "}
-              <span className="text-xs font-mono-num text-[#00D4FF] align-middle ml-1">
-                3 GAMES
+            <h2 className="font-display font-bold text-base sm:text-lg text-[var(--text-primary)]">
+              ProofPlay Originals{" "}
+              <span className="text-xs font-mono-num text-[var(--text-muted)] align-middle ml-1.5">
+                10 GAMES
               </span>
             </h2>
-            <p className="text-xs text-[#9AA4BF]">
-              Zero-knowledge shuffled decks · Poker, Blackjack &amp; HiLo verified in-browser
+            <p className="text-[11px] sm:text-xs text-[var(--text-secondary)]">
+              Tactile low-latency execution · Active board hidden via MagnetarVM{" "}
+              <code className="font-mono-num text-[var(--text-primary)]">
+                SYS_HINT
+              </code>{" "}
+              &amp;{" "}
+              <code className="font-mono-num text-[var(--text-primary)]">
+                Gls254Curve
+              </code>
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3">
+          {ORIGINALS_CARDS.map((g) => (
+            <Link
+              key={g.key}
+              href={g.href}
+              className="pp-panel pp-shine-card group rounded-2xl p-3 sm:p-4 flex flex-col justify-between min-h-[156px] sm:min-h-[184px] transition-all duration-200 hover:-translate-y-1 hover:border-[var(--border-strong)]"
+            >
+              <div className="flex items-start justify-between gap-1.5">
+                <span className="pp-well px-1.5 sm:px-2 py-0.5 rounded text-[9px] sm:text-[10px] font-mono-num font-bold text-[var(--text-secondary)] tracking-wider truncate">
+                  {g.tag}
+                </span>
+                <div className="pp-emblem-well w-10 h-10 sm:w-12 sm:h-12 rounded-xl p-1 sm:p-1.5 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105">
+                  <GameArtwork gameKey={g.key} className="w-full h-full" />
+                </div>
+              </div>
+
+              <div className="space-y-0.5 sm:space-y-1 my-2">
+                <div className="font-display font-extrabold text-sm sm:text-base text-[var(--text-primary)] flex items-center justify-between">
+                  <span className="truncate">{g.title}</span>
+                  <ArrowUpRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[var(--brand-accent)] opacity-60 sm:opacity-0 sm:-translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all shrink-0" />
+                </div>
+                <p className="text-[10px] sm:text-[11px] text-[var(--text-secondary)] leading-snug line-clamp-2">
+                  {g.subtitle}
+                </p>
+              </div>
+
+              <div className="flex items-center justify-between text-[10px] sm:text-[11px] pt-2 border-t border-[var(--border-subtle)]">
+                <span className="font-mono-num text-[var(--text-primary)] font-semibold truncate">
+                  {g.maxWin}
+                </span>
+                <span
+                  style={{ color: "var(--semantic-verified)" }}
+                  className="font-mono-num font-bold shrink-0"
+                >
+                  ZK ✓
+                </span>
+              </div>
+            </Link>
+          ))}
+        </div>
+      </section>
+      ) : null}
+
+      {/* Section 1.5: Encrypted Card Games (3 Felt & Emblem Cards) */}
+      {lobbyFilter === "all" || lobbyFilter === "cards" ? (
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display font-bold text-base sm:text-lg text-[var(--text-primary)]">
+              Encrypted Card Tables{" "}
+              <span className="text-xs font-mono-num text-[var(--text-muted)] align-middle ml-1.5">
+                3 TABLES
+              </span>
+            </h2>
+            <p className="text-[11px] sm:text-xs text-[var(--text-secondary)]">
+              Zero-knowledge shuffled 52-card decks · Poker, Blackjack &amp; HiLo
+              verified in-browser
             </p>
           </div>
           <Link
             href="/cards/poker"
-            className="text-xs font-semibold text-[#8A73FF] hover:underline flex items-center gap-1"
+            className="text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-1 transition-colors"
           >
             Browse Card Lobby <ArrowUpRight className="w-3.5 h-3.5" />
           </Link>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          {CARD_GAMES_CARDS.map((c) => {
-            const Icon = c.icon;
-            return (
-              <Link
-                key={c.key}
-                href={c.href}
-                className={`pp-shine-card group rounded-2xl bg-gradient-to-br ${c.accent} border border-white/[0.08] hover:border-[#00D4FF]/55 p-4 flex flex-col justify-between min-h-[136px] transition-all duration-200 hover:-translate-y-1 hover:shadow-[0_12px_28px_rgba(0,212,255,0.14)]`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="px-2 py-0.5 rounded bg-[#0B0D14]/75 text-[10px] font-mono-num font-bold text-[#00D4FF]">
+          {CARD_GAMES_CARDS.map((c) => (
+            <Link
+              key={c.key}
+              href={c.href}
+              className="pp-panel pp-shine-card group rounded-2xl p-4 flex flex-col justify-between min-h-[148px] sm:min-h-[158px] transition-all duration-200 hover:-translate-y-1 hover:border-[var(--border-strong)]"
+            >
+              <div className="flex items-start justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="pp-well px-2 py-0.5 rounded text-[10px] font-mono-num font-bold text-[var(--text-secondary)] tracking-wider">
                     {c.tag}
                   </span>
-                  <Icon className="w-5 h-5 text-white/80 group-hover:text-[#00D4FF] group-hover:scale-110 transition-all" />
+                  <ChipStack3D amountMon={c.chipAmount} size="xs" />
                 </div>
-
-                <div className="space-y-1 my-2.5">
-                  <div className="font-display font-extrabold text-lg text-white flex items-center justify-between">
-                    <span>{c.title}</span>
-                    <span className="text-[11px] font-bold text-[#8A73FF] opacity-80 group-hover:opacity-100 flex items-center gap-0.5">
-                      Play <ArrowUpRight className="w-3.5 h-3.5" />
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-[#9AA4BF] leading-snug">
-                    {c.subtitle}
-                  </p>
+                <div className="pp-emblem-well w-12 h-12 rounded-xl p-1.5 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105">
+                  <GameArtwork gameKey={c.key} className="w-full h-full" />
                 </div>
+              </div>
 
-                <div className="flex items-center justify-between text-[11px] pt-2 border-t border-white/[0.06]">
-                  <span className="font-mono-num text-white/90 font-semibold">
-                    {c.meta}
+              <div className="space-y-1 my-2">
+                <div className="font-display font-extrabold text-lg text-[var(--text-primary)] flex items-center justify-between">
+                  <span>{c.title}</span>
+                  <span className="text-[11px] font-bold text-[var(--brand-accent)] flex items-center gap-0.5">
+                    Enter <ArrowUpRight className="w-3.5 h-3.5" />
                   </span>
-                  <span className="text-[#12B76A] font-bold">ZK Deck ✓</span>
                 </div>
-              </Link>
-            );
-          })}
+                <p className="text-[11px] text-[var(--text-secondary)] leading-snug">
+                  {c.subtitle}
+                </p>
+              </div>
+
+              <div className="flex items-center justify-between text-[11px] pt-2 border-t border-[var(--border-subtle)]">
+                <span className="font-mono-num text-[var(--text-primary)] font-semibold">
+                  {c.meta}
+                </span>
+                <span
+                  style={{ color: "var(--semantic-verified)" }}
+                  className="font-mono-num font-bold"
+                >
+                  ZK Deck ✓
+                </span>
+              </div>
+            </Link>
+          ))}
         </div>
       </section>
+      ) : null}
 
       {/* Section 2: Split Grid — PvP Mental Poker + 1000x Crypto Futures Arena */}
+      {lobbyFilter === "all" ||
+      lobbyFilter === "cards" ||
+      lobbyFilter === "futures" ? (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* PvP Encrypted Card Rooms */}
-        <div className="lg:col-span-6 rounded-2xl bg-[#121622] border border-white/[0.08] p-5 space-y-4">
+        <div className="lg:col-span-6 pp-panel rounded-2xl p-5 space-y-4">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="font-display font-bold text-base text-white flex items-center gap-2">
-                <Spade className="w-4 h-4 text-[#8A73FF]" />
+              <h3 className="font-display font-bold text-base text-[var(--text-primary)] flex items-center gap-2">
+                <Spade className="w-4 h-4 text-[var(--brand-accent)]" />
                 PvP Mental-Poker Rooms
               </h3>
-              <p className="text-xs text-[#9AA4BF]">
-                Powered by <code className="text-white">poker_protocol</code> ·
-                Server never sees hole cards
+              <p className="text-xs text-[var(--text-secondary)]">
+                Powered by{" "}
+                <code className="font-mono-num text-[var(--text-primary)]">
+                  poker_protocol
+                </code>{" "}
+                · Server never sees hole cards
               </p>
             </div>
             <Link
               href="/cards/poker"
-              className="px-3 py-1.5 rounded-xl bg-[#1C2336] hover:bg-[#26304A] text-xs font-bold text-white"
+              className="pp-btn-secondary px-3 py-1.5 rounded-xl text-xs font-bold"
             >
               All Tables
             </Link>
@@ -487,17 +633,19 @@ export default function LobbyPage() {
             {[
               {
                 id: "monad-main",
-                name: "Monad Metropolis #1",
+                name: "Proof Ledger Main #1",
                 stakes: "5 / 10 MON",
                 seats: "7 / 9",
                 handsVerified: 1428,
+                chipTier: 100,
               },
               {
                 id: "high-roller",
-                name: "Obsidian High Roller",
+                name: "Ivory High Roller",
                 stakes: "25 / 50 MON",
                 seats: "5 / 9",
                 handsVerified: 612,
+                chipTier: 500,
               },
               {
                 id: "micro-fast",
@@ -505,28 +653,43 @@ export default function LobbyPage() {
                 stakes: "1 / 2 MON",
                 seats: "6 / 6",
                 handsVerified: 3891,
+                chipTier: 20,
               },
             ].map((tb) => (
               <Link
                 key={tb.id}
                 href={`/cards/poker/${tb.id}`}
-                className="p-3 rounded-xl bg-[#0B0D14] hover:bg-[#171C2D] border border-white/[0.06] flex items-center justify-between transition-colors"
+                className="pp-well hover:border-[var(--border-strong)] p-3 rounded-xl flex items-center justify-between transition-colors"
               >
-                <div>
-                  <div className="text-xs font-bold text-white">{tb.name}</div>
-                  <div className="text-[11px] text-[#9AA4BF] font-mono-num">
-                    Blinds{" "}
-                    <span className="text-[#F5A623] font-semibold">
-                      {tb.stakes}
-                    </span>{" "}
-                    · Seats {tb.seats}
+                <div className="flex items-center gap-3">
+                  <ChipStack3D amountMon={tb.chipTier} size="xs" />
+                  <div>
+                    <div className="text-xs font-bold text-[var(--text-primary)]">
+                      {tb.name}
+                    </div>
+                    <div className="text-[11px] text-[var(--text-secondary)] font-mono-num">
+                      Blinds{" "}
+                      <span
+                        style={{ color: "var(--semantic-gold)" }}
+                        className="font-semibold"
+                      >
+                        {tb.stakes}
+                      </span>{" "}
+                      · Seats {tb.seats}
+                    </div>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="px-2 py-1 rounded bg-[#12B76A]/15 text-[#12B76A] font-mono-num text-[10px] font-bold">
+                  <span
+                    style={{
+                      backgroundColor: "var(--semantic-verified-bg)",
+                      color: "var(--semantic-verified)",
+                    }}
+                    className="px-2 py-1 rounded font-mono-num text-[10px] font-bold"
+                  >
                     ✓ {tb.handsVerified} Hands
                   </span>
-                  <span className="px-2.5 py-1 rounded-lg bg-[#6E54FF] text-white text-xs font-bold">
+                  <span className="pp-btn-primary px-2.5 py-1 rounded-lg text-xs font-bold">
                     Join
                   </span>
                 </div>
@@ -536,59 +699,80 @@ export default function LobbyPage() {
         </div>
 
         {/* 1000x Crypto Futures Live Markets */}
-        <div className="lg:col-span-6 rounded-2xl bg-[#121622] border border-white/[0.08] p-5 space-y-4">
+        <div className="lg:col-span-6 pp-panel rounded-2xl p-5 space-y-4">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="font-display font-bold text-base text-white flex items-center gap-2">
-                <Flame className="w-4 h-4 text-[#FF4D6D]" />
+              <h3 className="font-display font-bold text-base text-[var(--text-primary)] flex items-center gap-2">
+                <Flame
+                  style={{ color: "var(--semantic-danger)" }}
+                  className="w-4 h-4"
+                />
                 1000x Crypto Futures Arena
               </h3>
-              <p className="text-xs text-[#9AA4BF]">
+              <p className="text-xs text-[var(--text-secondary)]">
                 Zero slippage · 0% Entry Fee option · Bust price proven in
                 MagnetarVM
               </p>
             </div>
             <Link
               href="/futures"
-              className="px-3 py-1.5 rounded-xl bg-[#6E54FF] hover:bg-[#826BFF] text-xs font-bold text-white"
+              className="pp-btn-primary px-3 py-1.5 rounded-xl text-xs font-bold"
             >
               Trade 1000x
             </Link>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 sm:grid-cols-4 2xl:grid-cols-2 gap-2.5">
             {(["MON", "BTC", "ETH", "SOL"] as const).map((sym) => {
               const t = tickers[sym];
               return (
                 <Link
                   key={sym}
                   href={`/futures?asset=${sym}`}
-                  className="p-3 rounded-xl bg-[#0B0D14] hover:bg-[#171C2D] border border-white/[0.06] flex flex-col justify-between transition-colors"
+                  className="pp-well hover:border-[var(--border-strong)] p-3 rounded-xl flex flex-col justify-between transition-colors"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-display font-bold text-sm text-white">
+                    <span className="font-display font-bold text-sm text-[var(--text-primary)]">
                       {sym}/USD
                     </span>
-                    <span className="px-1.5 py-0.5 rounded bg-[#14B8A6]/15 text-[#14B8A6] font-mono-num text-[10px] font-bold">
+                    <span
+                      style={{
+                        backgroundColor: "var(--semantic-verified-bg)",
+                        color: "var(--semantic-verified)",
+                      }}
+                      className="px-1.5 py-0.5 rounded font-mono-num text-[10px] font-bold"
+                    >
                       +{t.change24h}%
                     </span>
                   </div>
-                  <div className="font-mono-num font-bold text-base text-white mt-2">
+                  <div className="font-mono-num font-bold text-base text-[var(--text-primary)] mt-2">
                     $
                     {t.price.toLocaleString("en-US", {
                       minimumFractionDigits: t.price < 20 ? 4 : 2,
                       maximumFractionDigits: t.price < 20 ? 4 : 2,
                     })}
                   </div>
-                  <div className="text-[10px] text-[#636D8A] mt-1 flex items-center justify-between">
+                  <div className="text-[10px] text-[var(--text-muted)] mt-1 flex items-center justify-between">
                     <span>Up to 1000x</span>
-                    <span className="text-[#12B76A]">ZK Bust Proof ✓</span>
+                    <span
+                      style={{ color: "var(--semantic-verified)" }}
+                      className="font-mono-num font-semibold"
+                    >
+                      ZK Bust ✓
+                    </span>
                   </div>
                 </Link>
               );
             })}
           </div>
         </div>
+      </div>
+      ) : null}
+
+      {/* Monochrome Settlement Infrastructure Bar */}
+      <div className="pp-surface rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-num text-[var(--text-muted)]">
+        <span>PROOFPLAY DUAL-ENGINE ROLLUP · MAGNETARVM RV64IM + POKER_PROTOCOL GLS254</span>
+        <span>SETTLED ON MONAD · CHAIN ID 10143 · 400MS BLOCK FINALITY</span>
       </div>
     </div>
   );

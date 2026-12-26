@@ -54,11 +54,10 @@ export default function LimboGamePage() {
   const [wager, setWager] = useState<string>("10");
   const [targetInput, setTargetInput] = useState<string>("2.00");
   const [chanceInput, setChanceInput] = useState<string>(
-    computeLimboWinChance(2.0).toFixed(2)
+    computeLimboWinChance(2.0).toFixed(2),
   );
   const [hotkeysEnabled, setHotkeysEnabled] = useState<boolean>(true);
 
-  // Auto-bet configuration
   const [autoBetsTotal, setAutoBetsTotal] = useState<string>("25");
   const [stopOnProfit, setStopOnProfit] = useState<string>("0");
   const [stopOnLoss, setStopOnLoss] = useState<string>("0");
@@ -68,10 +67,11 @@ export default function LimboGamePage() {
     pnl: 0,
   });
 
-  // Live animation & result state
   const [rolling, setRolling] = useState<boolean>(false);
   const [displayMultiplier, setDisplayMultiplier] = useState<number>(3.42);
-  const [outcomeState, setOutcomeState] = useState<"idle" | "rolling" | "win" | "bigwin" | "bust">("win");
+  const [outcomeState, setOutcomeState] = useState<
+    "idle" | "rolling" | "win" | "bigwin" | "bust"
+  >("win");
   const [animSeq, setAnimSeq] = useState<number>(0);
   const [lastPayout, setLastPayout] = useState<number | null>(null);
   const [history, setHistory] = useState<LimboHistoryItem[]>(INITIAL_HISTORY);
@@ -99,19 +99,23 @@ export default function LimboGamePage() {
 
   const parsedTarget = Math.max(
     LIMBO_MIN_TARGET,
-    Math.min(LIMBO_MAX_TARGET, Number(targetInput) || 2.0)
+    Math.min(LIMBO_MAX_TARGET, Number(targetInput) || 2.0),
   );
   const computedWinChance = computeLimboWinChance(parsedTarget);
   const numericWager = Number(wager) || 0;
   const estProfit = Math.max(
     0,
-    Math.min(kellyMaxPayoutMon, numericWager * (parsedTarget - 1))
+    Math.min(kellyMaxPayoutMon, numericWager * (parsedTarget - 1)),
   );
 
   const handleTargetChange = (raw: string) => {
     setTargetInput(raw);
     const val = Number(raw);
-    if (Number.isFinite(val) && val >= LIMBO_MIN_TARGET && val <= LIMBO_MAX_TARGET) {
+    if (
+      Number.isFinite(val) &&
+      val >= LIMBO_MIN_TARGET &&
+      val <= LIMBO_MAX_TARGET
+    ) {
       setChanceInput(computeLimboWinChance(val).toFixed(2));
     }
   };
@@ -119,7 +123,7 @@ export default function LimboGamePage() {
   const handleTargetBlur = () => {
     const clamped = Math.max(
       LIMBO_MIN_TARGET,
-      Math.min(LIMBO_MAX_TARGET, Number(targetInput) || 2.0)
+      Math.min(LIMBO_MAX_TARGET, Number(targetInput) || 2.0),
     );
     setTargetInput(clamped.toFixed(2));
     setChanceInput(computeLimboWinChance(clamped).toFixed(2));
@@ -159,14 +163,13 @@ export default function LimboGamePage() {
 
         const tick = (now: number) => {
           const t = Math.min(1, (now - start) / durationMs);
-          // Exponential surge feel for larger multipliers, crisp linear-ease for small ones
           const eased = 1 - Math.pow(1 - t, 3);
           const current =
             finalValue > 5
               ? Math.pow(finalValue, eased)
               : startVal + (finalValue - startVal) * eased;
           setDisplayMultiplier(
-            t < 1 ? Math.max(1.0, Number(current.toFixed(2))) : finalValue
+            t < 1 ? Math.max(1.0, Number(current.toFixed(2))) : finalValue,
           );
 
           if (t < 1) {
@@ -180,7 +183,7 @@ export default function LimboGamePage() {
         rafRef.current = requestAnimationFrame(tick);
       });
     },
-    []
+    [],
   );
 
   const executeSingleBet = useCallback(
@@ -188,7 +191,7 @@ export default function LimboGamePage() {
       const bet = Number(wager);
       const target = Math.max(
         LIMBO_MIN_TARGET,
-        Math.min(LIMBO_MAX_TARGET, Number(targetInput) || 2.0)
+        Math.min(LIMBO_MAX_TARGET, Number(targetInput) || 2.0),
       );
       if (
         !Number.isFinite(bet) ||
@@ -258,7 +261,7 @@ export default function LimboGamePage() {
       recordGameSettlement,
       targetInput,
       wager,
-    ]
+    ],
   );
 
   const stopAutoBet = useCallback(() => {
@@ -320,7 +323,6 @@ export default function LimboGamePage() {
     wager,
   ]);
 
-  // Spacebar hotkey for rapid manual rolls
   useEffect(() => {
     if (!hotkeysEnabled) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -366,28 +368,46 @@ export default function LimboGamePage() {
       {/* Top Title + Recent Result Pills */}
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div className="flex items-center gap-2.5 flex-wrap">
-          <div className="w-8 h-8 rounded-xl bg-[#00D4FF]/15 border border-[#00D4FF]/35 flex items-center justify-center">
-            <Rocket className="w-4 h-4 text-[#00D4FF]" />
+          <div className="pp-panel w-8 h-8 rounded-xl flex items-center justify-center">
+            <Rocket className="w-4 h-4 text-[var(--brand-accent)]" />
           </div>
-          <h1 className="font-display font-extrabold text-xl text-white">
+          <h1 className="font-display font-extrabold text-xl text-[var(--text-primary)]">
             ZK Limbo
           </h1>
-          <span className="px-2 py-0.5 rounded bg-[#12B76A]/15 border border-[#12B76A]/35 text-[#12B76A] text-[10px] font-bold">
+          <span
+            style={{
+              backgroundColor: "var(--semantic-verified-bg)",
+              borderColor: "var(--semantic-verified-border)",
+              color: "var(--semantic-verified)",
+            }}
+            className="px-2 py-0.5 rounded border text-[10px] font-bold"
+          >
             99.0% RTP · Up to 10,000x · Zero Seed-Leak ZK
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full">
           {history.slice(0, 10).map((item, idx) => (
             <span
               key={`${idx}-${item.value}`}
               title={`Rolled ${item.value.toFixed(2)}x vs ${item.target.toFixed(2)}x`}
-              className={`px-2.5 py-1 rounded-lg font-mono-num text-xs font-bold border ${
+              style={
                 item.won
                   ? item.value >= 10
-                    ? "bg-[#F5A623]/15 text-[#F5A623] border-[#F5A623]/45"
-                    : "bg-[#00D4FF]/15 text-[#00D4FF] border-[#00D4FF]/40"
-                  : "bg-[#161B2A] text-[#636D8A] border-white/[0.06]"
+                    ? {
+                        backgroundColor: "var(--semantic-gold-bg)",
+                        borderColor: "var(--semantic-gold-border)",
+                        color: "var(--semantic-gold)",
+                      }
+                    : {
+                        backgroundColor: "var(--semantic-verified-bg)",
+                        borderColor: "var(--semantic-verified-border)",
+                        color: "var(--semantic-verified)",
+                      }
+                  : undefined
+              }
+              className={`shrink-0 px-2.5 py-1 rounded-lg font-mono-num text-xs font-bold border ${
+                item.won ? "" : "pp-panel text-[var(--text-muted)]"
               }`}
             >
               {item.value.toFixed(2)}x
@@ -397,10 +417,9 @@ export default function LimboGamePage() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Left Control Panel (Manual + Auto-Bet) */}
-        <div className="lg:col-span-4 rounded-2xl bg-[#161B2A] border border-white/[0.08] p-4 space-y-4">
-          {/* Manual / Auto Tabs */}
-          <div className="grid grid-cols-2 p-1 rounded-xl bg-[#0B0D14] border border-white/[0.06]">
+        {/* Left Control Panel */}
+        <div className="order-2 lg:order-1 lg:col-span-4 pp-panel rounded-2xl p-4 space-y-4">
+          <div className="pp-well grid grid-cols-2 p-1 rounded-xl">
             <button
               type="button"
               disabled={autoRunning}
@@ -408,10 +427,10 @@ export default function LimboGamePage() {
                 playSfx("click");
                 setMode("manual");
               }}
-              className={`py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+              className={`py-2 rounded-lg text-xs font-bold cursor-pointer ${
                 mode === "manual"
-                  ? "bg-[#6E54FF] text-white shadow-[0_0_12px_rgba(110,84,255,0.35)]"
-                  : "text-[#9AA4BF] hover:text-white"
+                  ? "pp-btn-primary"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
               Manual
@@ -423,25 +442,27 @@ export default function LimboGamePage() {
                 playSfx("click");
                 setMode("auto");
               }}
-              className={`py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+              className={`py-2 rounded-lg text-xs font-bold cursor-pointer ${
                 mode === "auto"
-                  ? "bg-[#6E54FF] text-white shadow-[0_0_12px_rgba(110,84,255,0.35)]"
-                  : "text-[#9AA4BF] hover:text-white"
+                  ? "pp-btn-primary"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
               Auto-Bet
             </button>
           </div>
 
-          {/* Wager */}
           <div>
-            <div className="flex justify-between text-xs text-[#9AA4BF] mb-1.5">
+            <div className="flex justify-between text-xs text-[var(--text-secondary)] mb-1.5">
               <span>Wager (MON)</span>
-              <span className="font-mono-num text-[#F5A623]">
+              <span
+                style={{ color: "var(--semantic-gold)" }}
+                className="font-mono-num font-semibold"
+              >
                 {balanceMon.toFixed(2)} MON
               </span>
             </div>
-            <div className="flex items-center gap-1.5 bg-[#0B0D14] border border-white/10 rounded-xl px-3 py-2">
+            <div className="pp-well flex items-center gap-1.5 rounded-xl px-3 py-2">
               <input
                 type="number"
                 min="0.5"
@@ -449,13 +470,13 @@ export default function LimboGamePage() {
                 disabled={autoRunning}
                 value={wager}
                 onChange={(e) => setWager(e.target.value)}
-                className="w-full bg-transparent font-mono-num font-bold text-sm text-white focus:outline-none"
+                className="w-full bg-transparent font-mono-num font-bold text-sm text-[var(--text-primary)] focus:outline-none"
               />
               <button
                 type="button"
                 disabled={autoRunning}
                 onClick={() => adjustWager((cur) => cur / 2)}
-                className="px-2 py-1 rounded bg-[#1C2336] text-[11px] font-bold text-[#9AA4BF] hover:text-white cursor-pointer"
+                className="pp-btn-secondary px-2 py-1 rounded text-[11px] font-bold cursor-pointer"
               >
                 1/2
               </button>
@@ -463,7 +484,7 @@ export default function LimboGamePage() {
                 type="button"
                 disabled={autoRunning}
                 onClick={() => adjustWager((cur) => cur * 2)}
-                className="px-2 py-1 rounded bg-[#1C2336] text-[11px] font-bold text-[#9AA4BF] hover:text-white cursor-pointer"
+                className="pp-btn-secondary px-2 py-1 rounded text-[11px] font-bold cursor-pointer"
               >
                 2x
               </button>
@@ -471,20 +492,22 @@ export default function LimboGamePage() {
                 type="button"
                 disabled={autoRunning}
                 onClick={() => adjustWager(() => balanceMon)}
-                className="px-2 py-1 rounded bg-[#1C2336] text-[11px] font-bold text-[#F5A623] hover:text-white cursor-pointer"
+                style={{ color: "var(--semantic-gold)" }}
+                className="pp-btn-secondary px-2 py-1 rounded text-[11px] font-bold cursor-pointer"
               >
                 Max
               </button>
             </div>
           </div>
 
-          {/* Auto-Bet Options */}
           {mode === "auto" ? (
-            <div className="space-y-3 p-3 rounded-xl bg-[#0B0D14] border border-white/[0.06]">
+            <div className="pp-well space-y-3 p-3 rounded-xl">
               <div>
-                <div className="flex justify-between text-[11px] text-[#9AA4BF] mb-1">
+                <div className="flex justify-between text-[11px] text-[var(--text-secondary)] mb-1">
                   <span>Number of Bets</span>
-                  <span className="font-mono-num text-[#636D8A]">0 = Infinite</span>
+                  <span className="font-mono-num text-[var(--text-muted)]">
+                    0 = Infinite
+                  </span>
                 </div>
                 <input
                   type="number"
@@ -493,12 +516,12 @@ export default function LimboGamePage() {
                   disabled={autoRunning}
                   value={autoBetsTotal}
                   onChange={(e) => setAutoBetsTotal(e.target.value)}
-                  className="w-full bg-[#121622] border border-white/10 rounded-lg px-2.5 py-1.5 font-mono-num text-xs font-bold text-white focus:outline-none focus:border-[#6E54FF]"
+                  className="pp-panel w-full rounded-lg px-2.5 py-1.5 font-mono-num text-xs font-bold text-[var(--text-primary)] focus:outline-none"
                 />
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[11px] text-[#9AA4BF] mb-1">
+                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">
                     Stop on Profit (MON)
                   </label>
                   <input
@@ -508,11 +531,12 @@ export default function LimboGamePage() {
                     disabled={autoRunning}
                     value={stopOnProfit}
                     onChange={(e) => setStopOnProfit(e.target.value)}
-                    className="w-full bg-[#121622] border border-white/10 rounded-lg px-2.5 py-1.5 font-mono-num text-xs font-bold text-[#F5A623] focus:outline-none focus:border-[#6E54FF]"
+                    style={{ color: "var(--semantic-gold)" }}
+                    className="pp-panel w-full rounded-lg px-2.5 py-1.5 font-mono-num text-xs font-bold focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] text-[#9AA4BF] mb-1">
+                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">
                     Stop on Loss (MON)
                   </label>
                   <input
@@ -522,21 +546,27 @@ export default function LimboGamePage() {
                     disabled={autoRunning}
                     value={stopOnLoss}
                     onChange={(e) => setStopOnLoss(e.target.value)}
-                    className="w-full bg-[#121622] border border-white/10 rounded-lg px-2.5 py-1.5 font-mono-num text-xs font-bold text-[#FF4D6D] focus:outline-none focus:border-[#6E54FF]"
+                    style={{ color: "var(--semantic-danger)" }}
+                    className="pp-panel w-full rounded-lg px-2.5 py-1.5 font-mono-num text-xs font-bold focus:outline-none"
                   />
                 </div>
               </div>
               {autoStats.count > 0 || autoRunning ? (
-                <div className="flex items-center justify-between pt-1 border-t border-white/[0.06] text-[11px] font-mono-num">
-                  <span className="text-[#9AA4BF]">
-                    Bets: <b className="text-white">{autoStats.count}</b>
+                <div className="flex items-center justify-between pt-1 border-t border-[var(--border-subtle)] text-[11px] font-mono-num">
+                  <span className="text-[var(--text-secondary)]">
+                    Bets:{" "}
+                    <b className="text-[var(--text-primary)]">
+                      {autoStats.count}
+                    </b>
                   </span>
                   <span
-                    className={
-                      autoStats.pnl >= 0
-                        ? "text-[#F5A623] font-bold"
-                        : "text-[#FF4D6D] font-bold"
-                    }
+                    style={{
+                      color:
+                        autoStats.pnl >= 0
+                          ? "var(--semantic-gold)"
+                          : "var(--semantic-danger)",
+                    }}
+                    className="font-bold"
                   >
                     Session: {autoStats.pnl >= 0 ? "+" : ""}
                     {autoStats.pnl.toFixed(2)} MON
@@ -546,34 +576,41 @@ export default function LimboGamePage() {
             </div>
           ) : null}
 
-          {/* Profit Preview */}
-          <div className="p-3 rounded-xl bg-[#0B0D14] border border-white/[0.06] flex items-center justify-between">
+          <div className="pp-well p-3 rounded-xl flex items-center justify-between">
             <div>
-              <div className="text-xs text-[#9AA4BF]">Profit on Win</div>
-              <div className="font-mono-num font-bold text-base text-[#F5A623]">
+              <div className="text-xs text-[var(--text-secondary)]">
+                Profit on Win
+              </div>
+              <div
+                style={{ color: "var(--semantic-gold)" }}
+                className="font-mono-num font-bold text-base"
+              >
                 +{estProfit.toFixed(3)} MON
               </div>
             </div>
             <div className="text-right">
-              <div className="text-[11px] text-[#9AA4BF]">Target</div>
-              <div className="font-mono-num font-bold text-sm text-[#00D4FF]">
+              <div className="text-[11px] text-[var(--text-secondary)]">
+                Target
+              </div>
+              <div className="font-mono-num font-bold text-sm text-[var(--text-primary)]">
                 {parsedTarget.toFixed(2)}x
               </div>
             </div>
           </div>
 
-          {/* Primary Action CTA */}
           {mode === "manual" ? (
             <button
               type="button"
-              disabled={rolling || numericWager <= 0 || numericWager > balanceMon}
+              disabled={
+                rolling || numericWager <= 0 || numericWager > balanceMon
+              }
               onClick={() => executeSingleBet(false)}
-              className="w-full py-3.5 rounded-xl bg-[#6E54FF] hover:bg-[#826BFF] disabled:opacity-45 text-white font-display font-extrabold text-base shadow-[0_0_24px_rgba(110,84,255,0.4)] flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              className="pp-btn-primary w-full py-3.5 rounded-xl disabled:opacity-45 font-display font-extrabold text-base flex items-center justify-center gap-2 cursor-pointer"
             >
               <Zap className="w-4 h-4" />
               <span>Chase {parsedTarget.toFixed(2)}x</span>
               {hotkeysEnabled ? (
-                <span className="ml-1 px-1.5 py-0.5 rounded bg-white/15 font-mono-num text-[10px]">
+                <span className="ml-1 px-1.5 py-0.5 rounded bg-black/15 font-mono-num text-[10px]">
                   SPACE
                 </span>
               ) : null}
@@ -582,7 +619,11 @@ export default function LimboGamePage() {
             <button
               type="button"
               onClick={stopAutoBet}
-              className="w-full py-3.5 rounded-xl bg-[#FF4D6D] hover:bg-[#FF6380] text-white font-display font-extrabold text-base shadow-[0_0_22px_rgba(255,77,109,0.4)] flex items-center justify-center gap-2 cursor-pointer"
+              style={{
+                backgroundColor: "var(--semantic-danger)",
+                color: "#FFFFFF",
+              }}
+              className="w-full py-3.5 rounded-xl font-display font-extrabold text-base flex items-center justify-center gap-2 cursor-pointer"
             >
               <Square className="w-4 h-4 fill-current" />
               <span>Stop Auto-Bet ({autoStats.count})</span>
@@ -592,17 +633,16 @@ export default function LimboGamePage() {
               type="button"
               disabled={numericWager <= 0 || numericWager > balanceMon}
               onClick={startAutoBet}
-              className="w-full py-3.5 rounded-xl bg-[#6E54FF] hover:bg-[#826BFF] disabled:opacity-45 text-white font-display font-extrabold text-base shadow-[0_0_24px_rgba(110,84,255,0.4)] flex items-center justify-center gap-2 cursor-pointer"
+              className="pp-btn-primary w-full py-3.5 rounded-xl disabled:opacity-45 font-display font-extrabold text-base flex items-center justify-center gap-2 cursor-pointer"
             >
               <Play className="w-4 h-4 fill-current" />
               <span>Start Auto-Bet</span>
             </button>
           )}
 
-          {/* Hotkey Toggle */}
-          <div className="flex items-center justify-between text-[11px] text-[#9AA4BF]">
+          <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
             <span className="flex items-center gap-1.5">
-              <Keyboard className="w-3.5 h-3.5 text-[#8A73FF]" />
+              <Keyboard className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
               Spacebar Hotkey
             </span>
             <button
@@ -611,10 +651,10 @@ export default function LimboGamePage() {
                 playSfx("click");
                 setHotkeysEnabled((v) => !v);
               }}
-              className={`px-2 py-0.5 rounded font-bold border cursor-pointer ${
+              className={`px-2 py-0.5 rounded font-bold cursor-pointer ${
                 hotkeysEnabled
-                  ? "bg-[#6E54FF]/20 border-[#6E54FF]/50 text-[#8A73FF]"
-                  : "bg-[#0B0D14] border-white/10 text-[#636D8A]"
+                  ? "pp-btn-primary text-[10px]"
+                  : "pp-well text-[var(--text-muted)]"
               }`}
             >
               {hotkeysEnabled ? "ENABLED" : "OFF"}
@@ -625,49 +665,40 @@ export default function LimboGamePage() {
             <button
               type="button"
               onClick={() => inspectReceipt(lastReceipt)}
-              className="w-full p-2.5 rounded-xl bg-[#12B76A]/15 hover:bg-[#12B76A]/25 border border-[#12B76A]/35 text-[#12B76A] text-xs font-bold flex items-center justify-between cursor-pointer"
+              className="pp-receipt w-full p-2.5 rounded-xl text-xs font-bold flex items-center justify-between cursor-pointer"
             >
-              <span className="flex items-center gap-1.5">
+              <span
+                style={{ color: "var(--receipt-verified)" }}
+                className="flex items-center gap-1.5"
+              >
                 <ShieldCheck className="w-4 h-4" />
                 ZK Proof {lastReceipt.id}
               </span>
-              <span className="font-mono-num">Verify in WASM →</span>
+              <span className="font-mono-num text-[var(--receipt-fg)]">
+                Verify in WASM →
+              </span>
             </button>
           ) : null}
         </div>
 
         {/* Right Giant Multiplier Display & Synced Controls */}
-        <div className="lg:col-span-8 rounded-2xl bg-[#121622] border border-white/[0.08] p-6 flex flex-col justify-between gap-6 relative overflow-hidden">
-          {/* Ambient Glow Backdrop */}
-          <div
-            className="pointer-events-none absolute inset-0 transition-opacity duration-300"
-            style={{
-              background:
-                outcomeState === "bigwin"
-                  ? "radial-gradient(circle at 50% 42%, rgba(245,166,35,0.18), transparent 60%)"
-                  : outcomeState === "win"
-                    ? "radial-gradient(circle at 50% 42%, rgba(0,212,255,0.16), transparent 60%)"
-                    : outcomeState === "bust"
-                      ? "radial-gradient(circle at 50% 42%, rgba(255,77,109,0.14), transparent 60%)"
-                      : "radial-gradient(circle at 50% 42%, rgba(110,84,255,0.1), transparent 60%)",
-            }}
-          />
-
-          {/* Center Giant Multiplier Stage */}
-          <div className="relative z-10 flex-1 flex flex-col items-center justify-center py-8 min-h-[240px]">
-            {/* Expanding Shockwave Ring on Win */}
-            {(outcomeState === "win" || outcomeState === "bigwin") && animSeq > 0 ? (
+        <div className="order-1 lg:order-2 lg:col-span-8 pp-panel pp-ledger-grid rounded-2xl p-4 sm:p-6 flex flex-col justify-between gap-4 sm:gap-6 relative overflow-hidden">
+          <div className="relative z-10 flex-1 flex flex-col items-center justify-center py-5 sm:py-8 min-h-[185px] sm:min-h-[240px]">
+            {(outcomeState === "win" || outcomeState === "bigwin") &&
+            animSeq > 0 ? (
               <div
                 key={`ring-${animSeq}`}
-                className={`pointer-events-none absolute w-56 h-56 rounded-full border-2 limbo-shockwave-anim ${
-                  outcomeState === "bigwin"
-                    ? "border-[#F5A623] shadow-[0_0_40px_rgba(245,166,35,0.5)]"
-                    : "border-[#00D4FF] shadow-[0_0_40px_rgba(0,212,255,0.45)]"
-                }`}
+                style={{
+                  borderColor:
+                    outcomeState === "bigwin"
+                      ? "var(--semantic-gold)"
+                      : "var(--semantic-verified)",
+                }}
+                className="pointer-events-none absolute w-56 h-56 rounded-full border-2 limbo-shockwave-anim"
               />
             ) : null}
 
-            <div className="text-[11px] font-mono-num uppercase tracking-[0.2em] text-[#636D8A] mb-2">
+            <div className="text-[11px] font-mono-num uppercase tracking-[0.2em] text-[var(--text-muted)] mb-2">
               {outcomeState === "rolling"
                 ? "COMPUTING HMAC-SHA256 MULTIPLIER..."
                 : outcomeState === "bigwin"
@@ -681,14 +712,18 @@ export default function LimboGamePage() {
 
             <div
               key={outcomeState === "bust" ? `bust-${animSeq}` : "steady"}
-              className={`font-display font-extrabold font-mono-num text-6xl sm:text-8xl tracking-tight transition-colors duration-150 ${
-                outcomeState === "bigwin"
-                  ? "text-[#F5A623] drop-shadow-[0_0_28px_rgba(245,166,35,0.55)]"
-                  : outcomeState === "win"
-                    ? "text-[#00D4FF] drop-shadow-[0_0_26px_rgba(0,212,255,0.45)]"
-                    : outcomeState === "bust"
-                      ? "text-[#FF4D6D] drop-shadow-[0_0_20px_rgba(255,77,109,0.4)] limbo-recoil-anim"
-                      : "text-white"
+              style={{
+                color:
+                  outcomeState === "bigwin"
+                    ? "var(--semantic-gold)"
+                    : outcomeState === "win"
+                      ? "var(--semantic-verified)"
+                      : outcomeState === "bust"
+                        ? "var(--semantic-danger)"
+                        : "var(--text-primary)",
+              }}
+              className={`font-display font-extrabold font-mono-num text-5xl sm:text-8xl tracking-tight transition-colors duration-150 ${
+                outcomeState === "bust" ? "limbo-recoil-anim" : ""
               }`}
             >
               {displayMultiplier.toFixed(2)}x
@@ -697,11 +732,20 @@ export default function LimboGamePage() {
             <div className="mt-4 min-h-[28px]">
               {lastPayout !== null && outcomeState !== "rolling" ? (
                 <span
-                  className={`px-3.5 py-1 rounded-full font-mono-num text-xs font-bold border ${
+                  style={
                     lastPayout > 0
-                      ? "bg-[#F5A623]/15 border-[#F5A623]/45 text-[#F5A623]"
-                      : "bg-[#FF4D6D]/12 border-[#FF4D6D]/35 text-[#FF4D6D]"
-                  }`}
+                      ? {
+                          backgroundColor: "var(--semantic-gold-bg)",
+                          borderColor: "var(--semantic-gold-border)",
+                          color: "var(--semantic-gold)",
+                        }
+                      : {
+                          backgroundColor: "rgba(217,72,65,0.14)",
+                          borderColor: "rgba(217,72,65,0.4)",
+                          color: "var(--semantic-danger)",
+                        }
+                  }
+                  className="px-3.5 py-1 rounded-full font-mono-num text-xs font-bold border"
                 >
                   {lastPayout > 0
                     ? `WON +${lastPayout.toFixed(3)} MON @ ${parsedTarget.toFixed(2)}x`
@@ -721,10 +765,10 @@ export default function LimboGamePage() {
                   type="button"
                   disabled={autoRunning}
                   onClick={() => applyPresetTarget(preset)}
-                  className={`px-3 py-1.5 rounded-lg font-mono-num text-xs font-bold border transition-colors cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-lg font-mono-num text-xs font-bold cursor-pointer ${
                     active
-                      ? "bg-[#6E54FF] border-[#8A73FF] text-white"
-                      : "bg-[#0B0D14] border-white/[0.08] text-[#9AA4BF] hover:text-white hover:border-white/20"
+                      ? "pp-btn-primary"
+                      : "pp-well text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   {preset}x
@@ -735,10 +779,12 @@ export default function LimboGamePage() {
 
           {/* Synced Target Multiplier <-> Win Chance (%) Inputs */}
           <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="p-3.5 rounded-xl bg-[#0B0D14] border border-white/[0.08] focus-within:border-[#00D4FF]/60 transition-colors">
-              <div className="flex items-center justify-between text-[11px] text-[#9AA4BF] mb-1.5">
+            <div className="pp-well p-3.5 rounded-xl focus-within:border-[var(--border-strong)] transition-colors">
+              <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)] mb-1.5">
                 <span>Target Multiplier</span>
-                <span className="font-mono-num text-[#636D8A]">1.01x – 10,000x</span>
+                <span className="font-mono-num text-[var(--text-muted)]">
+                  1.01x – 10,000x
+                </span>
               </div>
               <div className="flex items-center gap-2">
                 <input
@@ -750,18 +796,18 @@ export default function LimboGamePage() {
                   value={targetInput}
                   onChange={(e) => handleTargetChange(e.target.value)}
                   onBlur={handleTargetBlur}
-                  className="w-full bg-transparent font-mono-num font-extrabold text-xl text-[#00D4FF] focus:outline-none"
+                  className="w-full bg-transparent font-mono-num font-extrabold text-xl text-[var(--brand-accent)] focus:outline-none"
                 />
-                <span className="font-mono-num font-bold text-sm text-[#636D8A]">
+                <span className="font-mono-num font-bold text-sm text-[var(--text-muted)]">
                   x
                 </span>
               </div>
             </div>
 
-            <div className="p-3.5 rounded-xl bg-[#0B0D14] border border-white/[0.08] focus-within:border-[#6E54FF]/60 transition-colors">
-              <div className="flex items-center justify-between text-[11px] text-[#9AA4BF] mb-1.5">
+            <div className="pp-well p-3.5 rounded-xl focus-within:border-[var(--border-strong)] transition-colors">
+              <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)] mb-1.5">
                 <span>Win Chance</span>
-                <span className="font-mono-num text-[#636D8A]">
+                <span className="font-mono-num text-[var(--text-muted)]">
                   99% RTP ({computedWinChance.toFixed(2)}%)
                 </span>
               </div>
@@ -775,9 +821,9 @@ export default function LimboGamePage() {
                   value={chanceInput}
                   onChange={(e) => handleChanceChange(e.target.value)}
                   onBlur={handleChanceBlur}
-                  className="w-full bg-transparent font-mono-num font-extrabold text-xl text-white focus:outline-none"
+                  className="w-full bg-transparent font-mono-num font-extrabold text-xl text-[var(--text-primary)] focus:outline-none"
                 />
-                <span className="font-mono-num font-bold text-sm text-[#636D8A]">
+                <span className="font-mono-num font-bold text-sm text-[var(--text-muted)]">
                   %
                 </span>
               </div>

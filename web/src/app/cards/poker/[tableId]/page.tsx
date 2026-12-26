@@ -9,6 +9,9 @@ import {
   RefreshCw,
   ShieldCheck,
 } from "lucide-react";
+import { BrandLogo } from "@/components/ui/BrandLogo";
+import { ChipStack3D } from "@/components/ui/ChipStack3D";
+import { PlayerAvatar } from "@/components/ui/PlayerAvatar";
 import { PlayingCard } from "@/components/ui/PlayingCard";
 import { usePlatform } from "@/context/PlatformContext";
 import { hmacSha256Bytes, ProofReceipt } from "@/lib/cryptoEngine";
@@ -37,14 +40,14 @@ interface PokerSeat {
 
 const SEAT_ANCHORS = [
   "bottom-2 left-1/2 -translate-x-1/2", // 0: Hero
-  "bottom-8 left-[16%]", // 1
-  "top-1/2 -translate-y-1/2 left-3", // 2
-  "top-8 left-[14%]", // 3
-  "top-2 left-[31%]", // 4
-  "top-2 right-[31%]", // 5
-  "top-8 right-[14%]", // 6
-  "top-1/2 -translate-y-1/2 right-3", // 7
-  "bottom-8 right-[16%]", // 8
+  "bottom-8 left-[13%]", // 1
+  "top-1/2 -translate-y-1/2 left-2.5", // 2
+  "top-14 left-[7%]", // 3
+  "top-2 left-[29%]", // 4
+  "top-2 right-[29%]", // 5
+  "top-14 right-[7%]", // 6
+  "top-1/2 -translate-y-1/2 right-2.5", // 7
+  "bottom-8 right-[13%]", // 8
 ];
 
 const BOT_PROFILES = [
@@ -227,7 +230,7 @@ export default function PokerTablePage({
       }
 
       const heroWon = bestSeat.seatIndex === 0 && !heroFolded;
-      const payout = heroWon ? Number((finalPot * 0.975).toFixed(2)) : 0; // 2.5% table rake
+      const payout = heroWon ? Number((finalPot * 0.975).toFixed(2)) : 0;
       setWinnerBanner(
         `${bestSeat.name} wins ${finalPot.toFixed(1)} MON with ${bestEval.label} (${bestSeat.cards.join(" ")})`,
       );
@@ -324,7 +327,6 @@ export default function PokerTablePage({
   const actionRef = useRef(handleHeroAction);
   actionRef.current = handleHeroAction;
 
-  // 15s Clockwise Radial Countdown Ring on Hero's Turn
   useEffect(() => {
     if (street === "showdown") {
       setTurnRemaining(TURN_DURATION_SEC);
@@ -344,7 +346,6 @@ export default function PokerTablePage({
     return () => clearInterval(interval);
   }, [street, handNumber]);
 
-  // Keyboard shortcuts: F = Fold, C = Check/Call, R = Raise
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (street === "showdown") return;
@@ -413,9 +414,8 @@ export default function PokerTablePage({
   };
 
   const timerRatio = Math.max(0, Math.min(1, turnRemaining / TURN_DURATION_SEC));
-  // 12-o'clock clockwise sweep: violet -> tangerine -> red
   const timerColor =
-    timerRatio > 0.5 ? "#8A73FF" : timerRatio > 0.25 ? "#F97316" : "#FF4D6D";
+    timerRatio > 0.5 ? "#18A66A" : timerRatio > 0.25 ? "#D49A2A" : "#D94841";
   const ringOffset = RING_CIRCUMFERENCE * (1 - timerRatio);
 
   const PROTOCOL_STEPS = [
@@ -438,33 +438,39 @@ export default function PokerTablePage({
         <div className="flex items-center gap-3">
           <Link
             href="/cards/poker"
-            className="p-2 rounded-xl bg-[#161B2A] hover:bg-[#222A40] border border-white/10 text-xs text-[#9AA4BF] hover:text-white flex items-center gap-1"
+            className="pp-btn-secondary p-2 rounded-xl text-xs flex items-center gap-1"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Lobby</span>
           </Link>
           <div>
-            <h1 className="font-display font-bold text-base sm:text-lg text-white">
+            <h1 className="font-display font-bold text-base sm:text-lg text-[var(--text-primary)]">
               Table: {tableId} · Hand #{handNumber}
             </h1>
-            <div className="text-[11px] text-[#9AA4BF] font-mono-num">
+            <div className="text-[11px] text-[var(--text-secondary)] font-mono-num">
               9-Max NLHE · Blinds 5/10 MON · Hero Strength:{" "}
-              <span className="text-[#00D4FF] font-semibold">
+              <span className="text-[var(--brand-accent)] font-semibold">
                 {heroEval.label}
               </span>
             </div>
           </div>
         </div>
 
-        {/* Mental Poker 4-Node Cryptographic Progress Rail */}
-        <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full pb-0.5 sm:pb-0 sm:flex-wrap">
           {PROTOCOL_STEPS.map((st) => (
             <span
               key={st.label}
-              className={`px-2.5 py-1 rounded-lg text-[10px] font-mono-num font-bold border flex items-center gap-1 ${
+              style={
                 st.active
-                  ? "bg-[#12B76A]/15 border-[#12B76A]/40 text-[#12B76A]"
-                  : "bg-[#161B2A] border-white/[0.06] text-[#636D8A]"
+                  ? {
+                      backgroundColor: "var(--semantic-verified-bg)",
+                      borderColor: "var(--semantic-verified-border)",
+                      color: "var(--semantic-verified)",
+                    }
+                  : undefined
+              }
+              className={`shrink-0 whitespace-nowrap px-2.5 py-1 rounded-lg text-[10px] font-mono-num font-bold border flex items-center gap-1 ${
+                st.active ? "" : "pp-well text-[var(--text-muted)]"
               }`}
             >
               {st.active ? (
@@ -478,63 +484,259 @@ export default function PokerTablePage({
         </div>
       </div>
 
-      {/* 9-Max Stadium Felt Stage */}
-      <div className="relative w-full min-h-[480px] sm:min-h-[530px] rounded-3xl bg-[#0F131F] border border-white/[0.08] p-4 flex items-center justify-center overflow-hidden">
-        {/* Stadium Outer Rail + Inner Felt */}
-        <div className="relative w-full max-w-[920px] h-[360px] sm:h-[400px] rounded-[999px] bg-gradient-to-b from-[#2B2463] to-[#1A163B] p-3.5 shadow-[0_24px_70px_rgba(0,0,0,0.75)] border-2 border-[#6E54FF]/50">
-          <div className="w-full h-full rounded-[999px] bg-[radial-gradient(ellipse_at_center,_#1D3C34_0%,_#112420_65%,_#0B1815_100%)] border-2 border-white/15 flex flex-col items-center justify-center relative">
-            {/* Animated Pot Plaque */}
-            <div className="relative mb-3">
+      {/* MOBILE PORTRAIT 9-MAX POKER ARENA (<768px) — Zero Seat Overlap */}
+      <div className="md:hidden space-y-2.5">
+        {/* 8 Opponents Compact 4x2 Grid */}
+        <div className="grid grid-cols-4 gap-1.5">
+          {seats.slice(1).map((seat) => {
+            const showOppCards = street === "showdown" && !seat.folded;
+            return (
+              <div
+                key={seat.seatIndex}
+                className={`pp-panel rounded-xl p-1.5 flex flex-col justify-between gap-1 transition-opacity ${
+                  seat.folded ? "opacity-45" : "opacity-100"
+                }`}
+              >
+                <div className="flex items-center gap-1 min-w-0">
+                  <PlayerAvatar seed={seat.name} mbti={seat.mbti} size={20} />
+                  <span className="text-[10px] font-bold text-[var(--text-primary)] truncate">
+                    {seat.name}
+                  </span>
+                </div>
+                {showOppCards ? (
+                  <div className="flex items-center justify-center gap-0.5 py-0.5">
+                    <PlayingCard card={seat.cards[0]} size="xs" />
+                    <PlayingCard card={seat.cards[1]} size="xs" />
+                  </div>
+                ) : null}
+                <div className="flex items-center justify-between text-[9px] font-mono-num">
+                  <span
+                    style={{ color: "var(--semantic-gold)" }}
+                    className="font-semibold"
+                  >
+                    {seat.stack}M
+                  </span>
+                  <span className="text-[var(--brand-accent)] font-bold truncate ml-1">
+                    {seat.lastAction ?? ""}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Center Stitched Felt Community Board */}
+        <div className="pp-felt-stage relative rounded-3xl px-3 py-5 flex flex-col items-center justify-center gap-3 overflow-hidden">
+          <div className="pointer-events-none absolute inset-2.5 rounded-[20px] border border-dashed border-[rgba(243,240,231,0.16)]" />
+          <BrandLogo
+            variant="emboss"
+            size={96}
+            className="text-[#F3F0E7] opacity-[0.045] absolute pointer-events-none"
+          />
+
+          <div className="relative flex items-center gap-2 z-10">
+            <ChipStack3D amountMon={pot} size="xs" />
+            <div
+              style={{ borderColor: "var(--semantic-gold-border)" }}
+              className="pp-well px-3 py-1 rounded-full border text-[11px] font-mono-num font-bold text-[var(--text-primary)]"
+            >
+              POT:{" "}
+              <span style={{ color: "var(--semantic-gold)" }}>
+                {pot.toFixed(1)} MON
+              </span>{" "}
+              <span className="text-[9px] text-[var(--text-secondary)] uppercase">
+                ({street})
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-center gap-1.5 relative z-10">
+            {Array.from({ length: 5 }, (_, idx) => {
+              const c = visibleBoard[idx];
+              return c ? (
+                <div
+                  key={`m-${handNumber}-board-${idx}-${c}`}
+                  className="animate-pp-deal-in"
+                  style={{ animationDelay: `${idx * 75}ms` }}
+                >
+                  <PlayingCard card={c} size="sm" />
+                </div>
+              ) : (
+                <PlayingCard
+                  key={`m-back-${idx}`}
+                  faceDown
+                  size="sm"
+                  className="opacity-45"
+                />
+              );
+            })}
+          </div>
+
+          {winnerBanner ? (
+            <div
+              style={{
+                borderColor: "var(--semantic-gold-border)",
+                color: "var(--semantic-gold-bright)",
+              }}
+              className="pp-well px-3 py-1.5 rounded-xl border text-[11px] font-bold text-center relative z-10"
+            >
+              ★ {winnerBanner}
+            </div>
+          ) : null}
+        </div>
+
+        {/* Hero Pocket Hand + 15s Radial Timer Dock */}
+        <div
+          style={{
+            backgroundColor: "var(--bg-elevated)",
+            borderColor: "var(--brand-primary)",
+          }}
+          className="rounded-2xl border p-3 flex items-center justify-between gap-3 shadow-md"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            {street !== "showdown" ? (
+              <div className="relative w-10 h-10 shrink-0 flex items-center justify-center">
+                <svg viewBox="0 0 44 44" className="w-10 h-10 -rotate-90">
+                  <circle
+                    cx="22"
+                    cy="22"
+                    r={RING_RADIUS}
+                    fill="none"
+                    stroke="rgba(243,240,231,0.14)"
+                    strokeWidth="3.5"
+                  />
+                  <circle
+                    cx="22"
+                    cy="22"
+                    r={RING_RADIUS}
+                    fill="none"
+                    stroke={timerColor}
+                    strokeWidth="3.5"
+                    strokeLinecap="round"
+                    strokeDasharray={RING_CIRCUMFERENCE}
+                    strokeDashoffset={ringOffset}
+                  />
+                </svg>
+                <span
+                  className="absolute font-mono-num text-[10px] font-extrabold"
+                  style={{ color: timerColor }}
+                >
+                  {Math.ceil(turnRemaining)}s
+                </span>
+              </div>
+            ) : (
+              <PlayerAvatar seed={hero.name} mbti={hero.mbti} size={36} />
+            )}
+
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-[var(--text-primary)] truncate">
+                {hero.name}
+              </div>
+              <div
+                style={{ color: "var(--semantic-gold)" }}
+                className="font-mono-num text-[11px] font-bold"
+              >
+                {balanceMon.toFixed(0)} MON
+              </div>
+              <div className="text-[10px] font-mono-num text-[var(--brand-accent)] font-semibold truncate">
+                {heroEval.label}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <PlayingCard
+              card={hero.cards[0]}
+              size="sm"
+              highlighted={!hero.folded}
+            />
+            <PlayingCard
+              card={hero.cards[1]}
+              size="sm"
+              highlighted={!hero.folded}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* DESKTOP/TABLET 9-Max Double-Stitched Physical Felt Stage (md+) */}
+      <div className="hidden md:flex pp-panel pp-ledger-grid relative w-full min-h-[490px] sm:min-h-[540px] rounded-3xl p-4 items-center justify-center overflow-hidden">
+        {/* Double-Stitched Stadium Leather Rail + Emerald Casino Felt */}
+        <div className="pp-felt-stage relative w-full max-w-[920px] h-[360px] sm:h-[400px] rounded-[999px] p-4 flex flex-col items-center justify-center">
+          {/* Inner Gold/Ivory Stitch Line */}
+          <div className="pointer-events-none absolute inset-4 rounded-[999px] border border-dashed border-[rgba(243,240,231,0.16)]" />
+
+          {/* Subtle Embossed Double-P Prism Center Felt Stamp */}
+          <BrandLogo
+            variant="emboss"
+            size={140}
+            className="text-[#F3F0E7] opacity-[0.045] absolute pointer-events-none"
+          />
+
+          {/* 3D Chip Stack + Pot Plaque */}
+          <div className="relative mb-3 flex items-center gap-2.5 z-10">
+            <ChipStack3D amountMon={pot} size="sm" />
+            <div className="relative">
               {potPulseKey > 0 ? (
                 <span
                   key={potPulseKey}
-                  className="pointer-events-none absolute -inset-1.5 rounded-full border-2 border-[#F5A623]/75 animate-pp-win-burst"
+                  style={{ borderColor: "var(--semantic-gold)" }}
+                  className="pointer-events-none absolute -inset-1.5 rounded-full border-2 animate-pp-win-burst"
                 />
               ) : null}
               <div
                 key={`pot-${potPulseKey}`}
-                className="relative px-4 py-1.5 rounded-full bg-[#0B0D14]/90 border border-[#F5A623]/45 text-xs font-mono-num font-bold text-white shadow-lg transition-transform"
+                style={{ borderColor: "var(--semantic-gold-border)" }}
+                className="pp-well relative px-4 py-1.5 rounded-full border text-xs font-mono-num font-bold text-[var(--text-primary)] shadow-lg"
               >
                 POT:{" "}
-                <span className="text-[#F5A623]">{pot.toFixed(1)} MON</span>{" "}
-                <span className="text-[10px] text-[#9AA4BF] uppercase ml-1">
+                <span style={{ color: "var(--semantic-gold)" }}>
+                  {pot.toFixed(1)} MON
+                </span>{" "}
+                <span className="text-[10px] text-[var(--text-secondary)] uppercase ml-1">
                   ({street})
                 </span>
               </div>
             </div>
-
-            {/* Community 5-Card Board with Staggered Entrance */}
-            <div className="flex items-center gap-1.5 sm:gap-2.5">
-              {Array.from({ length: 5 }, (_, idx) => {
-                const c = visibleBoard[idx];
-                return c ? (
-                  <div
-                    key={`${handNumber}-board-${idx}-${c}`}
-                    className="animate-pp-deal-in"
-                    style={{ animationDelay: `${idx * 75}ms` }}
-                  >
-                    <PlayingCard card={c} size="md" />
-                  </div>
-                ) : (
-                  <PlayingCard
-                    key={`back-${idx}`}
-                    faceDown
-                    size="md"
-                    className="opacity-45"
-                  />
-                );
-              })}
-            </div>
-
-            {winnerBanner ? (
-              <div className="mt-3 px-4 py-1.5 rounded-xl bg-[#0B0D14]/90 border border-[#F5A623]/55 text-[#F5A623] text-xs font-bold text-center max-w-md animate-pp-deal-in">
-                ★ {winnerBanner}
-              </div>
-            ) : null}
           </div>
+
+          {/* Community 5-Card Board */}
+          <div className="flex items-center gap-1.5 sm:gap-2.5 relative z-10">
+            {Array.from({ length: 5 }, (_, idx) => {
+              const c = visibleBoard[idx];
+              return c ? (
+                <div
+                  key={`${handNumber}-board-${idx}-${c}`}
+                  className="animate-pp-deal-in"
+                  style={{ animationDelay: `${idx * 75}ms` }}
+                >
+                  <PlayingCard card={c} size="md" />
+                </div>
+              ) : (
+                <PlayingCard
+                  key={`back-${idx}`}
+                  faceDown
+                  size="md"
+                  className="opacity-45"
+                />
+              );
+            })}
+          </div>
+
+          {winnerBanner ? (
+            <div
+              style={{
+                borderColor: "var(--semantic-gold-border)",
+                color: "var(--semantic-gold-bright)",
+              }}
+              className="pp-well mt-3 px-4 py-1.5 rounded-xl border text-xs font-bold text-center max-w-md animate-pp-deal-in relative z-10"
+            >
+              ★ {winnerBanner}
+            </div>
+          ) : null}
         </div>
 
-        {/* 9 Anchored Perimeter Seats */}
+        {/* 9 Anchored Perimeter Seats with Real 16-MBTI SVG Avatars */}
         {seats.map((seat) => {
           const showCards =
             seat.isHero || (street === "showdown" && !seat.folded);
@@ -547,7 +749,6 @@ export default function PokerTablePage({
                 seat.folded ? "opacity-40" : "opacity-100"
               }`}
             >
-              {/* Hole Cards with Staggered Deal Animation */}
               <div className="flex items-center -space-x-2">
                 {[0, 1].map((cardIdx) => (
                   <div
@@ -565,12 +766,20 @@ export default function PokerTablePage({
                 ))}
               </div>
 
-              {/* Seat Plate (Hero includes 12-o'clock Clockwise Radial Action Timer Ring) */}
+              {/* Seat Plate with MBTI SVG Avatar */}
               <div
-                className={`px-2.5 py-1 rounded-xl border text-[11px] min-w-[116px] shadow-lg flex items-center gap-2 ${
+                style={
                   seat.isHero
-                    ? "bg-[#1A2036] border-[#6E54FF] shadow-[0_0_20px_rgba(110,84,255,0.3)]"
-                    : "bg-[#121622]/95 border-white/15 justify-center"
+                    ? {
+                        backgroundColor: "var(--bg-elevated)",
+                        borderColor: "var(--brand-primary)",
+                      }
+                    : undefined
+                }
+                className={`px-2 py-1 rounded-xl border text-[10px] shadow-lg flex items-center gap-1.5 ${
+                  seat.isHero
+                    ? "min-w-[136px]"
+                    : "pp-panel min-w-[106px] max-w-[126px]"
                 }`}
               >
                 {heroActing ? (
@@ -578,16 +787,13 @@ export default function PokerTablePage({
                     className="relative w-10 h-10 shrink-0 flex items-center justify-center"
                     title="Hero Action Clock (15s)"
                   >
-                    <svg
-                      viewBox="0 0 44 44"
-                      className="w-10 h-10 -rotate-90"
-                    >
+                    <svg viewBox="0 0 44 44" className="w-10 h-10 -rotate-90">
                       <circle
                         cx="22"
                         cy="22"
                         r={RING_RADIUS}
                         fill="none"
-                        stroke="rgba(255,255,255,0.12)"
+                        stroke="rgba(243,240,231,0.14)"
                         strokeWidth="3.5"
                       />
                       <circle
@@ -610,20 +816,29 @@ export default function PokerTablePage({
                       {Math.ceil(turnRemaining)}s
                     </span>
                   </div>
-                ) : null}
+                ) : (
+                  <PlayerAvatar
+                    seed={seat.name}
+                    mbti={seat.mbti}
+                    size={seat.isHero ? 32 : 28}
+                  />
+                )}
 
-                <div className="text-center min-w-0 flex-1">
-                  <div className="flex items-center justify-center gap-1 font-bold text-white truncate">
-                    <span className="text-[9px] px-1 rounded bg-[#6E54FF]/25 text-[#9F8BFF]">
+                <div className="text-left min-w-0 flex-1">
+                  <div className="flex items-center gap-1 font-bold text-[var(--text-primary)] truncate">
+                    <span className="pp-well text-[8px] px-1 rounded font-mono-num text-[var(--text-secondary)]">
                       {seat.mbti}
                     </span>
                     <span className="truncate">{seat.name}</span>
                   </div>
-                  <div className="font-mono-num text-[10px] text-[#F5A623]">
+                  <div
+                    style={{ color: "var(--semantic-gold)" }}
+                    className="font-mono-num text-[10px] font-semibold"
+                  >
                     {seat.isHero ? balanceMon.toFixed(0) : seat.stack} MON
                   </div>
                   {seat.lastAction ? (
-                    <div className="text-[9px] font-mono-num font-bold text-[#00D4FF]">
+                    <div className="text-[9px] font-mono-num font-bold text-[var(--brand-accent)]">
                       {seat.lastAction}
                     </div>
                   ) : null}
@@ -635,47 +850,47 @@ export default function PokerTablePage({
       </div>
 
       {/* Bottom Action Control Bar */}
-      <div className="rounded-2xl bg-[#161B2A] border border-white/[0.08] p-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="pp-panel rounded-2xl p-3 sm:p-4 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-3">
         {street !== "showdown" ? (
           <>
-            <div className="flex items-center gap-2 flex-wrap">
+            <div className="grid grid-cols-3 sm:flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => handleHeroAction("fold")}
-                className="px-4 py-2.5 rounded-xl bg-[#1C2336] hover:bg-[#FF4D6D]/20 border border-white/10 hover:border-[#FF4D6D]/50 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                className="pp-btn-secondary px-3 sm:px-4 py-2.5 rounded-xl hover:border-[var(--semantic-danger)] font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <span>Fold</span>
-                <kbd className="px-1.5 py-0.5 rounded bg-[#0B0D14] text-[10px] font-mono-num text-[#9AA4BF]">
+                <kbd className="hidden sm:inline pp-well px-1.5 py-0.5 rounded text-[10px] font-mono-num text-[var(--text-secondary)]">
                   F
                 </kbd>
               </button>
               <button
                 type="button"
                 onClick={() => handleHeroAction("call")}
-                className="px-4 py-2.5 rounded-xl bg-[#1C2336] hover:bg-[#27314B] border border-white/15 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                className="pp-btn-secondary px-3 sm:px-4 py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <span>
                   {currentBet > hero.bet
-                    ? `Call ${(currentBet - hero.bet).toFixed(0)} MON`
+                    ? `Call ${(currentBet - hero.bet).toFixed(0)}`
                     : "Check"}
                 </span>
-                <kbd className="px-1.5 py-0.5 rounded bg-[#0B0D14] text-[10px] font-mono-num text-[#9AA4BF]">
+                <kbd className="hidden sm:inline pp-well px-1.5 py-0.5 rounded text-[10px] font-mono-num text-[var(--text-secondary)]">
                   C
                 </kbd>
               </button>
               <button
                 type="button"
                 onClick={() => handleHeroAction("raise")}
-                className="px-4 py-2.5 rounded-xl bg-[#6E54FF] hover:bg-[#826BFF] text-white font-bold text-xs shadow-[0_0_16px_rgba(110,84,255,0.4)] flex items-center gap-1.5 cursor-pointer"
+                className="pp-btn-primary px-3 sm:px-4 py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <span>Bet / Raise +{raiseAmount} MON</span>
-                <kbd className="px-1.5 py-0.5 rounded bg-white/15 text-[10px] font-mono-num">
+                <span>Raise +{raiseAmount}</span>
+                <kbd className="hidden sm:inline px-1.5 py-0.5 rounded bg-black/15 text-[10px] font-mono-num">
                   R
                 </kbd>
               </button>
             </div>
 
-            <div className="flex items-center gap-2 flex-1 max-w-md">
+            <div className="flex items-center gap-2 flex-1 sm:max-w-md">
               <input
                 type="range"
                 min={10}
@@ -697,7 +912,7 @@ export default function PokerTablePage({
                     playSfx("click");
                     setRaiseAmount(p.val);
                   }}
-                  className="px-2.5 py-1 rounded-lg bg-[#0B0D14] border border-white/10 text-[11px] font-mono-num text-[#9AA4BF] hover:text-white cursor-pointer"
+                  className="pp-well px-2.5 py-1 rounded-lg text-[11px] font-mono-num text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
                 >
                   {p.label}
                 </button>
@@ -709,7 +924,7 @@ export default function PokerTablePage({
             <button
               type="button"
               onClick={dealNewHand}
-              className="px-6 py-3 rounded-xl bg-[#6E54FF] hover:bg-[#826BFF] text-white font-display font-bold text-sm flex items-center gap-2 cursor-pointer"
+              className="pp-btn-primary px-6 py-3 rounded-xl font-display font-bold text-sm flex items-center gap-2 cursor-pointer"
             >
               <RefreshCw className="w-4 h-4" />
               <span>Shuffle &amp; Deal Next Mental-Poker Hand</span>
@@ -719,9 +934,12 @@ export default function PokerTablePage({
               <button
                 type="button"
                 onClick={() => inspectReceipt(lastReceipt)}
-                className="px-4 py-2.5 rounded-xl bg-[#12B76A]/15 hover:bg-[#12B76A]/25 border border-[#12B76A]/40 text-[#12B76A] text-xs font-bold flex items-center gap-2 cursor-pointer"
+                className="pp-receipt px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer"
               >
-                <ShieldCheck className="w-4 h-4" />
+                <ShieldCheck
+                  style={{ color: "var(--receipt-verified)" }}
+                  className="w-4 h-4"
+                />
                 <span>
                   Inspect Hand Receipt ({lastReceipt.id}) in Browser WASM →
                 </span>

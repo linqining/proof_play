@@ -29,7 +29,10 @@ import {
   VaultedRoundTicket,
 } from "@/lib/ticketVault";
 
-type MinesProtocolMode = "dual_bayer_groth_dleq" | "vole_mpc_hybrid" | "legacy_zk";
+type MinesProtocolMode =
+  | "dual_bayer_groth_dleq"
+  | "vole_mpc_hybrid"
+  | "legacy_zk";
 
 interface HandshakeTelemetry {
   mode: string;
@@ -83,7 +86,9 @@ export default function MinesGamePage() {
     walletAddress,
   } = usePlatform();
 
-  const [protocolMode, setProtocolMode] = useState<MinesProtocolMode>("dual_bayer_groth_dleq");
+  const [protocolMode, setProtocolMode] = useState<MinesProtocolMode>(
+    "dual_bayer_groth_dleq",
+  );
   const [wager, setWager] = useState<string>("1");
   const [mineCount, setMineCount] = useState<number>(5);
   const [gameActive, setGameActive] = useState<boolean>(false);
@@ -98,31 +103,41 @@ export default function MinesGamePage() {
   const [lastRevealedIdx, setLastRevealedIdx] = useState<number | null>(null);
   const [lastReceipt, setLastReceipt] = useState<ProofReceipt | null>(null);
 
-  // Mental Mines Layer-1 & Layer-2 state
   const [mmRoundId, setMmRoundId] = useState<string | null>(null);
   const [mmTicket, setMmTicket] = useState<VaultedRoundTicket | null>(null);
   const [handshake, setHandshake] = useState<HandshakeTelemetry | null>(null);
   const [dleqSteps, setDleqSteps] = useState<VaultedDleqStep[]>([]);
-  const [auditKeys, setAuditKeys] = useState<{ skS: string; skP: string } | null>(null);
+  const [auditKeys, setAuditKeys] = useState<{
+    skS: string;
+    skP: string;
+  } | null>(null);
   const [busyTile, setBusyTile] = useState<number | null>(null);
 
-  // Outage & Monad Challenge state
   const [simulatedOutage, setSimulatedOutage] = useState<boolean>(false);
   const [censorshipError, setCensorshipError] = useState<string | null>(null);
-  const [challengeState, setChallengeState] = useState<ChallengeView | null>(null);
+  const [challengeState, setChallengeState] = useState<ChallengeView | null>(
+    null,
+  );
   const [challengeBusy, setChallengeBusy] = useState<string | null>(null);
   const [bondStats, setBondStats] = useState<OnchainBondStats | null>(null);
 
   const currentMult = computeMinesMultiplier(mineCount, revealedSafe.length);
   const nextMult = computeMinesMultiplier(mineCount, revealedSafe.length + 1);
 
-  const refreshBondStats = useCallback(async () => {
+  const refreshBondStats = useCallback(async (resetStaleOutage = false) => {
     try {
       const res = await fetch("/api/engine/challenge/status");
       if (res.ok) {
         const data = await res.json();
-        setSimulatedOutage(Boolean(data.simulatedOutage));
         if (data.onchain) setBondStats(data.onchain);
+        if (resetStaleOutage && data.simulatedOutage) {
+          setSimulatedOutage(false);
+          void fetch("/api/engine/mines/mental/simulate-outage", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ enabled: false }),
+          }).catch(() => {});
+        }
       }
     } catch {
       // engine offline fallback
@@ -130,7 +145,7 @@ export default function MinesGamePage() {
   }, []);
 
   useEffect(() => {
-    void refreshBondStats();
+    void refreshBondStats(true);
   }, [refreshBondStats]);
 
   const toggleOutage = async () => {
@@ -150,7 +165,13 @@ export default function MinesGamePage() {
 
   const startMines = useCallback(async () => {
     const bet = Number(wager);
-    if (!Number.isFinite(bet) || bet <= 0 || bet > balanceMon || startingRound) return;
+    if (
+      !Number.isFinite(bet) ||
+      bet <= 0 ||
+      bet > balanceMon ||
+      startingRound
+    )
+      return;
     playSfx("click", 1.1);
     setCensorshipError(null);
     setChallengeState(null);
@@ -171,7 +192,12 @@ export default function MinesGamePage() {
       setMmRoundId(null);
       setMmTicket(null);
       setHandshake(null);
-      const mines = await generateMinesBoard(activeServerSeed, clientSeed, n, mineCount);
+      const mines = await generateMinesBoard(
+        activeServerSeed,
+        clientSeed,
+        n,
+        mineCount,
+      );
       setMineSet(mines);
       setGameActive(true);
       return;
@@ -230,16 +256,29 @@ export default function MinesGamePage() {
   ]);
 
   const cashoutMines = useCallback(
-    async (overrideSafe?: number[]) => {
+    async (overrideSafe?: number[], forceOnline = false) => {
       const safeList = overrideSafe ?? revealedSafe;
       if (!gameActive || safeList.length === 0) return;
+
+      const effectiveOutage = forceOnline ? false : simulatedOutage;
+      if (forceOnline && simulatedOutage) {
+        setSimulatedOutage(false);
+        void fetch("/api/engine/mines/mental/simulate-outage", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enabled: false }),
+        }).catch(() => {});
+      }
 
       if (protocolMode !== "legacy_zk" && mmRoundId) {
         try {
           const res = await fetch("/api/engine/mines/mental/cashout", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ roundId: mmRoundId }),
+            body: JSON.stringify({
+              roundId: mmRoundId,
+              simulateOutage: effectiveOutage,
+            }),
           });
           if (res.status === 503) {
             const msg = await res.text();
@@ -286,6 +325,7 @@ export default function MinesGamePage() {
     [
       revealedSafe,
       gameActive,
+      simulatedOutage,
       protocolMode,
       mmRoundId,
       mineCount,
@@ -298,7 +338,13 @@ export default function MinesGamePage() {
 
   const clickTile = useCallback(
     async (idx: number) => {
-      if (!gameActive || roundEnded || revealedSafe.includes(idx) || busyTile !== null) return;
+      if (
+        !gameActive ||
+        roundEnded ||
+        revealedSafe.includes(idx) ||
+        busyTile !== null
+      )
+        return;
       setLastRevealedIdx(idx);
 
       if (protocolMode !== "legacy_zk" && mmRoundId) {
@@ -414,11 +460,16 @@ export default function MinesGamePage() {
       const res = await fetch("/api/engine/challenge/open", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ roundId: mmRoundId, claimedPayoutMon: claimed }),
+        body: JSON.stringify({
+          roundId: mmRoundId,
+          claimedPayoutMon: claimed,
+        }),
       });
       if (!res.ok) throw new Error(await res.text());
       const view: ChallengeView = await res.json();
       setChallengeState(view);
+      setSimulatedOutage(false);
+      setCensorshipError(null);
       setGameActive(false);
       setRoundEnded(true);
       updateVaultedChallengeStatus(mmRoundId, {
@@ -447,11 +498,24 @@ export default function MinesGamePage() {
       if (!res.ok) throw new Error(await res.text());
       const view: ChallengeView = await res.json();
       setChallengeState(view);
+      setSimulatedOutage(false);
       updateVaultedChallengeStatus(mmRoundId, {
         challengeStatus: "slashed",
         challengeSlashTx: view.slashTxHash ?? undefined,
       });
       playSfx("bigwin");
+      const slashedPayout = Number((view.claimedPayoutMon * 1.25).toFixed(4));
+      const receipt = await recordGameSettlement({
+        domain: "originals",
+        gameKey: "mines",
+        gameName: `Mental Mines (${mineCount}M · Bond Slashed)`,
+        wagerMon: activeWager,
+        payoutMon: slashedPayout,
+        multiplier: activeWager > 0 ? Number((slashedPayout / activeWager).toFixed(2)) : currentMult,
+        usedNonce: roundNonce,
+        summaryDetail: `Monad challengeCensoredRound slashed operator bond (+25% penalty) -> ${slashedPayout.toFixed(3)} MON`,
+      });
+      setLastReceipt(receipt);
       void refreshBondStats();
     } catch (err) {
       setCensorshipError(`Slash failed: ${String(err)}`);
@@ -467,16 +531,34 @@ export default function MinesGamePage() {
       const res = await fetch("/api/engine/challenge/resolve", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ roundId: mmRoundId, challengerFraudulent: false }),
+        body: JSON.stringify({
+          roundId: mmRoundId,
+          challengerFraudulent: false,
+        }),
       });
       if (!res.ok) throw new Error(await res.text());
       const view: ChallengeView = await res.json();
       setChallengeState(view);
+      setSimulatedOutage(false);
       updateVaultedChallengeStatus(mmRoundId, {
         challengeStatus: "resolved",
         challengeResolveTx: view.resolveTxHash ?? undefined,
       });
       playSfx("win");
+      const provenPayout = Number(
+        (view.provenPayoutMon ?? view.claimedPayoutMon).toFixed(4),
+      );
+      const receipt = await recordGameSettlement({
+        domain: "originals",
+        gameKey: "mines",
+        gameName: `Mental Mines (${mineCount}M · ZK Resolved)`,
+        wagerMon: activeWager,
+        payoutMon: provenPayout,
+        multiplier: activeWager > 0 ? Number((provenPayout / activeWager).toFixed(2)) : currentMult,
+        usedNonce: roundNonce,
+        summaryDetail: `Resolved on Monad via SYS_GFB254_MUL 120-bit ZK (${view.resolveProveMs}ms) -> ${provenPayout.toFixed(3)} MON`,
+      });
+      setLastReceipt(receipt);
       void refreshBondStats();
     } catch (err) {
       setCensorshipError(`ZK resolve failed: ${String(err)}`);
@@ -520,23 +602,45 @@ export default function MinesGamePage() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [gameActive, revealedSafe.length, startMines, cashoutMines, pickRandomTile]);
+  }, [
+    gameActive,
+    revealedSafe.length,
+    startMines,
+    cashoutMines,
+    pickRandomTile,
+  ]);
 
   return (
     <div className="space-y-4">
-      {/* Header + Mode Switcher */}
+      {/* Header + Bond Badge */}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div className="flex items-center gap-2 flex-wrap">
-          <Bomb className="w-5 h-5 text-[#00D4FF]" />
-          <h1 className="font-display font-extrabold text-xl text-white">
+          <Bomb className="w-5 h-5 text-[var(--brand-accent)]" />
+          <h1 className="font-display font-extrabold text-xl text-[var(--text-primary)]">
             2-Party Mental Mines
           </h1>
-          <span className="px-2 py-0.5 rounded bg-[#12B76A]/15 border border-[#12B76A]/35 text-[#12B76A] text-[10px] font-bold">
+          <span
+            style={{
+              backgroundColor: "var(--semantic-verified-bg)",
+              borderColor: "var(--semantic-verified-border)",
+              color: "var(--semantic-verified)",
+            }}
+            className="px-2 py-0.5 rounded border text-[10px] font-bold"
+          >
             Gls254Curve · SYS_GFB254_MUL
           </span>
-          <span className="px-2 py-0.5 rounded bg-[#6E54FF]/20 border border-[#6E54FF]/40 text-[#9F8BFF] text-[10px] font-mono-num font-bold">
+          <span
+            style={{
+              backgroundColor: "var(--semantic-gold-bg)",
+              borderColor: "var(--semantic-gold-border)",
+              color: "var(--semantic-gold)",
+            }}
+            className="px-2 py-0.5 rounded border text-[10px] font-mono-num font-bold"
+          >
             Anti-Abort Bond:{" "}
-            {bondStats ? `${bondStats.operatorBondMon.toFixed(2)} MON` : "—"}
+            {bondStats
+              ? `${bondStats.operatorBondMon.toFixed(2)} MON`
+              : "50.00 MON"}
           </span>
         </div>
 
@@ -548,9 +652,10 @@ export default function MinesGamePage() {
             return (
               <span
                 key={h}
-                className="px-2.5 py-1 rounded-lg bg-[#161B2A] border border-white/[0.07] text-[#9AA4BF]"
+                className="pp-panel px-2.5 py-1 rounded-lg text-[var(--text-secondary)]"
               >
-                {h}💎 <b className="text-[#00D4FF]">{m.toFixed(2)}x</b>
+                {h}♦{" "}
+                <b className="text-[var(--text-primary)]">{m.toFixed(2)}x</b>
               </span>
             );
           })}
@@ -558,7 +663,7 @@ export default function MinesGamePage() {
       </div>
 
       {/* Protocol Mode Selector */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+      <div className="flex md:grid md:grid-cols-3 gap-2 overflow-x-auto no-scrollbar pb-0.5">
         {(
           [
             {
@@ -577,38 +682,54 @@ export default function MinesGamePage() {
               sub: "SYS_HINT commit-reveal baseline",
             },
           ] as const
-        ).map((m) => (
-          <button
-            key={m.id}
-            type="button"
-            disabled={gameActive}
-            onClick={() => setProtocolMode(m.id)}
-            className={`p-3 rounded-xl border text-left transition-all cursor-pointer disabled:opacity-60 ${
-              protocolMode === m.id
-                ? "bg-[#6E54FF]/20 border-[#6E54FF] text-white"
-                : "bg-[#161B2A] border-white/[0.07] text-[#9AA4BF] hover:border-white/20"
-            }`}
-          >
-            <div className="text-xs font-bold flex items-center gap-1.5">
-              <Lock className="w-3.5 h-3.5 text-[#00D4FF]" />
-              {m.title}
-            </div>
-            <div className="text-[10px] text-[#9AA4BF] mt-0.5">{m.sub}</div>
-          </button>
-        ))}
+        ).map((m) => {
+          const active = protocolMode === m.id;
+          return (
+            <button
+              key={m.id}
+              type="button"
+              disabled={gameActive}
+              onClick={() => setProtocolMode(m.id)}
+              style={
+                active
+                  ? {
+                      backgroundColor: "var(--bg-elevated)",
+                      borderColor: "var(--brand-primary)",
+                    }
+                  : undefined
+              }
+              className={`min-w-[216px] md:min-w-0 shrink-0 p-2.5 sm:p-3 rounded-xl border text-left transition-all cursor-pointer disabled:opacity-60 ${
+                active
+                  ? "text-[var(--text-primary)] shadow-sm"
+                  : "pp-panel text-[var(--text-secondary)] hover:border-[var(--border-strong)]"
+              }`}
+            >
+              <div className="text-xs font-bold flex items-center gap-1.5 text-[var(--text-primary)]">
+                <Lock className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
+                {m.title}
+              </div>
+              <div className="text-[10px] text-[var(--text-secondary)] mt-0.5">
+                {m.sub}
+              </div>
+            </button>
+          );
+        })}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Left Control & Anti-Abort Panel */}
-        <div className="lg:col-span-4 rounded-2xl bg-[#161B2A] border border-white/[0.08] p-4 space-y-4">
+        {/* Left Control & Anti-Abort Panel (Below board on mobile) */}
+        <div className="order-2 lg:order-1 lg:col-span-4 pp-panel rounded-2xl p-4 space-y-4">
           <div>
-            <div className="flex justify-between text-xs text-[#9AA4BF] mb-1.5">
+            <div className="flex justify-between text-xs text-[var(--text-secondary)] mb-1.5">
               <span>Wager (MON)</span>
-              <span className="font-mono-num text-[#F5A623]">
+              <span
+                style={{ color: "var(--semantic-gold)" }}
+                className="font-mono-num font-semibold"
+              >
                 {balanceMon.toFixed(2)} MON
               </span>
             </div>
-            <div className="flex items-center gap-1.5 bg-[#0B0D14] border border-white/10 rounded-xl px-3 py-2">
+            <div className="pp-well flex items-center gap-1.5 rounded-xl px-3 py-2">
               <input
                 type="number"
                 min="0.1"
@@ -617,7 +738,7 @@ export default function MinesGamePage() {
                 disabled={gameActive}
                 value={wager}
                 onChange={(e) => setWager(e.target.value)}
-                className="w-full bg-transparent font-mono-num font-bold text-sm text-white focus:outline-none"
+                className="w-full bg-transparent font-mono-num font-bold text-sm text-[var(--text-primary)] focus:outline-none"
               />
               <button
                 type="button"
@@ -625,7 +746,7 @@ export default function MinesGamePage() {
                 onClick={() =>
                   setWager(String(Math.max(0.1, Number(wager) / 2).toFixed(2)))
                 }
-                className="px-2 py-1 rounded bg-[#1C2336] text-[11px] font-bold text-[#9AA4BF] hover:text-white cursor-pointer"
+                className="pp-btn-secondary px-2 py-1 rounded text-[11px] font-bold cursor-pointer"
               >
                 1/2
               </button>
@@ -635,7 +756,7 @@ export default function MinesGamePage() {
                 onClick={() =>
                   setWager(String(Math.min(2, Number(wager) * 2).toFixed(2)))
                 }
-                className="px-2 py-1 rounded bg-[#1C2336] text-[11px] font-bold text-[#9AA4BF] hover:text-white cursor-pointer"
+                className="pp-btn-secondary px-2 py-1 rounded text-[11px] font-bold cursor-pointer"
               >
                 2x
               </button>
@@ -643,9 +764,9 @@ export default function MinesGamePage() {
           </div>
 
           <div>
-            <div className="flex justify-between text-xs text-[#9AA4BF] mb-1.5">
+            <div className="flex justify-between text-xs text-[var(--text-secondary)] mb-1.5">
               <span>Mines Count</span>
-              <span className="font-mono-num text-white font-bold">
+              <span className="font-mono-num text-[var(--text-primary)] font-bold">
                 {mineCount} Mines · {25 - mineCount} Gems
               </span>
             </div>
@@ -659,10 +780,10 @@ export default function MinesGamePage() {
                     playSfx("click");
                     setMineCount(cnt);
                   }}
-                  className={`py-2 rounded-xl font-mono-num text-xs font-bold border transition-colors cursor-pointer ${
+                  className={`py-2 rounded-xl font-mono-num text-xs font-bold cursor-pointer ${
                     mineCount === cnt
-                      ? "bg-[#6E54FF] text-white border-[#8A73FF]"
-                      : "bg-[#0B0D14] text-[#9AA4BF] border-white/[0.06] hover:text-white"
+                      ? "pp-btn-primary"
+                      : "pp-well text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   {cnt}
@@ -673,18 +794,21 @@ export default function MinesGamePage() {
 
           {gameActive ? (
             <div className="space-y-2">
-              <div className="p-3 rounded-xl bg-[#0B0D14] border border-[#00D4FF]/30 flex items-center justify-between">
+              <div className="pp-well p-3 rounded-xl flex items-center justify-between">
                 <div>
-                  <div className="text-[11px] text-[#9AA4BF]">
+                  <div className="text-[11px] text-[var(--text-secondary)]">
                     Current ({currentMult.toFixed(2)}x)
                   </div>
-                  <div className="font-mono-num font-bold text-base text-[#F5A623]">
+                  <div
+                    style={{ color: "var(--semantic-gold)" }}
+                    className="font-mono-num font-bold text-base"
+                  >
                     {(activeWager * currentMult).toFixed(3)} MON
                   </div>
                 </div>
-                <div className="text-right text-[11px] text-[#9AA4BF]">
+                <div className="text-right text-[11px] text-[var(--text-secondary)]">
                   <div>Next Tile</div>
-                  <div className="font-mono-num font-bold text-[#00D4FF]">
+                  <div className="font-mono-num font-bold text-[var(--brand-accent)]">
                     {nextMult.toFixed(2)}x
                   </div>
                 </div>
@@ -694,9 +818,11 @@ export default function MinesGamePage() {
                 type="button"
                 disabled={revealedSafe.length === 0}
                 onClick={() => cashoutMines()}
-                className="w-full py-3 rounded-xl bg-[#F5A623] hover:bg-[#FFB739] text-[#0B0D14] font-display font-extrabold text-sm disabled:opacity-40 flex items-center justify-center gap-2 cursor-pointer"
+                className="pp-btn-gold w-full py-3 rounded-xl font-display font-extrabold text-sm disabled:opacity-40 flex items-center justify-center gap-2 cursor-pointer"
               >
-                <span>Cash Out {(activeWager * currentMult).toFixed(3)} MON</span>
+                <span>
+                  Cash Out {(activeWager * currentMult).toFixed(3)} MON
+                </span>
                 <kbd className="px-1.5 py-0.5 rounded bg-black/15 text-[10px] font-mono-num">
                   Space
                 </kbd>
@@ -705,9 +831,9 @@ export default function MinesGamePage() {
               <button
                 type="button"
                 onClick={pickRandomTile}
-                className="w-full py-2.5 rounded-xl bg-[#1C2336] hover:bg-[#252F48] text-xs font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer"
+                className="pp-btn-secondary w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <Sparkles className="w-3.5 h-3.5 text-[#00D4FF]" />
+                <Sparkles className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
                 <span>Pick Random Tile</span>
               </button>
             </div>
@@ -716,7 +842,7 @@ export default function MinesGamePage() {
               type="button"
               disabled={startingRound}
               onClick={startMines}
-              className="w-full py-3.5 rounded-xl bg-[#6E54FF] hover:bg-[#826BFF] text-white font-display font-extrabold text-base shadow-[0_0_24px_rgba(110,84,255,0.4)] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              className="pp-btn-primary w-full py-3.5 rounded-xl font-display font-extrabold text-base flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
             >
               {startingRound ? (
                 <>
@@ -724,81 +850,119 @@ export default function MinesGamePage() {
                   <span>Running Dual Shuffle...</span>
                 </>
               ) : (
-                <>
-                  <span>
-                    {protocolMode === "legacy_zk"
-                      ? "Start Legacy Mines"
-                      : "Start Dual-Blind Mental Mines"}
-                  </span>
-                </>
+                <span>
+                  {protocolMode === "legacy_zk"
+                    ? "Start Legacy Mines"
+                    : "Start Dual-Blind Mental Mines"}
+                </span>
               )}
             </button>
           )}
 
           {/* Anti-Abort Outage Simulation Toggle */}
           {protocolMode !== "legacy_zk" ? (
-            <div className="p-3 rounded-xl bg-[#0B0D14] border border-white/[0.08] space-y-2">
+            <div className="pp-well p-3 rounded-xl space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-white flex items-center gap-1.5">
-                  <ShieldAlert className="w-3.5 h-3.5 text-[#FF4D6D]" />
+                <span className="text-[11px] font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                  <ShieldAlert
+                    style={{ color: "var(--semantic-danger)" }}
+                    className="w-3.5 h-3.5"
+                  />
                   Simulate Server Outage
                 </span>
                 <button
                   type="button"
                   onClick={toggleOutage}
-                  className={`px-2.5 py-1 rounded-full text-[10px] font-bold border transition-colors cursor-pointer ${
+                  style={
                     simulatedOutage
-                      ? "bg-[#FF4D6D]/20 border-[#FF4D6D] text-[#FF4D6D]"
-                      : "bg-[#1C2336] border-white/10 text-[#9AA4BF]"
+                      ? {
+                          backgroundColor: "rgba(217,72,65,0.2)",
+                          borderColor: "var(--semantic-danger)",
+                          color: "var(--semantic-danger)",
+                        }
+                      : undefined
+                  }
+                  className={`px-2.5 py-1 rounded-full text-[10px] font-bold border transition-colors cursor-pointer ${
+                    simulatedOutage ? "" : "pp-btn-secondary"
                   }`}
                 >
                   {simulatedOutage ? "503 CENSOR ON" : "ONLINE"}
                 </button>
               </div>
-              <p className="text-[10px] text-[#9AA4BF] leading-relaxed">
-                Toggle to simulate an operator refusing Cash Out (HTTP 503), then
-                force-claim directly on Monad using your vaulted EIP-712 ticket.
+              <p className="text-[10px] text-[var(--text-secondary)] leading-relaxed">
+                Toggle to simulate an operator refusing Cash Out (HTTP 503),
+                then force-claim directly on Monad using your vaulted EIP-712
+                ticket.
               </p>
             </div>
           ) : null}
 
-          {/* Censorship Alert & On-Chain Challenge Trigger */}
           {censorshipError ? (
-            <div className="p-3 rounded-xl bg-[#FF4D6D]/12 border border-[#FF4D6D]/50 space-y-2">
-              <div className="text-[11px] font-bold text-[#FF4D6D] flex items-center gap-1.5">
+            <div
+              style={{
+                backgroundColor: "rgba(217,72,65,0.12)",
+                borderColor: "rgba(217,72,65,0.5)",
+              }}
+              className="p-3 rounded-xl border space-y-2"
+            >
+              <div
+                style={{ color: "var(--semantic-danger)" }}
+                className="text-[11px] font-bold flex items-center gap-1.5"
+              >
                 <AlertTriangle className="w-4 h-4 shrink-0" />
                 <span>{censorshipError}</span>
               </div>
               {mmRoundId && !challengeState ? (
-                <button
-                  type="button"
-                  disabled={challengeBusy === "open"}
-                  onClick={openOnchainChallenge}
-                  className="w-full py-2.5 rounded-lg bg-[#FF4D6D] hover:bg-[#ff617d] text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  {challengeBusy === "open" ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Gavel className="w-3.5 h-3.5" />
-                  )}
-                  <span>Force Claim on Monad (challengeCensoredRound)</span>
-                </button>
+                <div className="grid grid-cols-1 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => cashoutMines(undefined, true)}
+                    className="pp-btn-gold w-full py-2 rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>Restore Server Online &amp; Cash Out Now</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={challengeBusy === "open"}
+                    onClick={openOnchainChallenge}
+                    style={{
+                      backgroundColor: "var(--semantic-danger)",
+                      color: "#FFFFFF",
+                    }}
+                    className="w-full py-2.5 rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    {challengeBusy === "open" ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Gavel className="w-3.5 h-3.5" />
+                    )}
+                    <span>Force Claim on Monad (challengeCensoredRound)</span>
+                  </button>
+                </div>
               ) : null}
             </div>
           ) : null}
 
-          {/* Active Monad Challenge Status Card */}
           {challengeState ? (
-            <div className="p-3 rounded-xl bg-[#0B0D14] border border-[#F5A623]/45 space-y-2 text-[11px]">
+            <div
+              style={{ borderColor: "var(--semantic-gold-border)" }}
+              className="pp-well p-3 rounded-xl border space-y-2 text-[11px]"
+            >
               <div className="flex items-center justify-between font-bold">
-                <span className="text-[#F5A623]">Monad Challenge: {challengeState.status}</span>
-                <span className="font-mono-num text-[#9AA4BF]">
+                <span style={{ color: "var(--semantic-gold)" }}>
+                  Monad Challenge: {challengeState.status}
+                </span>
+                <span className="font-mono-num text-[var(--text-secondary)]">
                   Deadline #{challengeState.deadlineBlock}
                 </span>
               </div>
               {challengeState.openTxHash ? (
-                <div className="font-mono-num text-[10px] text-[#9AA4BF] truncate">
-                  Open TX: <span className="text-white">{challengeState.openTxHash}</span>
+                <div className="font-mono-num text-[10px] text-[var(--text-secondary)] truncate">
+                  Open TX:{" "}
+                  <span className="text-[var(--text-primary)]">
+                    {challengeState.openTxHash}
+                  </span>
                 </div>
               ) : null}
               {challengeState.status === "Open" ? (
@@ -807,7 +971,7 @@ export default function MinesGamePage() {
                     type="button"
                     disabled={challengeBusy !== null}
                     onClick={slashOnchainChallenge}
-                    className="w-full py-2 rounded-lg bg-[#F5A623] hover:bg-[#FFB739] text-[#0B0D14] font-bold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="pp-btn-gold w-full py-2 rounded-lg font-bold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     {challengeBusy === "slash" ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -820,7 +984,12 @@ export default function MinesGamePage() {
                     type="button"
                     disabled={challengeBusy !== null}
                     onClick={resolveOnchainWithZk}
-                    className="w-full py-2 rounded-lg bg-[#12B76A]/20 hover:bg-[#12B76A]/30 border border-[#12B76A]/45 text-[#12B76A] font-bold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
+                    style={{
+                      backgroundColor: "var(--semantic-verified-bg)",
+                      borderColor: "var(--semantic-verified-border)",
+                      color: "var(--semantic-verified)",
+                    }}
+                    className="w-full py-2 rounded-lg border font-bold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     {challengeBusy === "resolve" ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -832,12 +1001,24 @@ export default function MinesGamePage() {
                 </div>
               ) : null}
               {challengeState.slashTxHash ? (
-                <div className="p-2 rounded bg-[#F5A623]/15 text-[#F5A623] font-mono-num text-[10px] break-all">
+                <div
+                  style={{
+                    backgroundColor: "var(--semantic-gold-bg)",
+                    color: "var(--semantic-gold)",
+                  }}
+                  className="p-2 rounded font-mono-num text-[10px] break-all"
+                >
                   ✓ Bond Slashed &amp; Paid · TX: {challengeState.slashTxHash}
                 </div>
               ) : null}
               {challengeState.resolveTxHash ? (
-                <div className="p-2 rounded bg-[#12B76A]/15 text-[#12B76A] font-mono-num text-[10px] break-all">
+                <div
+                  style={{
+                    backgroundColor: "var(--semantic-verified-bg)",
+                    color: "var(--semantic-verified)",
+                  }}
+                  className="p-2 rounded font-mono-num text-[10px] break-all"
+                >
                   ✓ Resolved w/ ZK ({challengeState.resolveProveMs} ms) · TX:{" "}
                   {challengeState.resolveTxHash}
                 </div>
@@ -849,51 +1030,85 @@ export default function MinesGamePage() {
             <button
               type="button"
               onClick={() => inspectReceipt(lastReceipt)}
-              className="w-full p-2.5 rounded-xl bg-[#12B76A]/15 hover:bg-[#12B76A]/25 border border-[#12B76A]/35 text-[#12B76A] text-xs font-bold flex items-center justify-between cursor-pointer"
+              className="pp-receipt w-full p-2.5 rounded-xl text-xs font-bold flex items-center justify-between cursor-pointer"
             >
-              <span className="flex items-center gap-1.5">
+              <span
+                style={{ color: "var(--receipt-verified)" }}
+                className="flex items-center gap-1.5"
+              >
                 <ShieldCheck className="w-4 h-4" />
                 ZK Proof {lastReceipt.id}
               </span>
-              <span className="font-mono-num">Verify in WASM →</span>
+              <span className="font-mono-num text-[var(--receipt-fg)]">
+                Verify in WASM →
+              </span>
             </button>
           ) : null}
         </div>
 
-        {/* Right 5x5 Tactical Grid + Live Cryptographic Telemetry */}
-        <div className="lg:col-span-8 space-y-4">
-          {/* Dual-Blind Handshake Bar */}
+        {/* Right 5x5 Tactile Beveled Keycap Grid + Live Cryptographic Telemetry (On top on mobile) */}
+        <div className="order-1 lg:order-2 lg:col-span-8 space-y-3 sm:space-y-4">
           {handshake ? (
-            <div className="rounded-2xl bg-[#121622] border border-[#12B76A]/35 p-3.5 grid grid-cols-2 sm:grid-cols-5 gap-2 text-[10px]">
-              <div className="p-2 rounded-lg bg-[#0B0D14]">
-                <div className="text-[#12B76A] font-bold">✓ PK_agg (PoK)</div>
-                <div className="font-mono-num text-[#9AA4BF] truncate">
+            <div
+              style={{ borderColor: "var(--semantic-verified-border)" }}
+              className="pp-panel rounded-2xl border p-3.5 grid grid-cols-2 sm:grid-cols-5 gap-2 text-[10px]"
+            >
+              <div className="pp-well p-2 rounded-lg">
+                <div
+                  style={{ color: "var(--semantic-verified)" }}
+                  className="font-bold"
+                >
+                  ✓ PK_agg (PoK)
+                </div>
+                <div className="font-mono-num text-[var(--text-secondary)] truncate">
                   {handshake.pkAggHex}
                 </div>
               </div>
-              <div className="p-2 rounded-lg bg-[#0B0D14]">
-                <div className="text-[#12B76A] font-bold">✓ Server BG25 π_S</div>
-                <div className="font-mono-num text-white">
+              <div className="pp-well p-2 rounded-lg">
+                <div
+                  style={{ color: "var(--semantic-verified)" }}
+                  className="font-bold"
+                >
+                  ✓ Server BG25 π_S
+                </div>
+                <div className="font-mono-num text-[var(--text-primary)]">
                   {handshake.serverShuffleMs.toFixed(1)} ms
                 </div>
               </div>
-              <div className="p-2 rounded-lg bg-[#0B0D14]">
-                <div className="text-[#12B76A] font-bold">✓ Player BG25 π_P</div>
-                <div className="font-mono-num text-white">
+              <div className="pp-well p-2 rounded-lg">
+                <div
+                  style={{ color: "var(--semantic-verified)" }}
+                  className="font-bold"
+                >
+                  ✓ Player BG25 π_P
+                </div>
+                <div className="font-mono-num text-[var(--text-primary)]">
                   {handshake.playerShuffleMs.toFixed(1)} ms
                 </div>
               </div>
-              <div className="p-2 rounded-lg bg-[#0B0D14]">
-                <div className="text-[#12B76A] font-bold">✓ Single-MSM</div>
-                <div className="font-mono-num text-white">
-                  {handshake.batchMsmVerifyMs.toFixed(1)} ms · {handshake.uniqueMsmPoints}p
+              <div className="pp-well p-2 rounded-lg">
+                <div
+                  style={{ color: "var(--semantic-verified)" }}
+                  className="font-bold"
+                >
+                  ✓ Single-MSM
+                </div>
+                <div className="font-mono-num text-[var(--text-primary)]">
+                  {handshake.batchMsmVerifyMs.toFixed(1)} ms ·{" "}
+                  {handshake.uniqueMsmPoints}p
                 </div>
               </div>
-              <div className="p-2 rounded-lg bg-[#0B0D14]">
-                <div className="text-[#12B76A] font-bold">
-                  ✓ {handshake.voleBeaverTriples > 0 ? "VOLE-MPC + Ticket" : "EIP-712 Vaulted"}
+              <div className="pp-well p-2 rounded-lg">
+                <div
+                  style={{ color: "var(--semantic-verified)" }}
+                  className="font-bold"
+                >
+                  ✓{" "}
+                  {handshake.voleBeaverTriples > 0
+                    ? "VOLE-MPC + Ticket"
+                    : "EIP-712 Vaulted"}
                 </div>
-                <div className="font-mono-num text-[#9AA4BF] truncate">
+                <div className="font-mono-num text-[var(--text-secondary)] truncate">
                   {handshake.voleBeaverTriples > 0
                     ? `${handshake.voleGatekeeperChecks} gates · ${handshake.voleBeaverTriples} triple`
                     : mmTicket?.ticketHash.slice(0, 14) + "…"}
@@ -904,81 +1119,113 @@ export default function MinesGamePage() {
 
           <div
             key={shakeKey}
-            className={`rounded-2xl bg-[#121622] border p-6 flex items-center justify-center transition-colors ${
+            style={
               explodedTile !== null
-                ? "border-[#FF4D6D]/50 animate-pp-shake"
-                : "border-white/[0.08]"
+                ? { borderColor: "rgba(217,72,65,0.55)" }
+                : undefined
+            }
+            className={`pp-panel pp-ledger-grid rounded-2xl p-3 sm:p-6 flex items-center justify-center transition-colors ${
+              explodedTile !== null ? "animate-pp-shake" : ""
             }`}
           >
-            <div className="grid grid-cols-5 gap-2.5 sm:gap-3 w-full max-w-[400px] aspect-square">
-              {Array.from({ length: 25 }, (_, idx) => {
-                const isSafe = revealedSafe.includes(idx);
-                const isExploded = explodedTile === idx;
-                const isUnrevealedMine = roundEnded && mineSet.includes(idx) && !isExploded;
-                const isUnrevealedGem =
-                  roundEnded && mineSet.length > 0 && !mineSet.includes(idx) && !isSafe;
-                const isJustRevealed = lastRevealedIdx === idx;
-                const isBusy = busyTile === idx;
+            <div className="pp-well p-2.5 sm:p-3.5 rounded-2xl w-full max-w-[424px]">
+              <div className="grid grid-cols-5 gap-2 sm:gap-3 w-full aspect-square">
+                {Array.from({ length: 25 }, (_, idx) => {
+                  const isSafe = revealedSafe.includes(idx);
+                  const isExploded = explodedTile === idx;
+                  const isUnrevealedMine =
+                    roundEnded && mineSet.includes(idx) && !isExploded;
+                  const isUnrevealedGem =
+                    roundEnded &&
+                    mineSet.length > 0 &&
+                    !mineSet.includes(idx) &&
+                    !isSafe;
+                  const isJustRevealed = lastRevealedIdx === idx;
+                  const isBusy = busyTile === idx;
 
-                return (
-                  <button
-                    key={idx}
-                    type="button"
-                    disabled={!gameActive || isSafe || isBusy}
-                    onClick={() => clickTile(idx)}
-                    className={`relative overflow-hidden rounded-2xl border flex items-center justify-center transition-all duration-150 cursor-pointer ${
-                      isSafe
-                        ? "bg-[#00D4FF]/15 border-[#00D4FF]/65 shadow-[0_0_18px_rgba(0,212,255,0.32)] animate-pp-flip-in"
-                        : isExploded
-                          ? "bg-[#FF4D6D]/25 border-[#FF4D6D] shadow-[0_0_24px_rgba(255,77,109,0.55)] animate-pp-flip-in"
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      disabled={!gameActive || isSafe || isBusy}
+                      onClick={() => clickTile(idx)}
+                      style={
+                        isSafe
+                          ? {
+                              backgroundColor: "rgba(24,166,106,0.16)",
+                              borderColor: "var(--semantic-verified)",
+                            }
+                          : isExploded
+                            ? {
+                                backgroundColor: "rgba(217,72,65,0.24)",
+                                borderColor: "var(--semantic-danger)",
+                              }
+                            : isUnrevealedMine
+                              ? {
+                                  backgroundColor: "rgba(217,72,65,0.10)",
+                                  borderColor: "rgba(217,72,65,0.35)",
+                                }
+                              : undefined
+                      }
+                      className={`relative overflow-hidden rounded-xl border flex items-center justify-center cursor-pointer ${
+                        isSafe || isExploded
+                          ? "animate-pp-flip-in shadow-inner"
                           : isUnrevealedMine
-                            ? "bg-[#FF4D6D]/10 border-[#FF4D6D]/30 opacity-75"
+                            ? "opacity-80"
                             : isUnrevealedGem
-                              ? "bg-[#1A2032]/50 border-white/5 opacity-45"
-                              : "bg-[#1C2336] hover:bg-[#26304A] border-white/[0.09] hover:-translate-y-0.5 hover:border-[#6E54FF]/50 shadow-md"
-                    }`}
-                    aria-label={`Mines tile ${idx + 1}`}
-                  >
-                    {isBusy ? (
-                      <Loader2 className="w-5 h-5 text-[#00D4FF] animate-spin" />
-                    ) : isSafe || isUnrevealedGem ? (
-                      <Gem
-                        className={`w-7 h-7 relative z-10 ${
-                          isSafe
-                            ? "text-[#00D4FF] drop-shadow-[0_0_10px_rgba(0,212,255,0.85)]"
-                            : "text-[#00D4FF]/50"
-                        }`}
-                      />
-                    ) : isExploded || isUnrevealedMine ? (
-                      <Bomb
-                        className={`w-7 h-7 relative z-10 ${
-                          isExploded
-                            ? "text-[#FF4D6D] drop-shadow-[0_0_12px_rgba(255,77,109,0.9)]"
-                            : "text-[#FF4D6D]/80"
-                        }`}
-                      />
-                    ) : (
-                      <span className="w-2.5 h-2.5 rounded-full bg-white/10" />
-                    )}
-                    {isSafe && isJustRevealed ? (
-                      <span className="pointer-events-none absolute inset-2 rounded-full border-2 border-[#00D4FF]/80 animate-pp-win-burst" />
-                    ) : null}
-                  </button>
-                );
-              })}
+                              ? "pp-well opacity-45"
+                              : "pp-tile-key"
+                      }`}
+                      aria-label={`Mines tile ${idx + 1}`}
+                    >
+                      {isBusy ? (
+                        <Loader2 className="w-5 h-5 text-[var(--brand-accent)] animate-spin" />
+                      ) : isSafe || isUnrevealedGem ? (
+                        <Gem
+                          style={{ color: "var(--semantic-verified)" }}
+                          className={`w-5 h-5 sm:w-7 sm:h-7 relative z-10 ${
+                            isSafe ? "" : "opacity-45"
+                          }`}
+                        />
+                      ) : isExploded || isUnrevealedMine ? (
+                        <Bomb
+                          style={{ color: "var(--semantic-danger)" }}
+                          className={`w-5 h-5 sm:w-7 sm:h-7 relative z-10 ${
+                            isExploded ? "" : "opacity-80"
+                          }`}
+                        />
+                      ) : (
+                        <span className="w-2 h-2 rounded-full bg-[var(--text-primary)] opacity-20" />
+                      )}
+                      {isSafe && isJustRevealed ? (
+                        <span
+                          style={{ borderColor: "var(--semantic-verified)" }}
+                          className="pointer-events-none absolute inset-2 rounded-full border-2 animate-pp-win-burst"
+                        />
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
-          {/* Server-First DLEQ Reveal Log */}
+          {/* Warm Ivory Paper DLEQ Reveal Transcript */}
           {dleqSteps.length > 0 ? (
-            <div className="rounded-2xl bg-[#121622] border border-white/[0.08] p-4 space-y-2">
-              <div className="flex items-center justify-between text-xs font-bold text-white">
+            <div className="pp-receipt rounded-2xl p-4 space-y-2">
+              <div className="flex items-center justify-between text-xs font-bold text-[var(--receipt-fg)]">
                 <span className="flex items-center gap-1.5">
-                  <KeyRound className="w-3.5 h-3.5 text-[#12B76A]" />
+                  <KeyRound
+                    style={{ color: "var(--receipt-verified)" }}
+                    className="w-3.5 h-3.5"
+                  />
                   Server-First DLEQ Reveal Transcript (Vaulted Locally)
                 </span>
                 {auditKeys ? (
-                  <span className="text-[10px] font-mono-num text-[#12B76A]">
+                  <span
+                    style={{ color: "var(--receipt-verified)" }}
+                    className="text-[10px] font-mono-num"
+                  >
                     End-of-Round Keys Revealed ✓
                   </span>
                 ) : null}
@@ -987,14 +1234,25 @@ export default function MinesGamePage() {
                 {dleqSteps.map((st) => (
                   <div
                     key={st.stepIndex}
-                    className="p-2 rounded-lg bg-[#0B0D14] border border-white/[0.05] text-[10px] font-mono-num flex flex-wrap items-center justify-between gap-2"
+                    style={{ backgroundColor: "var(--receipt-well)" }}
+                    className="p-2 rounded-lg border border-[var(--receipt-border)] text-[10px] font-mono-num flex flex-wrap items-center justify-between gap-2"
                   >
-                    <span className={st.isMine ? "text-[#FF4D6D] font-bold" : "text-[#00D4FF] font-bold"}>
-                      #{st.stepIndex} Tile {st.tileIdx + 1} · {st.isMine ? "MINE" : `GEM (card ${st.cardId})`}
+                    <span
+                      style={{
+                        color: st.isMine
+                          ? "var(--semantic-danger)"
+                          : "var(--receipt-verified)",
+                      }}
+                      className="font-bold"
+                    >
+                      #{st.stepIndex} Tile {st.tileIdx + 1} ·{" "}
+                      {st.isMine ? "MINE" : `GEM (card ${st.cardId})`}
                     </span>
-                    <span className="text-[#9AA4BF]">
+                    <span className="text-[var(--receipt-muted)]">
                       T_S: {st.serverToken.slice(0, 12)}… · π_S^DLEQ:{" "}
-                      <b className="text-[#12B76A]">✓ {st.dleqVerifyMs.toFixed(2)} ms</b>
+                      <b style={{ color: "var(--receipt-verified)" }}>
+                        ✓ {st.dleqVerifyMs.toFixed(2)} ms
+                      </b>
                     </span>
                   </div>
                 ))}

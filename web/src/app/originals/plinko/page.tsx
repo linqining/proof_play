@@ -45,7 +45,11 @@ interface FloatingPop {
 const LOGICAL_W = 600;
 const LOGICAL_H = 380;
 
-function getPinPos(rows: number, r: number, pIdx: number): { x: number; y: number } {
+function getPinPos(
+  rows: number,
+  r: number,
+  pIdx: number,
+): { x: number; y: number } {
   const pinsInRow = r + 3;
   const spacing = 468 / (rows + 2);
   const topY = 34;
@@ -78,7 +82,9 @@ export default function PlinkoGamePage() {
   const [risk, setRisk] = useState<"low" | "medium" | "high">("high");
   const [rows, setRows] = useState<8 | 12 | 16>(12);
   const [activeBallsCount, setActiveBallsCount] = useState<number>(0);
-  const [bucketBounces, setBucketBounces] = useState<Record<number, number>>({});
+  const [bucketBounces, setBucketBounces] = useState<Record<number, number>>(
+    {},
+  );
   const [recentHits, setRecentHits] = useState<
     Array<{ id: number; mult: number; payout: number }>
   >([]);
@@ -92,7 +98,29 @@ export default function PlinkoGamePage() {
   const pendingWagerRef = useRef<number>(0);
   const lastBallSfxRef = useRef<number>(0);
   const rowsRef = useRef<8 | 12 | 16>(rows);
+  const themeColorsRef = useRef({
+    accent: "#18A66A",
+    primary: "#F3F0E7",
+    gold: "#D49A2A",
+    danger: "#D94841",
+  });
   rowsRef.current = rows;
+
+  useEffect(() => {
+    const syncPalette = () => {
+      const cs = getComputedStyle(document.documentElement);
+      themeColorsRef.current = {
+        accent: cs.getPropertyValue("--brand-accent").trim() || "#18A66A",
+        primary: cs.getPropertyValue("--text-primary").trim() || "#F3F0E7",
+        gold: cs.getPropertyValue("--semantic-gold").trim() || "#D49A2A",
+        danger: cs.getPropertyValue("--semantic-danger").trim() || "#D94841",
+      };
+    };
+    syncPalette();
+    window.addEventListener("proofplay:theme-change", syncPalette);
+    return () =>
+      window.removeEventListener("proofplay:theme-change", syncPalette);
+  }, []);
 
   const buckets = PLINKO_MULTIPLIERS[risk][rows];
 
@@ -101,7 +129,10 @@ export default function PlinkoGamePage() {
       pendingWagerRef.current = Math.max(0, pendingWagerRef.current - ball.bet);
       const payout = Number((ball.bet * ball.multiplier).toFixed(4));
 
-      setBucketBounces((prev) => ({ ...prev, [ball.targetBucket]: Date.now() }));
+      setBucketBounces((prev) => ({
+        ...prev,
+        [ball.targetBucket]: Date.now(),
+      }));
       setRecentHits((prev) => [
         { id: ball.id, mult: ball.multiplier, payout },
         ...prev.slice(0, 7),
@@ -145,7 +176,6 @@ export default function PlinkoGamePage() {
     [recordGameSettlement],
   );
 
-  // 60fps HTML5 Canvas Render Loop
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -166,7 +196,6 @@ export default function PlinkoGamePage() {
       ctx.scale(dpr, dpr);
       ctx.clearRect(0, 0, LOGICAL_W, LOGICAL_H);
 
-      // Subtle radial glow behind pyramid
       const bgGrad = ctx.createRadialGradient(
         LOGICAL_W / 2,
         150,
@@ -175,15 +204,14 @@ export default function PlinkoGamePage() {
         190,
         290,
       );
-      bgGrad.addColorStop(0, "rgba(110, 84, 255, 0.14)");
-      bgGrad.addColorStop(0.55, "rgba(0, 212, 255, 0.04)");
-      bgGrad.addColorStop(1, "rgba(18, 22, 34, 0)");
+      bgGrad.addColorStop(0, "rgba(243, 240, 231, 0.045)");
+      bgGrad.addColorStop(0.55, "rgba(24, 166, 106, 0.03)");
+      bgGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
 
       const currentRows = rowsRef.current;
 
-      // Draw expanding pin hit ripples
       const aliveRipples: PinRipple[] = [];
       for (const rip of ripplesRef.current) {
         const age = now - rip.createdAt;
@@ -202,25 +230,30 @@ export default function PlinkoGamePage() {
       }
       ripplesRef.current = aliveRipples;
 
-      // Draw pins
-      const pinRadius = currentRows === 16 ? 3.2 : currentRows === 12 ? 3.8 : 4.5;
+      const pinRadius =
+        currentRows === 16 ? 3.2 : currentRows === 12 ? 3.8 : 4.5;
       for (let r = 0; r < currentRows; r++) {
         const pinsInRow = r + 3;
         for (let p = 0; p < pinsInRow; p++) {
           const { x, y } = getPinPos(currentRows, r, p);
           ctx.beginPath();
           ctx.arc(x, y, pinRadius, 0, Math.PI * 2);
-          ctx.fillStyle = "rgba(225, 232, 255, 0.42)";
+          ctx.fillStyle = "rgba(243, 240, 231, 0.44)";
           ctx.fill();
 
           ctx.beginPath();
-          ctx.arc(x - pinRadius * 0.25, y - pinRadius * 0.25, pinRadius * 0.36, 0, Math.PI * 2);
-          ctx.fillStyle = "rgba(255, 255, 255, 0.75)";
+          ctx.arc(
+            x - pinRadius * 0.25,
+            y - pinRadius * 0.25,
+            pinRadius * 0.36,
+            0,
+            Math.PI * 2,
+          );
+          ctx.fillStyle = "rgba(255, 255, 255, 0.8)";
           ctx.fill();
         }
       }
 
-      // Update and render all active balls
       const remainingBalls: PlinkoBall[] = [];
       const landedBalls: PlinkoBall[] = [];
 
@@ -231,7 +264,7 @@ export default function PlinkoGamePage() {
           continue;
         }
 
-        const totalSegments = ball.rows + 1; // 0..rows-1 pin-to-pin, final segment into bucket
+        const totalSegments = ball.rows + 1;
         const segFloat = elapsed / ball.segMs;
         const segIdx = Math.floor(segFloat);
         const u = Math.min(1, segFloat - segIdx);
@@ -244,7 +277,6 @@ export default function PlinkoGamePage() {
           continue;
         }
 
-        // Compute deterministic waypoint start & end
         let rightBefore = 0;
         for (let i = 0; i < Math.min(segIdx, ball.rows); i++) {
           rightBefore += ball.bits[i];
@@ -283,7 +315,6 @@ export default function PlinkoGamePage() {
           y1 = LOGICAL_H - 8;
         }
 
-        // Emit pin impact ripple + sound when entering a new row bounce
         if (segIdx >= 1 && segIdx <= ball.rows && ball.lastSoundRow < segIdx) {
           ball.lastSoundRow = segIdx;
           const hitRow = segIdx - 1;
@@ -310,32 +341,41 @@ export default function PlinkoGamePage() {
         ball.trail.push({ x: bx, y: by });
         if (ball.trail.length > 10) ball.trail.shift();
 
-        // Draw luminous motion trail
         for (let tIdx = 0; tIdx < ball.trail.length; tIdx++) {
           const pt = ball.trail[tIdx];
           const ratio = (tIdx + 1) / ball.trail.length;
           ctx.beginPath();
-          ctx.arc(pt.x, pt.y, (ball.rows === 16 ? 4.4 : 5.6) * ratio, 0, Math.PI * 2);
+          ctx.arc(
+            pt.x,
+            pt.y,
+            (ball.rows === 16 ? 4.4 : 5.6) * ratio,
+            0,
+            Math.PI * 2,
+          );
           ctx.fillStyle = ball.color;
           ctx.globalAlpha = ratio * 0.34;
           ctx.fill();
         }
         ctx.globalAlpha = 1;
 
-        // Draw glowing ball
         const ballR = ball.rows === 16 ? 5.2 : 6.4;
         ctx.save();
         ctx.shadowColor = ball.color;
-        ctx.shadowBlur = 14;
+        ctx.shadowBlur = 12;
         ctx.beginPath();
         ctx.arc(bx, by, ballR, 0, Math.PI * 2);
         ctx.fillStyle = ball.color;
         ctx.fill();
         ctx.restore();
 
-        // Specular highlight
         ctx.beginPath();
-        ctx.arc(bx - ballR * 0.28, by - ballR * 0.28, ballR * 0.35, 0, Math.PI * 2);
+        ctx.arc(
+          bx - ballR * 0.28,
+          by - ballR * 0.28,
+          ballR * 0.35,
+          0,
+          Math.PI * 2,
+        );
         ctx.fillStyle = "#FFFFFF";
         ctx.fill();
 
@@ -370,6 +410,7 @@ export default function PlinkoGamePage() {
     const baseNow = performance.now();
     const segMs = rows === 8 ? 112 : rows === 12 ? 90 : 74;
     const currentBuckets = PLINKO_MULTIPLIERS[risk][rows];
+    const { accent, primary, gold, danger } = themeColorsRef.current;
 
     for (let i = 0; i < actualCount; i++) {
       pendingWagerRef.current += bet;
@@ -387,7 +428,7 @@ export default function PlinkoGamePage() {
       }
       const mult = currentBuckets[rightMoves];
       const ballColor =
-        mult >= 10 ? "#FF4D6D" : mult >= 2 ? "#00D4FF" : "#9F8BFF";
+        mult >= 10 ? gold : mult >= 2 ? accent : mult < 1 ? danger : primary;
 
       ballsRef.current.push({
         id: ballIdRef.current++,
@@ -413,26 +454,43 @@ export default function PlinkoGamePage() {
     <div className="space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div className="flex items-center gap-2">
-          <Layers className="w-5 h-5 text-[#FF4D6D]" />
-          <h1 className="font-display font-extrabold text-xl text-white">
+          <Layers className="w-5 h-5 text-[var(--brand-accent)]" />
+          <h1 className="font-display font-extrabold text-xl text-[var(--text-primary)]">
             ZK Plinko Pyramid
           </h1>
-          <span className="px-2 py-0.5 rounded bg-[#12B76A]/15 border border-[#12B76A]/35 text-[#12B76A] text-[10px] font-bold">
+          <span
+            style={{
+              backgroundColor: "var(--semantic-verified-bg)",
+              borderColor: "var(--semantic-verified-border)",
+              color: "var(--semantic-verified)",
+            }}
+            className="px-2 py-0.5 rounded border text-[10px] font-bold"
+          >
             Up to 1,000x · Deterministic Bit Path
           </span>
         </div>
 
-        {/* Recent Multiplier Pills */}
-        <div className="flex items-center gap-1.5 overflow-x-auto">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full">
           {recentHits.map((h) => (
             <span
               key={h.id}
-              className={`px-2 py-0.5 rounded-lg font-mono-num text-xs font-bold border animate-pp-deal-in ${
+              style={
                 h.mult >= 10
-                  ? "bg-[#FF4D6D]/20 text-[#FF4D6D] border-[#FF4D6D]/40"
+                  ? {
+                      backgroundColor: "var(--semantic-gold-bg)",
+                      borderColor: "var(--semantic-gold-border)",
+                      color: "var(--semantic-gold)",
+                    }
                   : h.mult >= 1.5
-                    ? "bg-[#00D4FF]/15 text-[#00D4FF] border-[#00D4FF]/35"
-                    : "bg-[#161B2A] text-[#9AA4BF] border-white/[0.07]"
+                    ? {
+                        backgroundColor: "var(--semantic-verified-bg)",
+                        borderColor: "var(--semantic-verified-border)",
+                        color: "var(--semantic-verified)",
+                      }
+                    : undefined
+              }
+              className={`px-2 py-0.5 rounded-lg font-mono-num text-xs font-bold border animate-pp-deal-in ${
+                h.mult < 1.5 ? "pp-panel text-[var(--text-secondary)]" : ""
               }`}
             >
               {h.mult}x
@@ -442,29 +500,32 @@ export default function PlinkoGamePage() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-4 rounded-2xl bg-[#161B2A] border border-white/[0.08] p-4 space-y-4">
+        <div className="order-2 lg:order-1 lg:col-span-4 pp-panel rounded-2xl p-4 space-y-4">
           <div>
-            <div className="flex justify-between text-xs text-[#9AA4BF] mb-1.5">
+            <div className="flex justify-between text-xs text-[var(--text-secondary)] mb-1.5">
               <span>Wager per Ball (MON)</span>
-              <span className="font-mono-num text-[#F5A623]">
+              <span
+                style={{ color: "var(--semantic-gold)" }}
+                className="font-mono-num font-semibold"
+              >
                 {balanceMon.toFixed(2)} MON
               </span>
             </div>
-            <div className="flex items-center gap-1.5 bg-[#0B0D14] border border-white/10 rounded-xl px-3 py-2">
+            <div className="pp-well flex items-center gap-1.5 rounded-xl px-3 py-2">
               <input
                 type="number"
                 min="0.5"
                 step="1"
                 value={wager}
                 onChange={(e) => setWager(e.target.value)}
-                className="w-full bg-transparent font-mono-num font-bold text-sm text-white focus:outline-none"
+                className="w-full bg-transparent font-mono-num font-bold text-sm text-[var(--text-primary)] focus:outline-none"
               />
               <button
                 type="button"
                 onClick={() =>
                   setWager(String(Math.max(0.5, Number(wager) / 2).toFixed(1)))
                 }
-                className="px-2 py-1 rounded bg-[#1C2336] text-[11px] font-bold text-[#9AA4BF] hover:text-white cursor-pointer"
+                className="pp-btn-secondary px-2 py-1 rounded text-[11px] font-bold cursor-pointer"
               >
                 1/2
               </button>
@@ -475,7 +536,7 @@ export default function PlinkoGamePage() {
                     String(Math.min(balanceMon, Number(wager) * 2).toFixed(1)),
                   )
                 }
-                className="px-2 py-1 rounded bg-[#1C2336] text-[11px] font-bold text-[#9AA4BF] hover:text-white cursor-pointer"
+                className="pp-btn-secondary px-2 py-1 rounded text-[11px] font-bold cursor-pointer"
               >
                 2x
               </button>
@@ -483,7 +544,7 @@ export default function PlinkoGamePage() {
           </div>
 
           <div>
-            <label className="block text-xs text-[#9AA4BF] mb-1.5">
+            <label className="block text-xs text-[var(--text-secondary)] mb-1.5">
               Risk Profile
             </label>
             <div className="grid grid-cols-3 gap-1.5">
@@ -496,10 +557,10 @@ export default function PlinkoGamePage() {
                     playSfx("click");
                     setRisk(rk);
                   }}
-                  className={`py-2 rounded-xl text-xs font-bold uppercase cursor-pointer disabled:opacity-50 transition-colors ${
+                  className={`py-2 rounded-xl text-xs font-bold uppercase cursor-pointer disabled:opacity-50 ${
                     risk === rk
-                      ? "bg-[#6E54FF] text-white"
-                      : "bg-[#0B0D14] text-[#9AA4BF] hover:text-white"
+                      ? "pp-btn-primary"
+                      : "pp-well text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   {rk}
@@ -509,7 +570,9 @@ export default function PlinkoGamePage() {
           </div>
 
           <div>
-            <label className="block text-xs text-[#9AA4BF] mb-1.5">Rows</label>
+            <label className="block text-xs text-[var(--text-secondary)] mb-1.5">
+              Rows
+            </label>
             <div className="grid grid-cols-3 gap-1.5">
               {([8, 12, 16] as const).map((rw) => (
                 <button
@@ -520,10 +583,10 @@ export default function PlinkoGamePage() {
                     playSfx("click");
                     setRows(rw);
                   }}
-                  className={`py-2 rounded-xl font-mono-num text-xs font-bold cursor-pointer disabled:opacity-50 transition-colors ${
+                  className={`py-2 rounded-xl font-mono-num text-xs font-bold cursor-pointer disabled:opacity-50 ${
                     rows === rw
-                      ? "bg-[#1C2336] text-white border border-[#8A73FF]"
-                      : "bg-[#0B0D14] text-[#9AA4BF] hover:text-white"
+                      ? "pp-btn-primary"
+                      : "pp-well text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   {rw} Rows
@@ -536,7 +599,7 @@ export default function PlinkoGamePage() {
             <button
               type="button"
               onClick={() => spawnBalls(1)}
-              className="w-full py-3.5 rounded-xl bg-[#6E54FF] hover:bg-[#826BFF] active:scale-[0.99] text-white font-display font-extrabold text-base shadow-[0_0_24px_rgba(110,84,255,0.4)] flex items-center justify-center gap-2 transition-all cursor-pointer"
+              className="pp-btn-primary w-full py-3.5 rounded-xl font-display font-extrabold text-base flex items-center justify-center gap-2 cursor-pointer"
             >
               <Zap className="w-4 h-4" />
               <span>Drop ZK Ball</span>
@@ -545,18 +608,18 @@ export default function PlinkoGamePage() {
             <button
               type="button"
               onClick={() => spawnBalls(5)}
-              className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#6E54FF]/25 to-[#00D4FF]/25 hover:from-[#6E54FF]/40 hover:to-[#00D4FF]/40 border border-[#00D4FF]/35 text-white font-display font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+              className="pp-btn-secondary w-full py-2.5 rounded-xl font-display font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <Sparkles className="w-3.5 h-3.5 text-[#00D4FF]" />
+              <Sparkles className="w-3.5 h-3.5 text-[var(--brand-accent)]" />
               <span>
                 5-Ball Burst ({(Number(wager || 0) * 5).toFixed(1)} MON)
               </span>
             </button>
           </div>
 
-          <div className="p-3 rounded-xl bg-[#0B0D14] border border-white/[0.06] flex items-center justify-between text-[11px] text-[#9AA4BF]">
+          <div className="pp-well p-3 rounded-xl flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
             <span>Active Balls in Flight</span>
-            <span className="font-mono-num font-bold text-[#00D4FF]">
+            <span className="font-mono-num font-bold text-[var(--brand-accent)]">
               {activeBallsCount}
             </span>
           </div>
@@ -565,22 +628,29 @@ export default function PlinkoGamePage() {
             <button
               type="button"
               onClick={() => inspectReceipt(lastReceipt)}
-              className="w-full p-2.5 rounded-xl bg-[#12B76A]/15 hover:bg-[#12B76A]/25 border border-[#12B76A]/35 text-[#12B76A] text-xs font-bold flex items-center justify-between cursor-pointer"
+              className="pp-receipt w-full p-2.5 rounded-xl text-xs font-bold flex items-center justify-between cursor-pointer"
             >
-              <span className="flex items-center gap-1.5">
+              <span
+                style={{ color: "var(--receipt-verified)" }}
+                className="flex items-center gap-1.5"
+              >
                 <ShieldCheck className="w-4 h-4" />
                 ZK Proof {lastReceipt.id}
               </span>
-              <span className="font-mono-num">Verify in WASM →</span>
+              <span className="font-mono-num text-[var(--receipt-fg)]">
+                Verify in WASM →
+              </span>
             </button>
           ) : null}
         </div>
 
         {/* Right 60fps HTML5 Canvas Pin Pyramid Stage */}
-        <div className="lg:col-span-8 rounded-2xl bg-[#121622] border border-white/[0.08] p-4 sm:p-5 flex flex-col items-center justify-between space-y-3 relative overflow-hidden">
-          <div className="w-full flex items-center justify-between text-[11px] font-mono-num text-[#636D8A]">
+        <div className="order-1 lg:order-2 lg:col-span-8 pp-panel pp-ledger-grid rounded-2xl p-3 sm:p-5 flex flex-col items-center justify-between space-y-2.5 sm:space-y-3 relative overflow-hidden">
+          <div className="w-full flex items-center justify-between text-[11px] font-mono-num text-[var(--text-muted)]">
             <span>60FPS DETERMINISTIC BIT-PATH ENGINE</span>
-            <span className="text-[#12B76A]">HMAC-SHA256 L/R BITS ✓</span>
+            <span style={{ color: "var(--semantic-verified)" }}>
+              HMAC-SHA256 L/R BITS ✓
+            </span>
           </div>
 
           <div className="relative w-full max-w-[600px]">
@@ -589,7 +659,6 @@ export default function PlinkoGamePage() {
               className="w-full h-auto aspect-[600/380] block"
             />
 
-            {/* Floating Payout Badges above Buckets */}
             <div className="pointer-events-none absolute inset-x-0 bottom-1 h-12">
               {floatingPops.map((pop) => {
                 const leftPct = ((pop.bucketIdx + 0.5) / buckets.length) * 100;
@@ -600,10 +669,10 @@ export default function PlinkoGamePage() {
                     className="absolute bottom-0 -translate-x-1/2 animate-pp-float-up whitespace-nowrap"
                   >
                     <span
-                      className={`px-2 py-0.5 rounded-full font-mono-num text-[11px] font-extrabold shadow-lg border ${
+                      className={`px-2 py-0.5 rounded-full font-mono-num text-[11px] font-extrabold shadow-lg ${
                         pop.high
-                          ? "bg-[#F5A623] text-[#0B0D14] border-white/40"
-                          : "bg-[#1C2336]/95 text-[#00D4FF] border-[#00D4FF]/40"
+                          ? "pp-btn-gold"
+                          : "pp-well text-[var(--brand-accent)]"
                       }`}
                     >
                       {pop.label} · +{pop.payoutMon.toFixed(1)}
@@ -616,7 +685,7 @@ export default function PlinkoGamePage() {
 
           {/* Spring-Bouncing Multiplier Buckets */}
           <div
-            className="grid gap-1 w-full max-w-[540px]"
+            className="grid gap-0.5 sm:gap-1 w-full max-w-[540px]"
             style={{
               gridTemplateColumns: `repeat(${buckets.length}, minmax(0, 1fr))`,
             }}
@@ -627,14 +696,29 @@ export default function PlinkoGamePage() {
               return (
                 <div
                   key={`${idx}-${bounceTs}`}
-                  className={`py-1.5 rounded-lg text-center font-mono-num text-[10px] sm:text-[11px] font-bold transition-transform duration-150 ${
+                  style={
                     isHot
-                      ? "bg-[#F5A623] text-[#0B0D14] translate-y-1 scale-110 shadow-[0_0_18px_rgba(245,166,35,0.75)]"
+                      ? undefined
                       : m >= 10
-                        ? "bg-[#FF4D6D]/25 text-[#FF4D6D] border border-[#FF4D6D]/35"
+                        ? {
+                            backgroundColor: "rgba(217,72,65,0.22)",
+                            borderColor: "rgba(217,72,65,0.45)",
+                            color: "var(--semantic-danger)",
+                          }
                         : m >= 1.5
-                          ? "bg-[#6E54FF]/25 text-[#9F8BFF] border border-[#6E54FF]/35"
-                          : "bg-[#1A2032] text-[#9AA4BF]"
+                          ? {
+                              backgroundColor: "var(--semantic-gold-bg)",
+                              borderColor: "var(--semantic-gold-border)",
+                              color: "var(--semantic-gold)",
+                            }
+                          : undefined
+                  }
+                  className={`py-1 sm:py-1.5 px-0.5 rounded-md sm:rounded-lg text-center font-mono-num text-[8px] sm:text-[10px] md:text-[11px] tracking-tighter sm:tracking-normal font-bold border transition-transform duration-150 truncate ${
+                    isHot
+                      ? "pp-btn-gold translate-y-1 scale-110"
+                      : m < 1.5
+                        ? "pp-tile-key text-[var(--text-secondary)]"
+                        : ""
                   }`}
                 >
                   {m}x
